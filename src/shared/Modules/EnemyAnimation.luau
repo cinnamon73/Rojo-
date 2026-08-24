@@ -379,6 +379,203 @@ export type Set = {
 ]]
 -- Declared as locals first: Luau will not parse a `::` cast applied to a table
 -- constructor that is itself a field of another table.
+
+--========================================================================
+-- Wolf
+--========================================================================
+
+--[[
+	A QUADRUPED SHARES NOTHING WITH THE BIPED SETS. Not the joint names, not the
+	gait, not the attack. There are no counter-swinging arms, no single pelvis to
+	rock, and the thing that lands a blow is the jaw rather than a weapon. Every
+	number below was measured on the rig; none of it is adapted from the goblin
+	or the skeleton.
+
+	THE AXIS MAP, SWEPT NOT GUESSED:
+
+		LegF*_Shoulder  +X swings the paw FORWARD (+0.93 -> +2.44 at 40 deg)
+		LegB*_Shoulder  +X also swings forward (-3.44 -> -1.85)
+		LegF*_Knee      -X folds the leg back and up — the natural fold
+		LegB*_Knee      -X LIFTS the paw (-50 gives the highest).
+		                +X EXTENDS it (+25 gives the lowest). A hock looks like
+		                it bends the other way to a front knee, so this one is
+		                easy to get backwards — driving it positive left the
+		                rear feet skimming the ground at 0.22 studs.
+		NeckBase        +X raises the head; the dominant head axis
+		Skull           +X raises the nose slightly; fine trim only
+		Tail1           -X raises the tail, +X tucks it down
+		Jaw             -X OPENS the mouth
+
+	FRONT AND REAR LIFT MUST BE TUNED TOGETHER. The honest measure of a lift is
+	a paw's height above whichever paw is carrying the weight, so raising one
+	lowers the other's reading. Fixing the rear alone swung it to 0.77 rear
+	against 0.20 front; searching the pair together gives 0.44 and 0.49, which
+	is the symmetry a trot should have.
+]]
+
+local Wolf = {}
+
+local WOLF_LEGS = { "LegFL", "LegFR", "LegBL", "LegBR" }
+--[[ A two-beat DIAGONAL gait, which is what a wolf does at speed: front-left
+     moves with rear-right, front-right with rear-left. ]]
+local WOLF_PHASE = {
+	LegFL = 0,
+	LegBR = 0,
+	LegFR = math.pi,
+	LegBL = math.pi,
+}
+local FRONT_KNEE, REAR_KNEE = 58, 24
+
+--[[
+	Shared with the server, which times the damage off the same numbers so the
+	bite lands on the SNAP rather than when the wolf starts to coil.
+]]
+Wolf.AttackDuration = 1.05
+Wolf.AttackImpactPhase = 0.44
+
+--[[
+	Idle: a standing wolf watching you. Deliberately no breathing swell — that
+	reads as a panting dog. The weight settles, the head scans, and the tail and
+	ears run on their own slower rhythms.
+
+	NOTHING SHARES A PERIOD. Head scan ~15s, tail ~6.6s, weight shift ~10s, ears
+	~17s and ~22s. If they line up the whole animal pulses as one unit, which is
+	the tell that it is a machine rather than a creature.
+]]
+function Wolf.Idle(joints: Joints, t: number, drop: number)
+	local br = math.sin(t * 1.25)
+	local scan = math.sin(t * 0.42)
+	local shift = math.sin(t * 0.63)
+	set(joints, "Chest", 0, 0, shift * 0.8, drop + br * 0.025)
+	set(joints, "Backbone", br * 1.2, shift * 1.6, 0)
+	set(joints, "NeckBase", 4 + br * 1.6, scan * 11, 0)
+	set(joints, "Skull", -br * 1.2, -scan * 7, 0)
+	set(joints, "Jaw", 0, 0, 0)
+	for _, tag in ipairs(WOLF_LEGS) do
+		local front = tag:sub(4, 4) == "F"
+		set(joints, tag .. "_Shoulder", br * (if front then 1.2 else 0.9), 0, 0)
+		set(joints, tag .. "_Knee", -br * (if front then 1.4 else 1.0), 0, 0)
+		set(joints, tag .. "_Ankle", 0, 0, 0)
+	end
+	set(joints, "Tail1", -8 + math.sin(t * 0.8) * 5, math.sin(t * 0.95) * 12, 0)
+	set(joints, "Tail2", -3, math.sin(t * 0.95 + 0.7) * 11, 0)
+	set(joints, "Tail3", 0, math.sin(t * 0.95 + 1.4) * 9, 0)
+	-- Rare, independent ear flicks. Two ears on separate slow periods.
+	set(joints, "Ear1", if math.sin(t * 0.37) > 0.94 then -22 else 0, 0, 0)
+	set(joints, "Ear2", if math.sin(t * 0.29 + 2.0) > 0.94 then -20 else 0, 0, 0)
+end
+
+--[[
+	Walk: the trot. Lift peaks mid-forward-swing, so each foot is off the ground
+	exactly while it is travelling forward and planted while it is driving back.
+	The body rises twice per stride, once per diagonal pair landing.
+]]
+function Wolf.Walk(joints: Joints, t: number, drop: number)
+	local p = t * 7.2
+	for _, tag in ipairs(WOLF_LEGS) do
+		local ph = WOLF_PHASE[tag]
+		local s, c = math.sin(p + ph), math.cos(p + ph)
+		local front = tag:sub(4, 4) == "F"
+		local lift = math.max(0, c)
+		set(joints, tag .. "_Shoulder", s * (if front then 25 else 23), 0, 0)
+		-- BOTH knees fold negative to lift; see the axis map above.
+		set(joints, tag .. "_Knee", -lift * (if front then FRONT_KNEE else REAR_KNEE), 0, 0)
+		set(joints, tag .. "_Ankle", lift * (if front then 12 else 14), 0, 0)
+	end
+	set(joints, "Chest", 0, 0, 0, drop + math.abs(math.sin(p)) * 0.10)
+	set(joints, "Backbone", -math.abs(math.cos(p)) * 2.5, math.sin(p) * 3, 0)
+	set(joints, "NeckBase", 3 - math.abs(math.sin(p)) * 4, math.sin(p) * 2.5, 0)
+	set(joints, "Skull", math.sin(p) * 3, -math.sin(p) * 2, 0)
+	set(joints, "Tail1", -10 - math.abs(math.sin(p)) * 6, math.sin(p) * 9, 0)
+	set(joints, "Tail2", -4, math.sin(p + 0.6) * 8, 0)
+	set(joints, "Tail3", 0, math.sin(p + 1.2) * 7, 0)
+	set(joints, "Jaw", 0, 0, 0)
+	set(joints, "Ear1", 0, 0, 0)
+	set(joints, "Ear2", 0, 0, 0)
+end
+
+--[[
+	Attack: a lunge and a bite, not a swing. The wolf coils onto its hind legs,
+	drives the whole body forward behind an open mouth, snaps, and recovers.
+
+	THE IMPACT FRAME IS THE SNAP, at 44% of the swing — the moment the jaw shuts,
+	not the moment the lunge begins. Measured at that frame the nose reaches
+	4.74 studs forward with the jaw 34 degrees open, repeatable to 0.01 studs
+	across reps. The server delays damage by AttackDuration * AttackImpactPhase
+	so the hit lands on the bite.
+]]
+function Wolf.Attack(joints: Joints, u: number, drop: number)
+	local neck, skull, jaw, crouch, reach, tail
+	if u < 0.30 then
+		-- Coil: weight back onto the hind legs, head draws up and back.
+		local k = smooth(u / 0.30)
+		neck, skull, jaw = lerp(0, 20, k), lerp(0, 10, k), lerp(0, -6, k)
+		crouch, reach, tail = lerp(0, -0.32, k), lerp(0, -16, k), lerp(0, -26, k)
+	elseif u < Wolf.AttackImpactPhase then
+		-- Drive: everything forward at once, mouth wide.
+		local k = accel((u - 0.30) / (Wolf.AttackImpactPhase - 0.30))
+		neck, skull, jaw = lerp(20, -22, k), lerp(10, -16, k), lerp(-6, -34, k)
+		crouch, reach, tail = lerp(-0.32, 0.30, k), lerp(-16, 30, k), lerp(-26, -6, k)
+	elseif u < 0.56 then
+		-- Snap. This is the frame the damage is timed to.
+		local k = smooth((u - Wolf.AttackImpactPhase) / (0.56 - Wolf.AttackImpactPhase))
+		neck, skull, jaw = lerp(-22, -14, k), lerp(-16, -6, k), lerp(-34, 2, k)
+		crouch, reach, tail = lerp(0.30, 0.10, k), lerp(30, 16, k), lerp(-6, -14, k)
+	else
+		local k = smooth((u - 0.56) / 0.44)
+		neck, skull, jaw = lerp(-14, 0, k), lerp(-6, 0, k), lerp(2, 0, k)
+		crouch, reach, tail = lerp(0.10, 0, k), lerp(16, 0, k), lerp(-14, 0, k)
+	end
+	set(joints, "Chest", 0, 0, 0, drop + crouch)
+	set(joints, "Backbone", -crouch * 12, 0, 0)
+	set(joints, "NeckBase", neck, 0, 0)
+	set(joints, "Skull", skull, 0, 0)
+	set(joints, "Jaw", jaw, 0, 0)
+	-- Front legs reach into the lunge; hind legs drive, then trail.
+	for _, tag in ipairs({ "LegFL", "LegFR" }) do
+		set(joints, tag .. "_Shoulder", reach * 0.9, 0, 0)
+		set(joints, tag .. "_Knee", -math.max(0, reach) * 0.5, 0, 0)
+	end
+	for _, tag in ipairs({ "LegBL", "LegBR" }) do
+		set(joints, tag .. "_Shoulder", -reach * 0.45, 0, 0)
+		set(joints, tag .. "_Knee", -math.max(0, -reach) * 0.7, 0, 0)
+	end
+	set(joints, "Tail1", tail, 0, 0)
+	set(joints, "Tail2", tail * 0.5, 0, 0)
+	set(joints, "Ear1", -math.max(0, -jaw) * 0.5, 0, 0)
+	set(joints, "Ear2", -math.max(0, -jaw) * 0.5, 0, 0)
+end
+
+--[[
+	Flinch: written from scratch rather than shared. The biped recoil drives
+	Waist, Spine, ShoulderL and the rest, none of which exist on this rig — it
+	would have silently done NOTHING, which is the worst kind of bug because it
+	looks like the hit simply did not register.
+
+	A struck animal drops, throws its head up and away, splays its legs to brace
+	and clamps its tail down.
+]]
+function Wolf.Flinch(joints: Joints, u: number, drop: number)
+	local k = if u < 0.3 then u / 0.3 else 1 - (u - 0.3) / 0.7
+	k = math.clamp(k, 0, 1)
+	set(joints, "Chest", 0, 0, k * 5, drop - k * 0.22)
+	set(joints, "Backbone", k * 10, 0, k * 4)
+	set(joints, "NeckBase", k * 22, k * 8, 0)
+	set(joints, "Skull", k * 12, -k * 6, 0)
+	set(joints, "Jaw", -k * 16, 0, 0)
+	for _, tag in ipairs(WOLF_LEGS) do
+		local front = tag:sub(4, 4) == "F"
+		set(joints, tag .. "_Shoulder", (if front then -k * 12 else k * 12), 0, 0)
+		set(joints, tag .. "_Knee", -k * 16, 0, 0)
+	end
+	-- Tail clamps down: positive tucks it, measured.
+	set(joints, "Tail1", k * 30, 0, 0)
+	set(joints, "Tail2", k * 18, 0, 0)
+	set(joints, "Tail3", k * 10, 0, 0)
+	set(joints, "Ear1", -k * 26, 0, 0)
+	set(joints, "Ear2", -k * 26, 0, 0)
+end
+
 local GoblinSet: Set = {
 	Idle = EnemyAnimation.Idle,
 	Walk = EnemyAnimation.Walk,
@@ -396,9 +593,22 @@ local SkeletonSet: Set = {
 	AttackImpactPhase = Skeleton.AttackImpactPhase,
 }
 
+local WolfSet: Set = {
+	Idle = Wolf.Idle,
+	Walk = Wolf.Walk,
+	Attack = Wolf.Attack,
+	-- Its own flinch, not the shared one: the biped recoil drives Waist, Spine
+	-- and ShoulderL, none of which exist on a quadruped, so it would silently
+	-- do nothing and look like the hit never registered.
+	Flinch = Wolf.Flinch,
+	AttackDuration = Wolf.AttackDuration,
+	AttackImpactPhase = Wolf.AttackImpactPhase,
+}
+
 EnemyAnimation.Sets = {
 	Goblin = GoblinSet,
 	Skeleton = SkeletonSet,
+	Wolf = WolfSet,
 }
 
 --[[

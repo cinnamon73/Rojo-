@@ -31,9 +31,9 @@ removed outright, not demoted, and classes took its place.
 
 | System | State |
 |---|---|
-| World | Walled village and a rebuilt hostile zone, both on voxel terrain. 14,338 parts, 227 light sources |
+| World | Walled village and a rebuilt hostile zone, both on voxel terrain. 14,256 parts, 227 light sources |
 | Combat | 7 enemy types, aggro/chase/attack/leash AI, crits, melee combos, ranged aim-zoom |
-| Enemy animation | **2 of the 7 articulated** — Goblin and Skeleton have jointed rigs with idle, walk and attack. The other five are welded and still |
+| Enemy animation | **3 of the 7 articulated** — Goblin, Skeleton and Wolf have jointed rigs with idle, walk, attack and flinch. The other four are welded and still |
 | Classes | 8 classes across 3 tiers plus a paid one. A class **is** the loadout — stats, weapon and one ability |
 | Abilities | One per class, implemented in `AbilityService` |
 | Minions | Necromancer and King summon squads via `MinionService` |
@@ -47,12 +47,15 @@ audio, monetization.
 
 **Enemies are being redone one at a time.** Each gets a jointed rig and its own
 animation set rather than a shared one, because a weapon held point-up swings
-nothing like one held point-down. **Goblin** (club) and **Skeleton** (upright
-sword, broken shield) are done. Wolf, Slime, GoblinWarrior, EliteGoblin and the
-GoblinKing are still welded blocks that cannot move — which is most of what you
-meet, so the world looks stiller than the system is. Note also that nothing
-animates beyond **220 studs**, and the village spawn is ~500 studs from the
-nearest articulated enemy.
+nothing like one held point-down — and a quadruped shares nothing at all with a
+biped. Done so far: **Goblin** (club, overhead chop), **Skeleton** (upright
+sword and a broken shield, horizontal slash) and **Wolf** (four-legged, a
+two-beat diagonal trot and a lunge-bite). Still welded blocks that cannot move:
+Slime, GoblinWarrior, EliteGoblin and the GoblinKing.
+
+Note also that nothing animates beyond **220 studs**, and the village spawn is
+~500 studs from the nearest articulated enemy — so from spawn the world looks
+frozen even though it is working.
 
 **Rolling is gone.** `RNGService`, `EquipmentService`, `ItemConfig`,
 `ItemInstance`, `RarityConfig`, `ModifierConfig`, `MultiplierConfig` and the
@@ -93,7 +96,7 @@ Village/                        9,758 parts   <- the thing you defend
   _WallLine  _WallTowers  _WallGate    the wall geometry - do not delete
   _PathRoutes  _PathMask  the ONLY record of the road network - do not delete
 
-StarterZone/                    4,580 parts   <- where they come from
+StarterZone/                    4,498 parts   <- where they come from
   Vegetation/      2,259  forest by chapter, dead trees on the battlefield
   Structures/      1,447  goblin camp and outpost, 3 watchtowers, battlefield
                           trench works and ruins, slime pond, boss arena,
@@ -103,7 +106,7 @@ StarterZone/                    4,580 parts   <- where they come from
   EnemySpawns/        14  attribute-driven markers
 ```
 
-14,338 parts in the world, 227 light sources, roughly 489,000 voxel cells.
+14,256 parts in the world, 227 light sources, roughly 489,000 voxel cells.
 
 ---
 
@@ -405,11 +408,12 @@ unreachable.
 the server, and they leash back to their marker if pulled too far.
 
 **Enemies move around but never animate.** Three separate causes, in the order
-worth checking. First, only **Goblin** and **Skeleton** are articulated at all —
-wolves and slimes are welded blocks and physically cannot animate. Second,
-nothing animates past **220 studs** of the camera, and the village spawn is
-~500 studs from the nearest articulated enemy, so from spawn the whole world
-looks frozen. Third, if a shared module failed to compile earlier in the Edit
+worth checking. First, only **Goblin**, **Skeleton** and **Wolf** are
+articulated — slimes, goblin warriors, elites and the king are welded blocks
+that physically cannot animate. Second, nothing animates past **220 studs** of
+the camera, and the village spawn is ~500 studs from the nearest articulated
+enemy, so from spawn the whole world looks frozen. Third, if a shared module
+failed to compile earlier in the Edit
 session, Roblox serves that cached failure to every later `require` — press
 Play, which gets a clean module cache, before believing anything is broken.
 

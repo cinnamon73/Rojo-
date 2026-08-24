@@ -147,6 +147,9 @@ define({
 	LootChance = 0.14,
 	RespawnSeconds = 16,
 	Appearance = {
+		-- Articulated: quadruped rig with a trot and a lunge-bite.
+		-- `Build` is kept only as the fallback if the rig ever fails to load.
+		Rig = "Wolf",
 		Build = "Quadruped",
 		BodyColor = Color3.fromRGB(112, 112, 122),
 		AccentColor = Color3.fromRGB(72, 72, 82),

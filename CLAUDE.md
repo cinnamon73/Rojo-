@@ -75,8 +75,8 @@ missing floors and never wipes.
 
 ## The world as it stands
 
-`Workspace.World` holds `Village` (9,758 parts) and `StarterZone` (4,580).
-14,338 parts and 227 light sources in total; terrain is ~489,000 voxel cells.
+`Workspace.World` holds `Village` (9,758 parts) and `StarterZone` (4,498).
+14,256 parts and 227 light sources in total; terrain is ~489,000 voxel cells.
 
 **The fortifications were rebuilt from scratch for players to fight from**
 (2,789 parts): 62 curtain bays with the walk at `y = 28.8` and merlons to
@@ -205,12 +205,22 @@ Defined ids: `Slime`, `Goblin`, `Wolf`, `GoblinWarrior`, `EliteGoblin`,
 
 ## Articulated enemies
 
-**Two of the seven are articulated: `Goblin` and `Skeleton`.** The other five —
-`Wolf`, `Slime`, `GoblinWarrior`, `EliteGoblin`, `GoblinKing` — are still the
-original bodies welded rigidly to the root and **cannot move at all**. That is
-18 of the ~34 enemies alive in the world, so most things you walk up to are
-static. Anyone reporting "the animations don't work" is usually standing next
-to a wolf.
+**Three of the seven are articulated: `Goblin`, `Skeleton` and `Wolf`.** The
+other four — `Slime`, `GoblinWarrior`, `EliteGoblin`, `GoblinKing` — are still
+the original bodies welded rigidly to the root and **cannot move at all**. The
+wolf conversion took the largest single group (15 alive) out of that list, but
+around a third of what is alive is still static, so "the animations don't work"
+is usually someone standing next to a slime.
+
+**A QUADRUPED SHARES NOTHING WITH THE BIPED SETS**, and the wolf is the proof.
+Not the joint names, not the gait, not the attack, not even the flinch. Its
+legs are `LegFL_`/`LegFR_`/`LegBL_`/`LegBR_`, its spine is `Backbone`, its head
+is `Skull` — deliberately, because `EnemyAnimation.Get` falls back to the
+GOBLIN's set for an unrecognised rig, and had it reused `ShoulderL`/`HipL`/
+`Spine` that fallback would have driven a four-legged animal with a two-legged
+walk cycle. Its flinch is its own for the same reason: the shared one drives
+`Waist`, `Spine` and `ShoulderL`, so on this rig it would have silently done
+nothing, which reads as the hit failing to register rather than as a bug.
 
 An enemy opts in with a `Rig` name in `EnemyConfig.Appearance`:
 
@@ -236,10 +246,20 @@ which way its weapon points out of the hand.
 **Damage is timed per rig**, as `AttackDuration * AttackImpactPhase` read from
 that rig's own set, so the blow lands when the weapon arrives rather than when
 the swing starts — goblin 0.525s into a 1.05s overhead chop, skeleton 0.529s
-into a 1.15s slash. The server re-checks everything at impact (enemy alive,
-player alive, still in range), so backing off mid-swing dodges the blow. Both
-sides read the same two numbers; if they ever live in two places they drift and
-the hit stops matching the picture.
+into a 1.15s slash, wolf 0.462s into a 1.05s lunge, on the snap of the jaw. The
+server re-checks everything at impact (enemy alive, player alive, still in
+range), so backing off mid-swing dodges the blow. Both sides read the same two
+numbers; if they ever live in two places they drift and the hit stops matching
+the picture.
+
+**VERIFYING THAT TIMING NEEDS AN ISOLATED ATTACKER.** Inferring it from the
+player's health while standing in a camp is worthless: readings of 0.03s and
+0.27s were really other creatures landing blows, and a welded enemy hits the
+INSTANT it swings because it has no animation to wait for. Two things fix it —
+accept a sample only when exactly one attacker swung in the second before the
+damage, and lure one enemy into open ground first. Wolves leash 110 studs from
+their marker, which is enough to pull one clear of the pack. Done that way the
+wolf measured 0.449–0.468s across five clean samples against 0.462s predicted.
 
 **Nothing animates beyond 220 studs** (`ANIMATE_DISTANCE`). Posing ~18 joints
 per enemy per frame is not worth spending on something a few pixels wide. The
@@ -330,6 +350,24 @@ compounding onto the live `C0`, which drifts within seconds.
   reported the sword tip barely moving across a full 360° of shoulder because it
   sampled too soon. Prove your wait is long enough — pose a joint hard, read
   immediately, read again after a beat, and compare — before trusting a sweep.
+- **A leg's lift must be measured against the leg carrying the weight**, not
+  against the ground. That is the honest question — does this foot clear the
+  planted one — but it means front and rear have to be tuned TOGETHER, because
+  raising one lowers the other's reading. Fixing the wolf's rear alone swung it
+  to 0.77 rear against 0.20 front; searching the pair together gave 0.44 and
+  0.49, which is the symmetry a trot should have.
+- **A hock is not a knee reversed.** It looks like it bends the opposite way to
+  a front knee, so the wolf's rear knee was driven positive — but the sweep says
+  positive EXTENDS the rear leg (lowest paw at +25) and negative lifts it. The
+  rear feet skimmed the ground at 0.22 studs until both knees folded negative.
+- **Four paws will not land level by luck.** A quadruped's rear legs are built
+  longer than its front, so some joint has to give. Sweeping the rear knee alone
+  ran to the end of its range still 0.07 studs out; searching rear shoulder and
+  knee together landed all four within 0.001.
+- **Seat a model on the thing that touches the ground.** Seating the wolf by its
+  bounding box left the paws 0.185 studs in the air, because the lowest point of
+  the box was the tail. Same trap as the floating-parts test: measure the piece
+  that is supposed to be in contact.
 
 ### Live-testing the game from the Studio command bar
 
@@ -557,11 +595,11 @@ Rojo suffix conventions: `.server.luau` → `Script`, `.client.luau` →
   barrow camp) and the Necromancer's summon in `MinionConfig`. They never look
   each other up, so nothing breaks, but a player fighting one while another
   fights beside them sees the same name twice. Worth renaming one.
-- **Five of the seven enemies still do not animate.** `Goblin` and `Skeleton`
-  are articulated; `Wolf`, `Slime`, `GoblinWarrior`, `EliteGoblin` and
+- **Four of the seven enemies still do not animate.** `Goblin`, `Skeleton` and
+  `Wolf` are articulated; `Slime`, `GoblinWarrior`, `EliteGoblin` and
   `GoblinKing` are blocks welded to the root. The warrior, elite and king can
-  reuse the biped rig with different proportions; the wolf and slime need rigs
-  of their own. All minions are still welded too.
+  reuse the biped rig with different proportions; the slime needs a rig of its
+  own. All minions are still welded too.
 - **`AbilityService` exists, but abilities have no animation.**
 - **No audio anywhere.** Every id in `AssetConfig` is `0`.
 - **Buildings are shells** with no interiors, and the village has no NPCs.

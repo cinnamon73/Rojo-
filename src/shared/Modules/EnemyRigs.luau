@@ -596,4 +596,204 @@ function EnemyRigs.BuildSkeleton(
 	return model, joints, EnemyRigs.SkeletonHipHeight * scale
 end
 
+
+--[[
+	Rest pose for the wolf. Solved by measurement in a live preview.
+
+	THE REAR LEG ANGLES WERE SOLVED, NOT CHOSEN. A wolf's hind legs are built
+	longer than its front, so at any hand-picked angle the four paws do not land
+	level — they sat 0.12 studs apart. Sweeping the rear knee alone ran to the
+	end of its range still 0.07 out, because a leg is a chain and the joint above
+	has to give as well; searching shoulder and knee TOGETHER lands all four to
+	within 0.001.
+]]
+local WOLF_REST: { [string]: { number } } = {
+	Backbone       = {  -2, 0, 0 },
+	NeckBase       = {  20, 0, 0 },
+	Skull          = { -14, 0, 0 },
+	Jaw            = {   3, 0, 0 },
+	LegFL_Shoulder = {  -5, 0, 0 },
+	LegFR_Shoulder = {  -5, 0, 0 },
+	LegFL_Knee     = {   9, 0, 0 },
+	LegFR_Knee     = {   9, 0, 0 },
+	LegBL_Shoulder = {  16, 0, 0 },
+	LegBR_Shoulder = {  16, 0, 0 },
+	LegBL_Knee     = { -49, 0, 0 },
+	LegBR_Knee     = { -49, 0, 0 },
+}
+
+EnemyRigs.WolfHipHeight = 2.105
+
+--[[
+	Builds the wolf: a four-legged rig with a deep chest, a ruff, a long muzzle
+	and a brush tail.
+
+	THE JOINT NAMES ARE QUADRUPED-SPECIFIC ON PURPOSE, and this is load-bearing.
+	`EnemyAnimation.Get` falls back to the GOBLIN's pose set for any rig it does
+	not recognise. Had this rig reused the biped names — ShoulderL, HipL, Spine,
+	Neck, Head — that fallback would drive a four-legged animal with a
+	two-legged walk cycle the moment it shipped. Nothing here collides: the legs
+	are LegFL_/LegFR_/LegBL_/LegBR_, the spine is Backbone, the head is Skull.
+
+	Proportions were rebuilt four times and each fault was measurable rather
+	than a matter of taste:
+	  * width:length 0.19 read as a dachshund (a wolf is nearer 0.30)
+	  * 75 parts in three stacked tones read as a patchwork, not an animal
+	  * a negative C1 on the torso chain ADDED instead of subtracting
+	    (Part1 = Part0 * C0 * C1:Inverse()), leaving gaps between chest,
+	    midriff and haunch that a belly slab was quietly papering over
+	  * belly clearance 1.56 under a 2.05-deep body: built for burrowing
+]]
+function EnemyRigs.BuildWolf(
+	bodyColor: Color3,
+	accentColor: Color3,
+	material: Enum.Material,
+	scale: number
+): (Model, { [string]: Motor6D }, number)
+	local model = Instance.new("Model")
+	local joints: { [string]: Motor6D } = {}
+
+	--[[ Colour discipline. An earlier pass gave the saddle, brisket and belly
+	     their own tones and the horizontal seams between them read as stripes.
+	     Body, legs and head are ONE colour; dark is reserved for ruff, ear tips,
+	     paws and tail tip, pale for the underside, muzzle and throat. ]]
+	local FUR = bodyColor
+	local FUR_D = accentColor
+	local h, s, v = bodyColor:ToHSV()
+	local PALE = Color3.fromHSV(h, math.max(0, s * 0.45), math.min(1, v * 1.55))
+	local NOSE = Color3.fromRGB(24, 22, 24)
+	local TOOTH = Color3.fromRGB(238, 236, 228)
+	local EYE = Color3.fromRGB(230, 184, 52)
+
+	local function part(name: string, size: Vector3, colour: Color3, mat: Enum.Material?): BasePart
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size * scale
+		p.Color = colour
+		p.Material = mat or material
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.CanCollide = false
+		p.CanQuery = false
+		p.Massless = true
+		p.Parent = model
+		return p
+	end
+	local function joint(name: string, p0: BasePart, p1: BasePart, c0: CFrame, c1: CFrame?)
+		local m = Instance.new("Motor6D")
+		m.Name = name
+		m.Part0 = p0
+		m.Part1 = p1
+		m.C0 = CFrame.new(c0.Position * scale) * (c0 - c0.Position)
+		if c1 then
+			m.C1 = CFrame.new(c1.Position * scale) * (c1 - c1.Position)
+		end
+		m.Parent = p0
+		joints[name] = m
+	end
+
+	local root = part("HumanoidRootPart", Vector3.new(2.3, 2.1, 2.4), FUR)
+	root.Transparency = 1
+	root.CanCollide = true
+	root.Massless = false
+	model.PrimaryPart = root
+
+	--[[ The torso is a continuous run of three boxes in one colour, tapering to
+	     the rear. Positions are stated directly as half+half minus a small
+	     overlap so the boxes actually TOUCH — see the C1 note above. ]]
+	local CH_D, MI_D, HA_D = 2.3, 1.3, 1.85
+	local chest = part("Chest", Vector3.new(2.3, 2.1, CH_D), FUR)
+	joint("Chest", root, chest, CFrame.new(0, 0, -0.3))
+	local midriff = part("Midriff", Vector3.new(2.12, 1.94, MI_D), FUR)
+	joint("Midriff", chest, midriff, CFrame.new(0, -0.08, CH_D / 2 + MI_D / 2 - 0.1))
+	local haunch = part("Haunch", Vector3.new(2.24, 2.06, HA_D), FUR)
+	joint("Backbone", midriff, haunch, CFrame.new(0, 0.06, MI_D / 2 + HA_D / 2 - 0.1))
+	local belly = part("Belly", Vector3.new(1.8, 0.4, 4.7), PALE)
+	joint("Belly", chest, belly, CFrame.new(0, -0.94, 1.4))
+
+	local NK_D, SK_D, MZ_D = 1.7, 1.2, 1.0
+	local neck = part("Neck", Vector3.new(1.44, 1.4, NK_D), FUR)
+	joint("NeckBase", chest, neck, CFrame.new(0, 0.34, -(CH_D / 2 + NK_D / 2 - 0.2)))
+	-- The ruff is the one piece of dark on the body, and it is what reads as
+	-- "wolf" rather than "big dog". Kept small enough to leave a throat line.
+	local ruff = part("Ruff", Vector3.new(1.86, 1.8, 0.62), FUR_D)
+	joint("Ruff", neck, ruff, CFrame.new(0, -0.04, 0.48))
+	local throat = part("Throat", Vector3.new(1.02, 0.42, 1.3), PALE)
+	joint("Throat", neck, throat, CFrame.new(0, -0.62, -0.16))
+
+	local skull = part("Skull", Vector3.new(1.16, 1.06, SK_D), FUR)
+	joint("Skull", neck, skull, CFrame.new(0, 0.1, -(NK_D / 2 + SK_D / 2 - 0.12)))
+	local muzzle = part("Muzzle", Vector3.new(0.74, 0.6, MZ_D), PALE)
+	joint("Muzzle", skull, muzzle, CFrame.new(0, -0.16, -(SK_D / 2 + MZ_D / 2 - 0.08)))
+	local nose = part("Nose", Vector3.new(0.4, 0.32, 0.22), NOSE)
+	joint("Nose", muzzle, nose, CFrame.new(0, 0.1, -(MZ_D / 2 + 0.06)))
+	local jaw = part("Jaw", Vector3.new(0.62, 0.24, 0.94), PALE)
+	joint("Jaw", skull, jaw, CFrame.new(0, -0.46, -0.64), CFrame.new(0, 0.1, 0.36))
+	for i, sx in ipairs({ -1, 1 }) do
+		local ear = part("Ear" .. i, Vector3.new(0.3, 0.62, 0.2), FUR)
+		joint("Ear" .. i, skull, ear,
+			CFrame.new(sx * 0.35, 0.6, 0.2) * CFrame.Angles(math.rad(-9), 0, math.rad(sx * 14)))
+		local tip = part("EarTip" .. i, Vector3.new(0.24, 0.2, 0.17), FUR_D)
+		joint("EarTip" .. i, ear, tip, CFrame.new(0, 0.38, 0))
+		local eye = part("Eye" .. i, Vector3.new(0.18, 0.18, 0.12), EYE, Enum.Material.Neon)
+		joint("Eye" .. i, skull, eye, CFrame.new(sx * 0.33, 0.1, -(SK_D / 2 + 0.02)))
+		local fang = part("Fang" .. i, Vector3.new(0.08, 0.19, 0.08), TOOTH)
+		joint("Fang" .. i, muzzle, fang, CFrame.new(sx * 0.21, -0.34, -0.3))
+	end
+
+	--[[ Legs. Front pair hangs off the chest, rear pair off the haunch: a
+	     quadruped's shoulder and hip are far apart, and hanging all four off one
+	     block reads as a table. Rear legs are built longer, as a wolf's are. ]]
+	for _, side in ipairs({ { "L", -1 }, { "R", 1 } }) do
+		local sd = side[1] :: string
+		local sx = side[2] :: number
+		for _, spec in ipairs({
+			{ "F", chest, -0.5, 0.68, 1.40, 0.56, 1.25 },
+			{ "B", haunch, 0.28, 0.74, 1.45, 0.6, 1.30 },
+		}) do
+			local fb = spec[1] :: string
+			local host = spec[2] :: BasePart
+			local zOff, upW, upL, loW, loL = spec[3], spec[4], spec[5], spec[6], spec[7]
+			local tag = "Leg" .. fb .. sd
+			local upper = part(tag .. "_Upper", Vector3.new(upW, upL, upW + 0.06), FUR)
+			joint(tag .. "_Shoulder", host, upper, CFrame.new(sx * 0.72, -0.6, zOff), CFrame.new(0, upL / 2 - 0.1, 0))
+			local lower = part(tag .. "_Lower", Vector3.new(loW, loL, loW + 0.04), FUR)
+			joint(tag .. "_Knee", upper, lower, CFrame.new(0, -upL / 2 + 0.06, 0.04), CFrame.new(0, loL / 2 - 0.05, 0))
+			local paw = part(tag .. "_Paw", Vector3.new(loW + 0.16, 0.32, 0.92), FUR_D)
+			joint(tag .. "_Ankle", lower, paw, CFrame.new(0, -loL / 2 + 0.02, -0.2))
+		end
+	end
+
+	--[[ A brush tail, not a rope: nearly as thick as a leg and about 0.6 of the
+	     body length. Two short segments read as a stub from the side, and that
+	     was the single thing stopping the silhouette working. The tilt in each
+	     C0 is the rest curve, so there are no separate rest angles for these. ]]
+	local prev: BasePart, prevLen = haunch, HA_D
+	local SEGS = {
+		{ w = 0.80, len = 0.95, tilt = 34 },
+		{ w = 0.76, len = 0.90, tilt = 16 },
+		{ w = 0.66, len = 0.85, tilt = 10 },
+		{ w = 0.50, len = 0.70, tilt = 8 },
+	}
+	for i, seg in ipairs(SEGS) do
+		local s = part("Tail" .. i, Vector3.new(seg.w, seg.w, seg.len), i >= 4 and FUR_D or FUR)
+		joint("Tail" .. i, prev, s,
+			CFrame.new(0, i == 1 and 0.46 or 0, prevLen / 2 + seg.len / 2 - 0.1)
+				* CFrame.Angles(math.rad(seg.tilt), 0, 0))
+		prev, prevLen = s, seg.len
+	end
+
+	for name, r in pairs(WOLF_REST) do
+		local m = joints[name]
+		if m then
+			m.C0 = m.C0 * CFrame.Angles(math.rad(r[1]), math.rad(r[2]), math.rad(r[3]))
+		end
+	end
+	for _, m in pairs(joints) do
+		m:SetAttribute("RestC0", m.C0)
+	end
+
+	return model, joints, EnemyRigs.WolfHipHeight * scale
+end
+
 return EnemyRigs

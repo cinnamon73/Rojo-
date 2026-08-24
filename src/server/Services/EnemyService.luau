@@ -118,6 +118,7 @@ local finishRig: (EnemyConfig.EnemyDefinition, Model, BasePart, number?) -> (Mod
 local RIG_BUILDERS: { [string]: (Color3, Color3, Enum.Material, number) -> (Model, { [string]: Motor6D }, number) } = {
 	Goblin = EnemyRigs.BuildGoblin,
 	Skeleton = EnemyRigs.BuildSkeleton,
+	Wolf = EnemyRigs.BuildWolf,
 }
 
 local function buildRig(definition: EnemyConfig.EnemyDefinition): (Model, Humanoid, BasePart)

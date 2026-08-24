@@ -55,7 +55,7 @@ Five review checkpoints, all complete.
 
 At completion: **4,337 parts (72% of the 6,000 budget)**, zero holes over 5,625
 samples, zero floating parts, every `EnemyId` resolving. Zone 1 has grown since,
-to **4,580 parts and 17 spawn markers**, with the skeleton camp and wolf den
+to **4,498 parts and 17 spawn markers**, with the skeleton camp and wolf den
 added on top of the phase plan. All 17 ids still resolve.
 
 Also done outside the phase plan: the **village floor converted to voxel
@@ -67,19 +67,27 @@ afternoon**, and the **enemy rework** begun — see below.
 ### Enemy rework — in progress
 
 Enemies are being rebuilt one at a time as jointed Motor6D rigs with real
-animation, replacing the blocks welded to the root. **2 of 7 done.**
+animation, replacing the blocks welded to the root. **3 of 7 done.**
 
 | Enemy | State |
 |---|---|
 | Goblin | Articulated. Club, idle/walk/overhead chop |
 | Skeleton | Articulated. Upright sword and a small broken shield, idle/walk/horizontal slash |
+| Wolf | Articulated. Quadruped, idle/two-beat diagonal trot/lunge-bite |
 | GoblinWarrior, EliteGoblin, GoblinKing | Welded — can reuse the biped rig, different proportions |
-| Wolf, Slime | Welded — need rigs of their own |
+| Slime | Welded — needs a rig of its own |
 
 Each rig gets **its own pose set**, not a shared one. This is the load-bearing
 rule: the goblin's club hangs point-down and the skeleton's sword points up, so
 the same shoulder arc that raises one in front throws the other over its
-shoulder. Damage is timed per rig to the frame the weapon lands.
+shoulder — and the wolf shares nothing at all, having four legs, no arms to
+counter-swing and a jaw rather than a weapon as the thing that lands. Damage is
+timed per rig to the frame the blow actually connects: goblin 0.525s into a
+1.05s chop, skeleton 0.529s into a 1.15s slash, wolf 0.462s into a 1.05s lunge.
+
+The wolf also needed **its own flinch**. The shared one drives Waist, Spine and
+ShoulderL, none of which exist on a quadruped, so it would have silently done
+nothing — which reads as the hit failing to register rather than as a bug.
 
 ---
 
@@ -158,11 +166,11 @@ Everything here **works**. It is placeholder quality. None of it is blocking.
 - **There is no armour any more** — a class carries its stats directly, and
   what you see is the class weapon and tint from `ClassConfig`.
 - **Enemies are being redone one at a time**, each getting a jointed Motor6D rig
-  and its own animation set. **Done: Goblin** (club) and **Skeleton** (upright
-  sword, small broken shield). **Still welded blocks that cannot move:** Wolf,
-  Slime, GoblinWarrior, EliteGoblin, GoblinKing — and every minion.
-  The warrior, elite and king can reuse the biped rig with different
-  proportions; the wolf and slime need rigs of their own.
+  and its own animation set. **Done: Goblin** (club), **Skeleton** (upright
+  sword, small broken shield) and **Wolf** (quadruped). **Still welded blocks
+  that cannot move:** Slime, GoblinWarrior, EliteGoblin, GoblinKing — and every
+  minion. The warrior, elite and king can reuse the biped rig with different
+  proportions; the slime needs a rig of its own.
 
 ### Animation
 
@@ -200,7 +208,7 @@ for but never tested on hardware.
   camp) and the Necromancer's summon in `MinionConfig`. The registries are
   separate so nothing breaks, but players and logs see two different things
   called the same name. Rename one.
-- **Mobile is untested on hardware**, and the world is now 14,338 parts with 227
+- **Mobile is untested on hardware**, and the world is now 14,256 parts with 227
   light sources.
 - **No sound anywhere.**
 
