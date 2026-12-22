@@ -172,7 +172,12 @@ local function update()
 		or state == Enum.HumanoidStateType.RunningNoPhysics
 	local moving = grounded and speed > MOVING_SPEED
 
-	if moving then
+	if moving and humanoid:GetAttribute("Sprinting") and not entry.Run then
+		-- No weapon has a run of its own yet, so step aside: the stock Animate
+		-- script underneath plays the avatar's run at this speed.
+		stop(entry.Stance)
+		stop(entry.Walk)
+	elseif moving then
 		stop(entry.Stance)
 		local running = entry.Run and speed > humanoid.WalkSpeed * 0.85
 		if running then

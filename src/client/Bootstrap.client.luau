@@ -65,6 +65,7 @@ local function main()
 	require(Controllers.AtmosphereController).Start(Client)
 	require(Controllers.FXController).Start(Client)
 	require(Controllers.StanceController).Start(Client)
+	require(Controllers.SprintController).Start()
 	require(Controllers.AbilityController).Start(Client)
 	require(Controllers.ClassSelectController).Start(Client)
 	-- Poses the articulated enemy rigs locally; takes no Client handle because

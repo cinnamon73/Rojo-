@@ -86,12 +86,24 @@ local function collect(model: Model): Rigged?
 	end
 	local joints: { [string]: Motor6D } = {}
 	for _, d in ipairs(model:GetDescendants()) do
-		if d:IsA("Motor6D") and d:GetAttribute("RestC0") ~= nil then
-			joints[d.Name] = d
+		-- Soft bodies are posed through Bones as well as motors.
+		if (d:IsA("Motor6D") or d:IsA("Bone")) and d:GetAttribute("RestC0") ~= nil then
+			joints[d.Name] = d :: any
 		end
 	end
 	if next(joints) == nil then
 		return nil
+	end
+	-- Sculpted rigs say how many joints they have, so a half-streamed one waits.
+	local expected = model:GetAttribute("JointCount") :: number?
+	if expected then
+		local count = 0
+		for _ in pairs(joints) do
+			count += 1
+		end
+		if count < expected then
+			return nil
+		end
 	end
 	return {
 		Model = model,

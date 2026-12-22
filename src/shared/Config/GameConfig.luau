@@ -73,6 +73,11 @@ GameConfig.Combat = {
 	MaxWalkSpeed = 34,
 }
 
+GameConfig.Movement = {
+	-- Holding Shift multiplies the class's own speed by this, up to MaxWalkSpeed.
+	SprintMultiplier = 1.5,
+}
+
 GameConfig.Network = {
 	-- Token-bucket rate limits per remote, per player. Requests over budget are
 	-- dropped silently rather than erroring, so a laggy client is not punished.

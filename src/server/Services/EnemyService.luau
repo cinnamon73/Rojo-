@@ -22,6 +22,7 @@
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
 local Workspace = game:GetService("Workspace")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
@@ -29,7 +30,6 @@ local Config = ReplicatedStorage:WaitForChild("Config")
 
 local EnemyConfig = require(Config.EnemyConfig)
 local EnemyAnimation = require(Modules.EnemyAnimation)
-local EnemyRigs = require(Modules.EnemyRigs)
 local Logger = require(Modules.Logger)
 local Signal = require(Modules.Signal)
 
@@ -103,6 +103,41 @@ end
 -- Defined just below buildRig; forward-declared so buildRig can call it.
 local finishRig: (EnemyConfig.EnemyDefinition, Model, BasePart, number?) -> (Model, Humanoid, BasePart)
 
+type RigBuilder = (Color3, Color3, Enum.Material, number) -> (Model?, { [string]: Motor6D }, number)
+
+--[[
+	Builder for a sculpted enemy: clones ServerStorage.EnemyModels.<name>, which
+	is saved with the place rather than in the repo. Colours come from its own
+	texture. Returns nil when the template is missing, so the enemy falls back to
+	the welded placeholder instead of breaking the spawn pass.
+]]
+local function fromTemplate(name: string): RigBuilder
+	return function(_body, _accent, _material, scale)
+		local models = ServerStorage:FindFirstChild("EnemyModels")
+		local template = models and models:FindFirstChild(name)
+		if not template or not template:IsA("Model") then
+			warn(string.format("[EnemyService] ServerStorage.EnemyModels.%s is missing", name))
+			return nil, {}, 0
+		end
+
+		local model = template:Clone()
+		local resized = scale ~= 1
+		if resized then
+			model:ScaleTo(scale)
+		end
+		local joints: { [string]: Motor6D } = {}
+		for _, d in ipairs(model:GetDescendants()) do
+			if d:IsA("Motor6D") then
+				if resized then
+					d:SetAttribute("RestC0", d.C0)
+				end
+				joints[d.Name] = d
+			end
+		end
+		return model, joints, (template:GetAttribute("HipHeight") :: number) * scale
+	end
+end
+
 --[[
 	Articulated builders, keyed by the `Rig` name in EnemyConfig. A table rather
 	than a chain of `if` branches, so a new creature is one line here and one
@@ -115,10 +150,11 @@ local finishRig: (EnemyConfig.EnemyDefinition, Model, BasePart, number?) -> (Mod
 	added, their enemies come out as the old blocky bodies rather than taking
 	the whole spawn pass down with them.
 ]]
-local RIG_BUILDERS: { [string]: (Color3, Color3, Enum.Material, number) -> (Model, { [string]: Motor6D }, number) } = {
-	Goblin = EnemyRigs.BuildGoblin,
-	Skeleton = EnemyRigs.BuildSkeleton,
-	Wolf = EnemyRigs.BuildWolf,
+local RIG_BUILDERS: { [string]: RigBuilder } = {
+	Goblin = fromTemplate("Goblin"),
+	Slime = fromTemplate("Slime"),
+	Skeleton = fromTemplate("Skeleton"),
+	Wolf = fromTemplate("Wolf"),
 }
 
 local function buildRig(definition: EnemyConfig.EnemyDefinition): (Model, Humanoid, BasePart)
@@ -136,10 +172,12 @@ local function buildRig(definition: EnemyConfig.EnemyDefinition): (Model, Humano
 	if buildArticulated then
 		local model, _joints, hipHeight =
 			buildArticulated(appearance.BodyColor, appearance.AccentColor, appearance.Material, scale)
-		model.Name = definition.Id
-		model:SetAttribute("Rig", appearance.Rig)
-		local root = model.PrimaryPart :: BasePart
-		return finishRig(definition, model, root, hipHeight)
+		if model then
+			model.Name = definition.Id
+			model:SetAttribute("Rig", appearance.Rig)
+			local root = model.PrimaryPart :: BasePart
+			return finishRig(definition, model, root, hipHeight)
+		end
 	end
 
 	local model = Instance.new("Model")
@@ -368,6 +406,21 @@ function EnemyService.FlashHit(record: EnemyRecord)
 		return
 	end
 	flashing[record.Model] = true
+
+	-- A textured body ignores part colour, so it flashes with a highlight.
+	if record.Model:GetAttribute("Textured") then
+		local glow = Instance.new("Highlight")
+		glow.FillColor = Color3.fromRGB(255, 236, 236)
+		glow.FillTransparency = 0.35
+		glow.OutlineTransparency = 1
+		glow.DepthMode = Enum.HighlightDepthMode.Occluded
+		glow.Parent = record.Model
+		task.delay(0.09, function()
+			glow:Destroy()
+			flashing[record.Model] = nil
+		end)
+		return
+	end
 
 	local originals: { [BasePart]: Color3 } = {}
 	for _, descendant in ipairs(record.Model:GetDescendants()) do

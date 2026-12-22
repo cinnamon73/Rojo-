@@ -77,13 +77,13 @@ AtmosphereConfig.Profiles = {
 		FogColor = Color3.fromRGB(138, 143, 150),
 		FogStart = 45,
 		FogEnd = 700,
-		Density = 0.46,
+		Density = 0.38,
 		Offset = 0.02,
 		Color = Color3.fromRGB(146, 150, 156),
 		Decay = Color3.fromRGB(86, 90, 97),
 		Glare = 0.03,
-		Haze = 2.30,
-		OutdoorAmbient = Color3.fromRGB(120, 123, 128),
+		Haze = 1.90,
+		OutdoorAmbient = Color3.fromRGB(136, 133, 130),
 	} :: Profile,
 
 	--[[

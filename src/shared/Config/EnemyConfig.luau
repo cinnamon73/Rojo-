@@ -24,7 +24,7 @@ export type EnemyAppearance = {
 	-- Set to use a real model from ServerStorage instead of a placeholder.
 	ModelId: string?,
 	--[[
-		Name of an articulated rig in `Modules/EnemyRigs`. When set, that rig is
+		Name of an articulated rig in EnemyService.RIG_BUILDERS. When set, that rig is
 		built INSTEAD of the `Build` placeholder above — jointed with Motor6Ds
 		so it can be animated, rather than welded rigid.
 
@@ -90,6 +90,9 @@ define({
 	LootChance = 0.05,
 	RespawnSeconds = 8,
 	Appearance = {
+		-- Soft body from ServerStorage.EnemyModels, posed by SlimeMoves. Its bone
+		-- cage is measured in studs, so keep Scale at 1.
+		Rig = "Slime",
 		Build = "Blob",
 		BodyColor = Color3.fromRGB(120, 210, 140),
 		AccentColor = Color3.fromRGB(168, 240, 184),
@@ -116,14 +119,14 @@ define({
 	LootChance = 0.10,
 	RespawnSeconds = 12,
 	Appearance = {
-		-- Articulated: jointed body, club, and a walk/attack/idle set.
+		-- Articulated: sculpted body from ServerStorage.EnemyModels, posed by GoblinMoves.
 		-- `Build` is kept only as the fallback if the rig ever fails to load.
 		Rig = "Goblin",
 		Build = "Biped",
 		BodyColor = Color3.fromRGB(118, 158, 92),
 		AccentColor = Color3.fromRGB(84, 66, 48),
 		Material = Enum.Material.SmoothPlastic,
-		Scale = 0.85,
+		Scale = 1,
 	},
 	IsBoss = false,
 })
@@ -147,7 +150,7 @@ define({
 	LootChance = 0.14,
 	RespawnSeconds = 16,
 	Appearance = {
-		-- Articulated: quadruped rig with a trot and a lunge-bite.
+		-- Sculpted wolf: ServerStorage.EnemyModels.Wolf, posed by WolfMoves.
 		-- `Build` is kept only as the fallback if the rig ever fails to load.
 		Rig = "Wolf",
 		Build = "Quadruped",
@@ -183,14 +186,14 @@ define({
 	LootChance = 0.16,
 	RespawnSeconds = 18,
 	Appearance = {
-		-- Articulated: jointed bones, an upright sword, a small broken shield.
-		-- `Build` is kept only as the fallback if the rig ever fails to load.
+		-- Sculpted hooded body from ServerStorage.EnemyModels, posed by SkeletonMoves.
+		-- `Build` is kept only as the fallback if the template is missing.
 		Rig = "Skeleton",
 		Build = "Biped",
 		BodyColor = Color3.fromRGB(226, 222, 206),
 		AccentColor = Color3.fromRGB(84, 80, 74),
 		Material = Enum.Material.SmoothPlastic,
-		Scale = 0.95,
+		Scale = 1.0,
 	},
 	IsBoss = false,
 })
