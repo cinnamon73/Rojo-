@@ -75,48 +75,54 @@ missing floors and never wipes.
 
 ## The world as it stands
 
-`Workspace.World` holds `Village` (9,758 parts) and `StarterZone` (4,498).
-14,256 parts and 227 light sources in total; terrain is ~489,000 voxel cells.
+Censused 22 Dec 2026: `Workspace.World` holds `Village` (6,981 parts) and
+`StarterZone` (2,352) — 9,333 parts, over half of them MeshParts, and 344 light
+sources, 5 of which cast shadows.
 
-**The fortifications were rebuilt from scratch for players to fight from**
-(2,789 parts): 62 curtain bays with the walk at `y = 28.8` and merlons to
-`34.4`, 9 drum towers open through at walk level, a twin-tower gatehouse, and
-**7 stair flights** up from inside the village. The circuit is continuous — a
-`Tower_WalkFloor` carries the walk through every tower, so the full 1,907-stud
-perimeter is runnable.
+**The town was rebuilt from scratch, on purpose, with an uneven layout.** 24
+buildings (`Town`) sit at odd angles along winding streets off the market
+square, every one can be walked into and is furnished (`Interiors`), and the
+castle stands on a mound in one corner. Do not "tidy" the layout into a grid.
+
+**The walls, towers and castle are walkable, with stone stairs and NO LADDERS.**
+The user asked for that explicitly. `Fortifications` is 62 curtain bays with the
+walk at `y = 28.8`, 11 towers (9 on the wall, 2 at the gate) with stairs inside
+up to a roofed deck, a gatehouse, and 5 stair flights up from the town.
 
 **The wall geometry is stored on the Village folder, not derived.** `_WallLine`
-(62 ordered joints), `_WallTowers` (9 centres), `_WallGate`. Anything attaching
-to the wall must read them. Two warnings from experience: these StringValues
-have been reverted by the other session mid-task, so **re-check `_WallTowers`
-actually holds corrected values before trusting it**, and the wall is a *curve* —
-treating it as a circle or a rectangle has broken geometry repeatedly.
+(ordered joints), `_WallTowers` (9 centres), `_WallGate`. Anything attaching to
+the wall must read them. The wall is a *curve*: treating it as a circle or a
+rectangle has broken geometry repeatedly. `_LampSpots` records the street
+lanterns.
 
-**Ground is voxel Terrain everywhere, and so are the roads.** The old
-`Ground_Pasture` Part disc and the 763-part `Paths` folder are both gone. Roads
-are `Cobblestone` painted into terrain, dirt lanes `Sandstone`/`Ground`. That
-makes z-fighting structurally impossible — there is no second surface.
+**Ground is voxel Terrain everywhere, and so are the roads.** There is no second
+surface, so nothing can z-fight. Their look comes from MaterialVariants in
+`MaterialService` (`TownCobble`, `TownDirt`, `TownTurf`, `ForestGrass`,
+`ForestPath`, `ForestCliff`, `SlimePool` and others). Deleting one changes the
+ground everywhere it is painted.
 
-Village terrain is **dead flat at `y = 0.10`** under every part that meets the
-ground, held by a mask built from their real footprints. Hills only in the open
-ring between town and curtain wall. **Rebuild that mask from live geometry
-before re-sculpting**, or buildings end up on hillsides.
+**Do not delete the route records.** `_PathRoutes` and `_PathMask` on Village,
+`_ZonePaths` and `_ForestPaths` on StarterZone. `_PathRoutes` is
+`kind|width|name|x,z;x,z;...`, `C` cobbled and `D` dirt.
 
-**`_PathRoutes` and `_PathMask` on the Village folder are the only record of the
-road network.** The tiles they generated are deleted. Do not remove them.
-Format is `kind|width|name|x,z;x,z;...`, `C` cobbled and `D` dirt — and the
-`Market` entry is stored with **width 0**, which silently paints nothing unless
-you substitute a real width.
+**Zone 1** is a dark, mystic forest: rebuilt trees, rocks and logs, glowing
+fungus, hanging lanterns, shrines, a river, the goblin camp and outpost, three
+watchtowers, the skeleton crypt, the wolf den, the slime pool, the boss arena
+and the Zone 2 gate. The old battlefield is gone.
 
-**Zone 1 is complete.** Terrain landforms, a route network (nothing steeper than
-26°), goblin camps and watchtowers, a scarred battlefield with trench works, a
-slime pond, the boss arena, the Zone 2 gate, forest by chapter, and torch-post
-lighting along the routes.
+**`ServerStorage.EnemyModels` is live game content — never delete it.** The
+`temphawk_*` items beside it are hawkwonder's session's kits and backups; leave
+those alone too. Loose `goblin` models directly under `Workspace` are not part
+of the world and their owner is not known.
 
 ## Classes replaced equipment
 
 A player's power is one string: `profile.Class`. There is no inventory, no
 equipment slots, no rarity and no item instances. A class IS the loadout.
+
+**The weapon carries the moveset.** `WeaponConfig` holds the combo animations,
+stance, walk, ability, damage, reach and crit; the class holds health, speed,
+name and its starting weapon.
 
 `ClassConfig` holds eight definitions — stats, weapon archetype and tint, one
 ability, and an unlock gate. `ClassService` owns selection and pushes stats onto
@@ -173,8 +179,14 @@ Things worth knowing before editing any of it:
 
 Abilities **are implemented**: `AbilityService` handles all eight and
 `AbilityController` is the client half. (This paragraph said the opposite until
-21 Aug; the service had been built and the note never updated.) They have no
-animation of their own yet.
+21 Aug; the service had been built and the note never updated.) They have no animation of their own yet.
+
+**Sprint:** hold Shift for `GameConfig.Movement.SprintMultiplier` (1.5x) times
+the class speed. `SprintController` is client-side and has no stamina. No weapon
+has a `Run` clip, so `StanceController` steps aside and the avatar's stock run
+plays; add a `Run` id in `WeaponConfig` and it is used instead. It needs
+`StarterPlayer.EnableMouseLockOption = false`, which is set **in the place**,
+because scripts are not permitted to change it. Keyboard only.
 
 ## The enemy spawn contract
 
@@ -205,90 +217,72 @@ Defined ids: `Slime`, `Goblin`, `Wolf`, `GoblinWarrior`, `EliteGoblin`,
 
 ## Articulated enemies
 
-**Three of the seven are articulated: `Goblin`, `Skeleton` and `Wolf`.** The
-other four — `Slime`, `GoblinWarrior`, `EliteGoblin`, `GoblinKing` — are still
-the original bodies welded rigidly to the root and **cannot move at all**. The
-wolf conversion took the largest single group (15 alive) out of that list, but
-around a third of what is alive is still static, so "the animations don't work"
-is usually someone standing next to a slime.
+**Four of the seven are done: `Goblin`, `Slime`, `Skeleton`, `Wolf`.** They are
+sculpted, textured models. `GoblinWarrior`, `EliteGoblin` and `GoblinKing` are
+still blocks welded to the root and **cannot move at all**, as are all minions.
 
-**A QUADRUPED SHARES NOTHING WITH THE BIPED SETS**, and the wolf is the proof.
-Not the joint names, not the gait, not the attack, not even the flinch. Its
-legs are `LegFL_`/`LegFR_`/`LegBL_`/`LegBR_`, its spine is `Backbone`, its head
-is `Skull` — deliberately, because `EnemyAnimation.Get` falls back to the
-GOBLIN's set for an unrecognised rig, and had it reused `ShoulderL`/`HipL`/
-`Spine` that fallback would have driven a four-legged animal with a two-legged
-walk cycle. Its flinch is its own for the same reason: the shared one drives
-`Waist`, `Spine` and `ShoulderL`, so on this rig it would have silently done
-nothing, which reads as the hit failing to register rather than as a bug.
+| Piece | Where |
+|---|---|
+| Body | `ServerStorage.EnemyModels.<Name>` — **in the place, NOT in this repo** |
+| Poses | `Modules/<Name>Moves.luau` — Idle, Walk, Attack, Flinch and two timing numbers |
+| Lookup | `EnemyAnimation.Sets`, read through `EnemyAnimation.Get(rigName)` |
+| Dispatch | `EnemyService.RIG_BUILDERS`, `fromTemplate("<Name>")` |
+| Opt-in | `Rig = "<Name>"` in `EnemyConfig.Appearance` |
+| Playback | `EnemyAnimationController`, client-side |
 
-An enemy opts in with a `Rig` name in `EnemyConfig.Appearance`:
+`EnemyRigs.luau`, which built bodies out of parts, is **deleted**.
 
-| Piece | Where | Notes |
+**Because bodies live in the place, the repo alone cannot build an enemy.** A
+missing template warns `ServerStorage.EnemyModels.X is missing` and falls back
+to the blocky placeholder. Recover it from Roblox's version history or from
+`RNGArmory.rbxl`.
+
+What a template needs:
+
+- A `PrimaryPart` root, and a `RestC0` attribute on every joint. A joint is a
+  `Motor6D` or a `Bone`; the slime and wolf are skinned meshes on Bones.
+- `HipHeight` and `JointCount` attributes. The controller waits until that many
+  joints have streamed in, so a wrong count means it never animates.
+- `Textured = true` if it has a texture. Part colour does nothing to those, so
+  the hit flash uses a Highlight instead.
+- **`Scale = 1` in `EnemyConfig`.** Poses are in studs, and `fromTemplate` only
+  re-saves `RestC0` for Motor6Ds, so any other scale breaks a Bone rig.
+
+**Poses say where things GO, not what angle a joint is at.** A pose places the
+hands, feet, paws or slime shape in studs and `Apply` solves the limbs, so a
+planted foot stays planted. Everything is rebuilt from `RestC0` each frame and
+never compounded onto the live value. `SkeletonMoves` borrows `GoblinMoves`'
+limb solver but no poses. Each enemy gets its own animations, made from scratch.
+
+**Damage lands when the blow does**, at `AttackDuration * AttackImpactPhase`,
+read from the same set by server and client:
+
+| | Duration | Lands at |
 |---|---|---|
-| Body | `EnemyRigs.Build<Name>` | Motor6D chains; every joint stores its `RestC0` |
-| Poses | `EnemyAnimation.Sets.<Name>` | Idle, Walk, Attack, Flinch, and the two timing numbers |
-| Dispatch | `EnemyService.RIG_BUILDERS` | one line per rig |
-| Playback | `EnemyAnimationController` | client-side, reads `Rig` off the model |
+| Goblin | 1.05s | 0.50s |
+| Slime | 1.2s | 0.60s |
+| Skeleton | 1.2s | 0.60s |
+| Wolf | 1.1s | 0.55s |
 
-`EnemyAnimation.Get(rigName)` returns a set, falling back to the goblin's for an
-unknown name. The top-level `EnemyAnimation.Idle/Walk/Attack` are still the
-goblin's, so older callers are unaffected.
+The server re-checks alive and in range at impact, so backing off mid-swing
+dodges it. To measure it, time from the attacker's `AttackSeq` attribute
+changing, and remember several attackers overlap in a camp.
 
-**RIGS SHARE JOINT NAMES BUT NOT POSES, AND THIS IS NOT OPTIONAL.** The goblin's
-club hangs point-DOWN from its fist; the skeleton's sword is held point-UP. That
-inverts the weapon relative to the hand, so the exact shoulder arc that raises
-the club in front throws the sword back over the shoulder. Measured while
-driving the skeleton with the goblin's swing: the blade finished **1.06 studs
-behind the skull, 143° from vertical**. Before writing a new rig's attack, check
-which way its weapon points out of the hand.
+**Nothing animates beyond 220 studs** (`ANIMATE_DISTANCE`), so from the village
+spawn the whole zone looks frozen. That is the gate working, not a bug.
 
-**Damage is timed per rig**, as `AttackDuration * AttackImpactPhase` read from
-that rig's own set, so the blow lands when the weapon arrives rather than when
-the swing starts — goblin 0.525s into a 1.05s overhead chop, skeleton 0.529s
-into a 1.15s slash, wolf 0.462s into a 1.05s lunge, on the snap of the jaw. The
-server re-checks everything at impact (enemy alive, player alive, still in
-range), so backing off mid-swing dodges the blow. Both sides read the same two
-numbers; if they ever live in two places they drift and the hit stops matching
-the picture.
+**A rig must be collected with retries, never once.** StreamingEnabled delivers
+a model first and its body over the following frames. Collecting once made it a
+race, which showed as "some skeletons animate and some don't". The `pending`
+queue retries every 0.2s for up to 30s. To check it, report *every* rig in
+range, not a sample.
 
-**VERIFYING THAT TIMING NEEDS AN ISOLATED ATTACKER.** Inferring it from the
-player's health while standing in a camp is worthless: readings of 0.03s and
-0.27s were really other creatures landing blows, and a welded enemy hits the
-INSTANT it swings because it has no animation to wait for. Two things fix it —
-accept a sample only when exactly one attacker swung in the second before the
-damage, and lure one enemy into open ground first. Wolves leash 110 studs from
-their marker, which is enough to pull one clear of the pack. Done that way the
-wolf measured 0.449–0.468s across five clean samples against 0.462s predicted.
+**Known limit:** bodies stay level on slopes, so the long wolf's legs can sink
+into a hillside.
 
-**Nothing animates beyond 220 studs** (`ANIMATE_DISTANCE`). Posing ~18 joints
-per enemy per frame is not worth spending on something a few pixels wide. The
-village spawn is ~500 studs from the nearest articulated enemy, so from spawn
-the whole world looks frozen — that is the gate working, not a bug.
-
-**A RIG MUST BE COLLECTED WITH RETRIES, NEVER ONCE.** StreamingEnabled delivers
-a `Model` first and its parts over the following frames. The controller
-originally tried to assemble a rig a single frame after the model appeared and
-silently dropped it if the body had not arrived — no retry. Whether an enemy
-animated was therefore **a race against the network**, which presents as *"some
-skeletons animate and some don't"*.
-
-It is a nasty one to read, because inspecting a broken rig afterwards shows
-nothing wrong: by the time you look, the body HAS arrived. Measured: 5
-skeletons at 19–48 studs, 101 parts and 100 joints each, all static — and all
-5 animating the instant a fresh collection pass ran. `EnemyAnimationController`
-now keeps a `pending` queue and retries every 0.2s until a rig assembles,
-giving up after 30s.
-
-**"Some but not all" demands per-instance measurement, not a sample.** An
-earlier check teleported to one group, found 9 of 9 goblins animating, and
-concluded the system worked — but those had already finished streaming. The
-bug only shows if you enumerate *every* rig in range and report each one.
-
-**A rig that fails to build degrades, it does not throw.** A `Rig` name missing
-from `RIG_BUILDERS` falls through to the welded placeholder. That matters
-between the two sessions: a checkout lacking a builder produces blocky enemies
-rather than taking the whole spawn pass down.
+**Working on the next one:** show the body, then every animation including the
+hit reaction, on a preview in Studio, and wait for the user's yes before it goes
+in the game.
 
 ## Terrain, geometry and testing lessons
 
@@ -310,64 +304,21 @@ are unaffected (hand-welded parts, no Animator).
 
 ### Posing enemy rigs
 
-These are Motor6D rigs, so they *are* posed by writing `C0` — but always as an
-offset from the stored rest, `joint.C0 = RestC0 * CFrame.Angles(...)`, never
-compounding onto the live `C0`, which drifts within seconds.
-
-- **Solve poses by measurement, in a live preview.** Every angle in
-  `EnemyAnimation` was found by sweeping a joint and recording where the weapon
-  actually ended up. Guessed angles have been wrong every single time.
-- **INDEPENDENT AXIS SWEEPS DO NOT COMPOSE.** Rotations multiply, so the pose
-  you get from combining three separately-measured angles is not the sum of
-  their effects. Sweep to find *which axis does what*, then grid-search whole
-  candidate poses for the frame you actually want. The skeleton's slash impact
-  came from testing 108 complete poses.
-- **A blade is laid flat by ROLL, not pitch.** Pitching the wrist (`X`) never
-  got the sword past 57° from vertical; the roll axis (`WristR` `Z`) takes it
-  to 89° at `-90`. A whole pass was lost before sweeping all three axes and
-  reading which one moved the blade tilt.
-- **Weapon geometry is built pointing one way and turned by the grip.** The
-  skeleton's sword is built hanging DOWN the grip's local `-Y`; a 159° X in the
-  grip's `C0` is what stands it up. A consequence that will catch you: after
-  that flip, a POSITIVE local Y offset travels DOWNWARD in the world, which is
-  why its pommel offset is positive and its guard negative.
-- **Roll the weapon about the grip's own axis, and check it.** The skeleton's
-  blade shipped edge-on in an early pass — flats facing fore and aft instead of
-  left and right. Alignment of the blade's wide axis with fore/aft measured
-  `0.00` before the fix and `1.00` after a 90° roll. Rolling about the grip's
-  own Y leaves the blade axis untouched, so a finger wrap derived from that axis
-  survives it.
-- **A hilt must sit ON the fist.** Give the grip no translation so it centres on
-  the palm, and place guard and pommel from the hand's own half-height. A
-  hand-tuned offset left 0.16 studs of bare leather between fist and guard —
-  over half a hand's height — and the sword read as floating beside the hand.
-- **Fingers must cross the weapon, not point past it.** Straight forward-pointing
-  fingers leave the grip passing through an unbroken block and nothing appears to
-  hold it. Derive the wrap directions from the grip's own axis; the hand is
-  rotated by the whole arm chain, so world-axis guesses are meaningless — the
-  same trap as measuring a rotated building's footprint on world axes.
-- **Give the joint chain time to settle before reading positions.** One sweep
-  reported the sword tip barely moving across a full 360° of shoulder because it
-  sampled too soon. Prove your wait is long enough — pose a joint hard, read
-  immediately, read again after a beat, and compare — before trusting a sweep.
-- **A leg's lift must be measured against the leg carrying the weight**, not
-  against the ground. That is the honest question — does this foot clear the
-  planted one — but it means front and rear have to be tuned TOGETHER, because
-  raising one lowers the other's reading. Fixing the wolf's rear alone swung it
-  to 0.77 rear against 0.20 front; searching the pair together gave 0.44 and
-  0.49, which is the symmetry a trot should have.
-- **A hock is not a knee reversed.** It looks like it bends the opposite way to
-  a front knee, so the wolf's rear knee was driven positive — but the sweep says
-  positive EXTENDS the rear leg (lowest paw at +25) and negative lifts it. The
-  rear feet skimmed the ground at 0.22 studs until both knees folded negative.
-- **Four paws will not land level by luck.** A quadruped's rear legs are built
-  longer than its front, so some joint has to give. Sweeping the rear knee alone
-  ran to the end of its range still 0.07 studs out; searching rear shoulder and
-  knee together landed all four within 0.001.
-- **Seat a model on the thing that touches the ground.** Seating the wolf by its
-  bounding box left the paws 0.185 studs in the air, because the lowest point of
-  the box was the tail. Same trap as the floating-parts test: measure the piece
-  that is supposed to be in contact.
+- **Always offset from the stored rest**, never compound onto the live value; it
+  drifts within seconds.
+- **Solve poses by measurement, in a live preview.** Guessed angles have been
+  wrong every single time.
+- **Independent axis sweeps do not compose.** Rotations multiply, so test whole
+  candidate poses rather than adding up separately measured angles.
+- **Give the joint chain time to settle before reading positions**, and prove
+  the wait is long enough before trusting a sweep.
+- **Seat a model on the thing that touches the ground**, not on its bounding
+  box. The wolf's lowest point was once its tail.
+- **A hilt must sit ON the fist, and fingers must cross the weapon.** Derive
+  both from the grip's own axis; world-axis guesses are meaningless on a hand
+  rotated by a whole arm chain.
+- **Check a skinned mesh in its most extreme pose.** The wolf's tails were fused
+  to its back legs, which only showed when it ran.
 
 ### Live-testing the game from the Studio command bar
 
@@ -532,8 +483,9 @@ top-down view has hidden almost every bug above.
 
 ## Lighting and atmosphere
 
-`Lighting` is fixed at dusk (`ClockTime 18.1`) in the Edit datamodel — that is
-what the place saves. **`AtmosphereController` applies profiles at runtime**,
+`Lighting` is a dark overcast afternoon (`ClockTime 13.8`, `Brightness 1.5`) in
+the Edit datamodel — that is what the place saves. The town is deliberately a
+little brighter than the forest. **`AtmosphereController` applies profiles at runtime**,
 blending fog and ambient by player position across `AtmosphereConfig.BoundaryZ`.
 
 Tune `AtmosphereConfig`, never `Lighting` directly. Two traps documented there:
@@ -542,9 +494,9 @@ controller adopts an existing `Atmosphere` rather than adding a second, because
 two of them fight.
 
 **Fog must keep enemies visible at engagement range.** `CombatController`
-targets to 95 studs and bows reach 90. The authored Wilds profile
-(`Density 0.72 / Offset 0.40`) hid everything past ~40 studs and was retuned to
-`0.62 / 0.10` after testing against reference blocks at 30/60/90/95 studs.
+targets to 95 studs and bows reach 90. An early Wilds profile (`Density 0.72 / Offset 0.40`) hid everything past ~40
+studs. Wilds is now `0.54 / 0.02`, tested against reference blocks at
+30/60/90/95 studs, and Village is `0.38 / 0.02`.
 `Offset` is the dial that pulls fog toward the camera — lower it to buy back the
 near field. Re-run that test if you retune.
 
@@ -559,8 +511,8 @@ src/
 │   └── Services/    9: Ability, Character, Class, Combat, Data, Enemy,
 │                       Minion, NetGuard, Replication
 └── client/          → StarterPlayerScripts
-    └── Controllers/ 8: Ability, Atmosphere, ClassSelect, Combat,
-                        EnemyAnimation, FX, Stance, UI
+    └── Controllers/ 9: Ability, Atmosphere, ClassSelect, Combat,
+                        EnemyAnimation, FX, Sprint, Stance, UI
 ```
 
 Rojo suffix conventions: `.server.luau` → `Script`, `.client.luau` →
@@ -595,22 +547,22 @@ Rojo suffix conventions: `.server.luau` → `Script`, `.client.luau` →
   barrow camp) and the Necromancer's summon in `MinionConfig`. They never look
   each other up, so nothing breaks, but a player fighting one while another
   fights beside them sees the same name twice. Worth renaming one.
-- **Four of the seven enemies still do not animate.** `Goblin`, `Skeleton` and
-  `Wolf` are articulated; `Slime`, `GoblinWarrior`, `EliteGoblin` and
-  `GoblinKing` are blocks welded to the root. The warrior, elite and king can
-  reuse the biped rig with different proportions; the slime needs a rig of its
-  own. All minions are still welded too.
+- **Three of the seven enemies still do not animate**: `GoblinWarrior`,
+  `EliteGoblin` and `GoblinKing` are blocks welded to the root. All minions are
+  too.
 - **`AbilityService` exists, but abilities have no animation.**
 - **No audio anywhere.** Every id in `AssetConfig` is `0`.
-- **Buildings are shells** with no interiors, and the village has no NPCs.
+- **The village has no NPCs.** Buildings are furnished but empty of people.
+- **Sprint has no stamina and no touch or gamepad button**, and even the slowest
+  class outruns a wolf.
 - **Mobile is untested on hardware.**
 
 ## Outstanding manual steps
 
 These cannot be done from code. Ask the user; do not work around them.
 
-- [ ] **Set `Lighting.Technology` to `Future`.** Until then all 227 light
-      sources glow but do not light the surfaces around them.
+- [ ] **Decide on `Lighting.LightingStyle`.** It is `Soft` today. `Realistic`
+      gives sharper light and shadow but costs performance.
 - [ ] **Enable Studio Access to API Services** — File → Game Settings →
       Security. Until this is on, every DataStore call fails.
 - [ ] **Create gamepasses and developer products**, paste ids into
@@ -755,7 +707,7 @@ services **in order**:
 
 ```
 local ClassService  = require(Services.ClassService)   -- fine
-local EnemyService  = require(Services.EnemyService)   -- THROWS: needs Modules.EnemyRigs
+local EnemyService  = require(Services.EnemyService)   -- THROWS: a module it needs is missing
 ...
 ClassService.Start()                                   -- never reached
 ```

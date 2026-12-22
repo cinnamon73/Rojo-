@@ -22,19 +22,18 @@ between waves; go back out for the boss.
 
 ## Where the game stands
 
-The **world is finished to a good standard** and reads as a defense map
-already: one gate, a curtain wall you can stand on, and a hostile zone with a
-road running out of it.
-
-The **systems are the rough half**. The original RNG equipment loop has been
-removed outright, not demoted, and classes took its place.
+The **world is built to a good standard**: a walled town you can walk through,
+climb and defend, one gate, and a hostile forest with paths running out of it.
+The **systems are the rough half**, and waves do not exist yet.
 
 | System | State |
 |---|---|
-| World | Walled village and a rebuilt hostile zone, both on voxel terrain. 14,256 parts, 227 light sources |
+| World | Walled town, castle and a dark forest zone on voxel terrain. 9,333 parts, 344 light sources |
 | Combat | 7 enemy types, aggro/chase/attack/leash AI, crits, melee combos, ranged aim-zoom |
-| Enemy animation | **3 of the 7 articulated** — Goblin, Skeleton and Wolf have jointed rigs with idle, walk, attack and flinch. The other four are welded and still |
-| Classes | 8 classes across 3 tiers plus a paid one. A class **is** the loadout — stats, weapon and one ability |
+| Enemies | **4 of the 7 remade** — Goblin, Slime, Skeleton and Wolf are sculpted models with their own idle, movement, attack and hit reaction. The other three are still blocks that cannot move |
+| Classes | 8 classes across 3 tiers plus a paid one. A class **is** the loadout |
+| Weapons | The weapon carries the combo, stance, walk and ability (`WeaponConfig`) |
+| Movement | Hold **Shift** to sprint at 1.5x class speed |
 | Abilities | One per class, implemented in `AbilityService` |
 | Minions | Necromancer and King summon squads via `MinionService` |
 | Enemy spawning | Attribute-driven — any part with an `EnemyId` becomes a spawner |
@@ -45,31 +44,24 @@ removed outright, not demoted, and classes took its place.
 **Not built yet:** waves themselves, the boss fight, objectives, defenses,
 audio, monetization.
 
-**Enemies are being redone one at a time.** Each gets a jointed rig and its own
-animation set rather than a shared one, because a weapon held point-up swings
-nothing like one held point-down — and a quadruped shares nothing at all with a
-biped. Done so far: **Goblin** (club, overhead chop), **Skeleton** (upright
-sword and a broken shield, horizontal slash) and **Wolf** (four-legged, a
-two-beat diagonal trot and a lunge-bite). Still welded blocks that cannot move:
-Slime, GoblinWarrior, EliteGoblin and the GoblinKing.
+**Enemies are being redone one at a time**, each with a new body and its own
+animations made from scratch. Done: Goblin, Slime, Skeleton, Wolf. Still to do:
+Goblin Warrior, Elite Goblin, Goblin King.
 
-Note also that nothing animates beyond **220 studs**, and the village spawn is
-~500 studs from the nearest articulated enemy — so from spawn the world looks
-frozen even though it is working.
+**Enemy bodies live in the place, not in this repo**, under
+`ServerStorage.EnemyModels`. Do not delete that folder: without it every remade
+enemy falls back to a blocky placeholder.
 
 **Rolling is gone.** `RNGService`, `EquipmentService`, `ItemConfig`,
 `ItemInstance`, `RarityConfig`, `ModifierConfig`, `MultiplierConfig` and the
-roll, inventory and gear controllers are deleted, and `Inventory`, `Equipment`,
-`Luck` and `Pity` are out of the data schema. Do not reintroduce them — if the
-game wants a reward economy, design one around waves.
+roll, inventory and gear controllers are deleted. Do not reintroduce them — if
+the game wants a reward economy, design one around waves.
 
-**There is no levelling.** Kills pay coins only. Tiers are labels describing
-how complex a class is to play, not an unlock ladder; every class is free
-except the King.
+**There is no levelling.** Kills pay coins only. Tiers describe how complex a
+class is to play; every class is free except the King.
 
 **Joining is a menu.** `ClassService` sets `CharacterAutoLoads = false`, so a
-player gets no character until they pick a class. Nothing else spawns them —
-a test that waits on `player.Character` after join will wait forever.
+player gets no character until they pick a class. Nothing else spawns them.
 
 **Still open:** whether zone travel and zone gates survive at all, and what
 actually rewards holding the wall.
@@ -78,119 +70,86 @@ actually rewards holding the wall.
 
 ## The world
 
-Everything sits under `Workspace.World`. Ground is voxel Terrain throughout;
-structures, props and vegetation are Parts.
+Everything sits under `Workspace.World`. Ground is voxel Terrain throughout.
 
 ```
-Village/                        9,758 parts   <- the thing you defend
-  Fortifications/  2,789  the defensive line - see below
-  Foliage/         2,896  trees, shrubs, ground cover, outer treeline
-  Town/            1,699  tavern, general store, bakery, blacksmith, 7 houses
-  Yards/             920  fenced plots, vegetable beds, clutter
-  Castle/            538  bailey, gatehouse, keep with corner turrets
-  Lamps/             304  16 lantern posts along the paved ways
-  Market/            266  six stalls ringing the well
-  Outbuildings/      213  stable, barn, woodshed, granary
-  Plaza/             132  the well, with a lantern on its roof ridge
-  VillageSpawn            hidden spawn behind the well
+Village/                        6,981 parts   <- the thing you defend
+  Fortifications/  2,374  curtain wall, 11 towers, gatehouse, stairs
+  Foliage/         1,264  trees, shrubs, ground cover
+  Castle/          1,065  walls, 4 corner towers, keep and royal house
+  Town/              738  24 buildings: tavern, 4 shops, 18 homes, a barn
+  Interiors/         614  furniture and lights inside them
+  Lamps/             347  street and door lanterns
+  Farm/              225  wheat, cabbages, paddocks, animals
+  Streets/           221  street dressing
+  Torches/           120  wall and gate torches
+  Market/  Plaza/  Outbuildings/   six stalls, the fountain, the windmill
   _WallLine  _WallTowers  _WallGate    the wall geometry - do not delete
-  _PathRoutes  _PathMask  the ONLY record of the road network - do not delete
+  _PathRoutes  _PathMask  _LampSpots   roads and lanterns - do not delete
 
-StarterZone/                    4,498 parts   <- where they come from
-  Vegetation/      2,259  forest by chapter, dead trees on the battlefield
-  Structures/      1,447  goblin camp and outpost, 3 watchtowers, battlefield
-                          trench works and ruins, slime pond, boss arena,
-                          the gate to Zone 2
-  Props/             698  boulders, fallen logs, stumps
-  Lights/            165  21 torch posts, 4 junction cairns, glowing fungus
-  EnemySpawns/        14  attribute-driven markers
+StarterZone/                    2,352 parts   <- where they come from
+  Vegetation/      1,336  the forest
+  Structures/        466  camps, watchtowers, river, slime pool, wolf den,
+                          boss arena, the gate to Zone 2
+  Props/             409  boulders, fallen logs, stumps
+  Lights/            127  hanging lanterns, shrines, glowing fungus
+  EnemySpawns/        14  spawn markers (three more sit in the camps)
+  _ZonePaths  _ForestPaths             the forest paths - do not delete
 ```
 
-14,256 parts in the world, 227 light sources, roughly 489,000 voxel cells.
+Counted 22 December 2026.
 
 ---
 
-## The walls, and getting onto them
+## The town and its walls
 
-Rebuilt from scratch for players to fight from — the previous walls were
-scenery you could only look at.
+**The town is uneven on purpose.** Winding cobbled streets run off a market
+square with the buildings at odd angles, and the castle sits on a mound in one
+corner. Every building can be entered and is furnished.
 
-```
-Fortifications/     2,789 parts
-  Towers/           1,001   9 drum towers, each open through at walk level
-  Curtain/            780   62 bays, walk at y = 28.8, merlons to 34.4
-  WallStairs/         483   7 flights up from inside the village
-  Gatehouse/          261   twin-tower gate, barrel-vaulted passage
-  WallLighting/       199   62 wall torches and tower beacons
-  Guardhouse/          65   kept from the earlier build
-```
+**You can fight from the walls, the towers and the castle.** Five stair flights
+climb from the town to a continuous walk at `y = 28.8` right round the town,
+about 1,900 studs. All 11 towers have stone stairs inside, up to a roofed deck.
+There are no ladders in the town, by request.
 
-The circuit is continuous: every tower carries a `Tower_WalkFloor` through it
-at walk height, so a player can run the full 1,907-stud perimeter without
-dropping off. Every tower opening is cut on the wall's own bearing and the two
-openings in each tower sit exactly 180° apart, so you can see straight through.
-
-**The tower decks and turret tops are not reachable.** The internal step flights
-were removed on request; nothing replaced them.
-
-**The wall line is stored, not derived.** `_WallLine` holds 62 ordered joint
-points, `_WallTowers` the 9 tower centres, `_WallGate` the gate. Anything that
-attaches to the wall must read these — the wall is a curve, and treating it as
-a circle or a rectangle has broken geometry repeatedly.
-
-Stair spec, if you rebuild them: 22 treads, 2.6 run, 1.30 rise (27°), 8.0
-studs of clear walking width, offset 8.7 studs inboard of the wall line, rail
-outboard of the treads at 13.5. Flights are placed by bearing roughly every
-51°, clear of every tower, the gatehouse and the castle.
+**The wall line is stored, not derived.** `_WallLine` holds the ordered joint
+points, `_WallTowers` the 9 wall tower centres, `_WallGate` the gate. Anything
+attached to the wall must read these — the wall is a curve, and treating it as a
+circle or a rectangle has broken geometry repeatedly.
 
 ---
 
 ## Zone 1 — the wilds
 
-Rebuilt from scratch on voxel Terrain. It runs south from the gate to
-`z = -500`, and it is the natural source of any attack on the village.
+A dark, mystic forest running south from the gate, and the natural source of
+any attack on the town.
 
 | | |
 |---|---|
-| Perimeter | Rock cliffs, tall on the west, a ravine on the east flank, a ridge closing the south — the world is sealed all round |
-| Route network | A walkable spine from the gate to the arena, plus spurs to each combat space. **Nothing steeper than 26°** |
-| Goblin territory | Palisaded camp and a smaller outpost on a raised plateau, with watchtowers |
-| Battlefield | Scarred ground, 14 craters, 4 trenches with boarded revetments and firing steps, ruins, an abandoned siege engine |
-| Slime hollow | A single slime pond filling the sunken ground, shoreline cut by the terrain contour |
-| Skeleton camp | A barrow in the south-west: a ring of standing stones, a dolmen with a fallen slab, skulls on stakes, cold fire pits and soul braziers |
-| Wolf den | A mouth cut into the rock bowl east of the pond, with a picked-over carcass and gnawed bones on a scrubbed apron |
-| Boss arena | A bowl with a 12-pillar ring, braziers and the Goblin King's dais |
-| Zone 2 gate | Ruined coursed masonry set into the south ridge, carrying `RequiresPower = 1200` |
+| Edges | Misty cliffs and ridges all round, with a river and waterfall in the ravine |
+| Paths | Sunken cobble paths, lit by hanging lanterns, to every camp and the arena |
+| Goblin camp and outpost | Spiked log walls, hide tents, a skull gate; three watchtowers |
+| Skeleton camp | A mossy crypt against the cliff |
+| Wolf den | A den on a hillside among bones and boulders |
+| Slime pool | Dark swirling slime, a giant horned skull, a slimefall and glowing mushrooms |
+| Boss arena | Built, but nothing spawns in it yet |
+| Zone 2 gate | Decorative; carries `RequiresPower = 1200`, which nothing reads |
 
 Spawn markers: **Slime x4, Wolf x5, Goblin x3, GoblinWarrior x2, Skeleton x2,
-EliteGoblin x1**, plus a `BossSpawn` carrying `BossId = "GoblinKing"`.
-
-Verified on completion: zero holes over 5,625 samples, zero floating parts,
-every `EnemyId` resolving in `EnemyConfig`.
+EliteGoblin x1**, up to 51 enemies alive, plus a `BossSpawn` carrying
+`BossId = "GoblinKing"`.
 
 ---
 
 ## The ground, the roads and the grass
 
-**Ground is voxel Terrain everywhere, and so are the roads.** The old
-`Ground_Pasture` Part disc and the 763-part `Paths` folder are both gone. Roads
-are painted into the terrain as `Cobblestone`, dirt lanes as
-`Sandstone`/`Ground`. That makes z-fighting structurally impossible — there is
-no second surface to fight with.
+**Ground is voxel Terrain everywhere, and so are the roads**, so there is no
+second surface for them to flicker against. The painted look comes from custom
+materials in `MaterialService` (`TownCobble`, `TownDirt`, `ForestGrass`,
+`ForestPath` and others). Deleting one changes the ground wherever it is used.
 
-Village terrain is held **dead flat at `y = 0.10`** under every part that meets
-the ground, using a mask built from their real footprints; hills appear only in
-the open ring between the town and the curtain wall.
-
-**Only `Grass` and `LeafyGrass` grow blades**, so everywhere people walk is
-painted bare on purpose. Roughly 70% of the village floor is green, 27% trodden
-earth, 3% paved.
-
-`_PathRoutes` and `_PathMask` on the Village folder are the only surviving
-record of the road network. **Do not delete them.** `_PathRoutes` is
-`kind|width|name|x,z;x,z;...` where `C` is a cobbled way and `D` a dirt lane —
-and the `Market` entry is stored with **width 0**, which silently paints
-nothing unless you substitute a real width.
+**Only `Grass` and `LeafyGrass` grow blades**, so anywhere people walk is
+painted with something else on purpose.
 
 ---
 
@@ -200,12 +159,10 @@ nothing unless you substitute a real width.
 shadows and a desaturated grade. The sun stays high enough that it cannot read
 as evening; the gloom comes from ambient, atmosphere and colour grading.
 
-There are 227 light sources: window glow, 16 village lantern posts, the well
-lantern, 62 wall torches, tower beacons, gate braziers, and in the zone 21
-torch posts, 4 junction cairns, camp fires, arena braziers, glowing fungus and
-the skeleton camp's soul braziers. **36 cast shadows** — the braziers, lanterns
-and gate flames. The 57 wall torches deliberately do not, because that many
-shadow-casting point lights is a heavy bill for light the sun already provides.
+There are 344 light sources: 255 in the village (room lights, street and door
+lanterns, torches) and 89 in the zone (hanging lanterns, shrines, glowing
+fungus, camp fires). **Only 5 cast shadows**, on purpose, because shadow-casting
+lights are expensive.
 
 **The sky is the one thing that does not match.** `Sky` is a clear-blue asset,
 so the zenith stays blue however grey the rest is. Fixing it properly needs a
@@ -224,8 +181,8 @@ Two traps documented in that config: an `Atmosphere` object **overrides legacy
 
 **Fog density is tested, not guessed.** An early profile at
 `Density 0.72 / Offset 0.40` hid everything past about 40 studs, which made
-enemies invisible at `CombatController`'s 95-stud reach. Village now runs
-`0.46 / 0.02` and Wilds `0.54 / 0.02`. `Offset` is the dial that pulls fog
+enemies invisible at `CombatController`'s 95-stud reach. Village now runs `0.38 / 0.02`, a little brighter than the forest, and Wilds
+`0.54 / 0.02`. `Offset` is the dial that pulls fog
 toward the camera, so it stays near zero and density can carry the distance.
 The test: reference blocks at 30/60/90/95 studs down the road from the gate,
 with the Wilds profile applied, all four still clearly readable.
@@ -266,7 +223,7 @@ outcome. Anything a designer might reasonably want to tune lives in
 ```
 src/shared/   -> ReplicatedStorage      configs, shared modules, remote manifest
 src/server/   -> ServerScriptService    services (Class, Ability, Minion, Combat, Enemy, Data, …)
-src/client/   -> StarterPlayerScripts   controllers (ClassSelect, Ability, Combat, FX, UI, Atmosphere)
+src/client/   -> StarterPlayerScripts   controllers (ClassSelect, Ability, Combat, Sprint, FX, UI, …)
 tools/        -> not synced             one-off world scripts
 RNGArmory.rbxl                          backup snapshot of the world
 ```
@@ -373,11 +330,8 @@ press Connect to take it over. It does not remove anyone from Team Create.
 These cannot be done from code. Nothing breaks without them — the affected
 features stay inert rather than erroring — but they are required before launch.
 
-- [ ] **Set `Lighting.Technology` to `Future`** in Properties. Scripts cannot
-      set it; it needs elevated permission, and the command bar cannot even
-      read it. Until it is set, all **227** light sources glow but do not
-      properly light the surfaces around them. This is the single biggest
-      visual win available and takes one click.
+- [ ] **Decide on `Lighting.LightingStyle`** in Properties. It is `Soft` today.
+      `Realistic` gives sharper light and shadow but costs performance.
 - [ ] **Enable Studio Access to API Services** — Game Settings → Security.
       Without it every DataStore call fails.
 - [ ] **Create gamepasses and developer products** on the Creator Dashboard and
@@ -408,11 +362,10 @@ unreachable.
 the server, and they leash back to their marker if pulled too far.
 
 **Enemies move around but never animate.** Three separate causes, in the order
-worth checking. First, only **Goblin**, **Skeleton** and **Wolf** are
-articulated — slimes, goblin warriors, elites and the king are welded blocks
-that physically cannot animate. Second, nothing animates past **220 studs** of
-the camera, and the village spawn is ~500 studs from the nearest articulated
-enemy, so from spawn the whole world looks frozen. Third, if a shared module
+worth checking. First, only **Goblin**, **Slime**, **Skeleton** and **Wolf** can animate —
+goblin warriors, elites and the king are still welded blocks. Second, nothing
+animates past **220 studs** of the camera, so from the village spawn the whole
+zone looks frozen. Third, if a shared module
 failed to compile earlier in the Edit
 session, Roblox serves that cached failure to every later `require` — press
 Play, which gets a clean module cache, before believing anything is broken.
@@ -423,8 +376,12 @@ the body over the following frames — so whether an enemy animated was a race.
 The controller now retries until the rig assembles. If it ever returns, look at
 `pending` in `EnemyAnimationController`.
 
-**The village looks flat and washed out.** `Lighting.Technology` is not set to
-`Future`. See the manual steps above.
+**Enemies are blocky again.** `ServerStorage.EnemyModels` is missing a model;
+the server output names which one. Restore it from Roblox's version history or
+`RNGArmory.rbxl`.
+
+**Shift locks the camera instead of sprinting.** `EnableMouseLockOption` has
+been switched back on in `StarterPlayer`. It must be off.
 
 **Play-testing a change did nothing.** Rojo syncs to the Edit datamodel. A play
 session started before the sync landed is running the old code — stop, confirm

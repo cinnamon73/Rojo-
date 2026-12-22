@@ -64,30 +64,35 @@ terrain** with the roads painted into it and the `Paths` folder deleted, the
 camp and wolf den** added to Zone 1, the atmosphere moved to a **dark overcast
 afternoon**, and the **enemy rework** begun — see below.
 
+### World overhaul — done
+
+Since Phase 5b the town was rebuilt from scratch (uneven street layout, 24
+furnished buildings you can enter, climbable walls, towers and castle, a farm)
+and Zone 1 became a dark mystic forest with new trees, camps, paths, river and
+slime pool. The battlefield was removed. The counts in the table above describe
+the original build; the README has the current ones.
+
+### Sprint — done
+
+Hold Shift to run at 1.5x class speed. Keyboard only, no stamina.
+
 ### Enemy rework — in progress
 
-Enemies are being rebuilt one at a time as jointed Motor6D rigs with real
-animation, replacing the blocks welded to the root. **3 of 7 done.**
+Enemies are being rebuilt one at a time as sculpted models with animations made
+from scratch. **4 of 7 done.**
 
 | Enemy | State |
 |---|---|
-| Goblin | Articulated. Club, idle/walk/overhead chop |
-| Skeleton | Articulated. Upright sword and a small broken shield, idle/walk/horizontal slash |
-| Wolf | Articulated. Quadruped, idle/two-beat diagonal trot/lunge-bite |
-| GoblinWarrior, EliteGoblin, GoblinKing | Welded — can reuse the biped rig, different proportions |
-| Slime | Welded — needs a rig of its own |
+| Goblin | Done. Cleaver slash |
+| Slime | Done. Soft body that hops, with a leaping slam |
+| Skeleton | Done. Hooded, sword slash |
+| Wolf | Done. Two tails, gallops, lunging bite |
+| GoblinWarrior | Blocks. Design picked out: hooded raider |
+| EliteGoblin | Blocks. Design picked out: the stocky one |
+| GoblinKing | Blocks. No design yet |
 
-Each rig gets **its own pose set**, not a shared one. This is the load-bearing
-rule: the goblin's club hangs point-down and the skeleton's sword points up, so
-the same shoulder arc that raises one in front throws the other over its
-shoulder — and the wolf shares nothing at all, having four legs, no arms to
-counter-swing and a jaw rather than a weapon as the thing that lands. Damage is
-timed per rig to the frame the blow actually connects: goblin 0.525s into a
-1.05s chop, skeleton 0.529s into a 1.15s slash, wolf 0.462s into a 1.05s lunge.
-
-The wolf also needed **its own flinch**. The shared one drives Waist, Spine and
-ShoulderL, none of which exist on a quadruped, so it would have silently done
-nothing — which reads as the hit failing to register rather than as a bug.
+Each has idle, movement, attack and hit reaction, with damage timed to the frame
+the blow connects. See CLAUDE.md, "Articulated enemies".
 
 ---
 
@@ -109,9 +114,9 @@ to *when* it spawns, not *how*. Reuse it.
 ### Phase 7 — defenses and the village as a fort
 
 - ~~Somewhere for players to actually hold.~~ **Done** — the fortifications
-  were rebuilt for player use: 7 stair flights up from inside the village, a
-  continuous runnable circuit round the whole 1,907-stud perimeter, and every
-  drum tower open through at walk level. What is still missing is a *reason* to
+  were rebuilt for player use: 5 stair flights up from inside the town, a
+  continuous walk round the whole wall, and stairs inside every tower up to its
+  deck. What is still missing is a *reason* to
   be up there — nothing about combat rewards holding the wall yet.
 - Buildable or repairable defenses, if that fits
 - Making the gate a real choke point rather than an open arch
@@ -155,8 +160,6 @@ Everything here **works**. It is placeholder quality. None of it is blocking.
 
 ### The world
 
-- **Building interiors** — every building is a shell with a door that does not
-  open. The biggest remaining gap in the village.
 - **NPCs** — no villagers, no shopkeepers. The market has stalls and wares but
   nobody tending them.
 - Zone 2 exists only as a gate.
@@ -165,25 +168,17 @@ Everything here **works**. It is placeholder quality. None of it is blocking.
 
 - **There is no armour any more** — a class carries its stats directly, and
   what you see is the class weapon and tint from `ClassConfig`.
-- **Enemies are being redone one at a time**, each getting a jointed Motor6D rig
-  and its own animation set. **Done: Goblin** (club), **Skeleton** (upright
-  sword, small broken shield) and **Wolf** (quadruped). **Still welded blocks
-  that cannot move:** Slime, GoblinWarrior, EliteGoblin, GoblinKing — and every
-  minion. The warrior, elite and king can reuse the biped rig with different
-  proportions; the slime needs a rig of its own.
+- **Still blocks that cannot move:** GoblinWarrior, EliteGoblin, GoblinKing and
+  every minion, including the Necromancer's skeletons.
 
 ### Animation
 
-Player weapons still have only a single Motor6D swing arc per archetype, and
-abilities have no animation at all. Needs combo chains, hit reactions and real
-projectiles for bows and staves.
+Player weapons have authored attack combos, stances and walks. Still missing:
+animations for the abilities, and a run for any weapon (sprinting plays the
+avatar's stock run).
 
-Articulated **enemies** are further along: idle, walk, attack and flinch per
-rig, with damage timed to the moment the weapon actually lands. The one rule to
-carry into the remaining conversions is that **rigs share joint names but not
-poses** — a weapon held point-up swings nothing like one held point-down, so
-each new rig needs its swing mapped by measurement. See CLAUDE.md, "Articulated
-enemies" and "Posing enemy rigs".
+Enemies stay level on slopes, so the wolf's legs can sink into a hillside.
+Tilting bodies to match the ground would fix it.
 
 ### GUI
 
@@ -196,11 +191,12 @@ for but never tested on hardware.
 ## Known gaps
 
 - **Waves do not exist.** Enemies spawn from static markers.
-- **5 of the 7 enemies cannot animate** — only Goblin and Skeleton are
-  articulated. Wolves and slimes alone are 18 of the ~34 enemies alive, so most
-  of what a player meets is frozen.
-- **Nothing animates beyond 220 studs**, and the village spawn is ~500 studs
-  from the nearest articulated enemy. Deliberate, but it reads as broken.
+- **3 of the 7 enemies cannot animate** — GoblinWarrior, EliteGoblin and
+  GoblinKing. That is up to 9 of the 51 enemies alive.
+- **Sprinting beats everything** — no stamina, and even the slowest class
+  outruns a wolf.
+- **Nothing animates beyond 220 studs**, so the zone looks frozen from the
+  village spawn. Deliberate, but it reads as broken.
 - **The boss does not spawn.**
 - **Both zone gates are decorative** — the attribute exists, nothing reads it.
 - **Nothing spends coins.** Kills pay them, there is no sink.
@@ -208,20 +204,18 @@ for but never tested on hardware.
   camp) and the Necromancer's summon in `MinionConfig`. The registries are
   separate so nothing breaks, but players and logs see two different things
   called the same name. Rename one.
-- **Mobile is untested on hardware**, and the world is now 14,256 parts with 227
-  light sources.
+- **Mobile is untested on hardware**, and the world is now 9,333 parts with 344 light sources.
 - **No sound anywhere.**
 
 ---
 
 ## Manual steps (cannot be automated)
 
-- Set `Lighting.Technology` to `Future` — scripts are not permitted to. All 227
-  light sources currently glow without lighting anything.
+- Decide on `Lighting.LightingStyle` — `Soft` today, `Realistic` is sharper but
+  heavier
 - Enable Studio Access to API Services on any new place
 - Create gamepasses and developer products, paste ids into `MonetizationConfig`
 - Upload audio and icons, paste ids into `AssetConfig`
-- Source or commission real meshes for enemies and minions
 - **Refresh the place backup** at milestones and before anything destructive —
   File → Download a Copy, overwriting `RNGArmory.rbxl`. Not needed after every
   world change: the place is Team Create and Roblox holds the version history.
