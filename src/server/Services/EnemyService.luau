@@ -40,6 +40,12 @@ local EnemyService = {}
 --[[ Fires (player, definition, position, enemyId) for a kill with a killer. ]]
 EnemyService.EnemyKilled = Signal.new()
 
+--[[ A leap in progress. Phase is one of EnemyNet.Leap, and lasts Seconds from At. ]]
+export type Leap = {
+	Phase: number, At: number, Seconds: number, Target: Player,
+	From: Vector3, To: Vector3, Hit: boolean,
+}
+
 export type Enemy = {
 	Id: number,
 	Kind: string,
@@ -63,6 +69,9 @@ export type Enemy = {
 	NextSwingAt: number,
 	LandAt: number?, -- when the swing in progress connects
 	LandOn: Player?, -- who it is aimed at; nil means the ward
+	Leap: Leap?, -- see "Leaping"
+	NextLeapAt: number,
+	Aim: Vector3?, -- where a shot will go, following the target until it locks
 	DamageBy: { [Player]: number },
 	-- See ElementService.
 	Burn: number, BurnBy: Player?, NextBurnAt: number,
@@ -79,6 +88,19 @@ local siegeHandler: ((number) -> ())? = nil
 -- One hit a player cannot take again this soon, or a crowd kills in one frame.
 local HIT_GRACE = 0.3
 local safeUntil: { [Player]: number } = {}
+
+-- Lobbed shots still in the air.
+type Ball = { LandAt: number, Position: Vector3, Damage: number, Reach: number, Lob: EnemyConfig.Lob }
+local balls: { Ball } = {}
+
+-- Haunted skulls hunting someone, or on their way to the ward. They take their
+-- numbers from the enemies', so a bullet or a move can name either.
+type Skull = {
+	Id: number, X: number, Y: number, Z: number, Yaw: number,
+	Direction: Vector3, Target: Player?, Goal: Vector3?, -- Goal is the ward
+	Damage: number, Reach: number, EndsAt: number, Chase: EnemyConfig.Chase,
+}
+local skulls: { [number]: Skull } = {}
 
 --========================================================================
 -- The road
@@ -218,6 +240,13 @@ end
 -- Spawning, damage, death
 --========================================================================
 
+local function freeId(): number
+	repeat
+		nextId = nextId % 65535 + 1
+	until not enemies[nextId] and not skulls[nextId]
+	return nextId
+end
+
 function EnemyService.Spawn(kind: string, options: SpawnOptions): Enemy?
 	local definition = EnemyConfig.Get(kind)
 	local entry = WaveConfig.Enemies[kind]
@@ -226,16 +255,12 @@ function EnemyService.Spawn(kind: string, options: SpawnOptions): Enemy?
 		return nil
 	end
 
-	repeat
-		nextId = nextId % 65535 + 1
-	until not enemies[nextId]
-
 	local s = random:NextNumber(0, 10)
 	local lane = random:NextNumber(-1, 1)
 	local x, z = lanePoint(s, lane)
 	local health = math.max(1, math.floor(definition.Health * options.Health + 0.5))
 	local enemy: Enemy = {
-		Id = nextId, Kind = kind, TypeNumber = typeNumber, Definition = definition,
+		Id = freeId(), Kind = kind, TypeNumber = typeNumber, Definition = definition,
 		X = x, Y = heightAt(x, road[1].Y, z), Z = z, Yaw = 0,
 		-- A little variety, or a wave marches like one block.
 		Speed = definition.WalkSpeed * options.Speed * random:NextNumber(0.88, 1.12),
@@ -243,7 +268,7 @@ function EnemyService.Spawn(kind: string, options: SpawnOptions): Enemy?
 		Health = health, MaxHealth = health, Damage = definition.Damage * options.Damage,
 		State = "March", S = s, Lane = lane,
 		Target = nil, ChaseUntil = 0, IgnoreUntil = 0, ThinkAt = os.clock() + random:NextNumber(0, 0.5),
-		NextSwingAt = 0, LandAt = nil, LandOn = nil, DamageBy = {},
+		NextSwingAt = 0, LandAt = nil, LandOn = nil, Leap = nil, NextLeapAt = 0, Aim = nil, DamageBy = {},
 		Burn = 0, BurnBy = nil, NextBurnAt = 0, FrostUntil = 0, Slow = 0, Status = 0,
 	}
 	enemies[enemy.Id] = enemy
@@ -322,8 +347,34 @@ end
 
 --[[ Where its feet will be in a moment, if it keeps going. ]]
 function EnemyService.Ahead(enemy: Enemy, seconds: number): Vector3
-	local go = if enemy.State == "Siege" or enemy.LandAt then 0 else speedOf(enemy) * seconds
+	local go = if enemy.State == "Siege" or enemy.LandAt or enemy.Leap then 0 else speedOf(enemy) * seconds
 	return Vector3.new(enemy.X - math.sin(enemy.Yaw) * go, enemy.Y, enemy.Z - math.cos(enemy.Yaw) * go)
+end
+
+local function popSkull(skull: Skull, at: Vector3?)
+	if skulls[skull.Id] == skull then
+		skulls[skull.Id] = nil
+		local p = at or Vector3.new(skull.X, skull.Y, skull.Z)
+		EnemyNet.Push(events, EnemyNet.Op.Pop, skull.Id, p.X, p.Y, p.Z)
+	end
+end
+
+--[[ A bullet claims to have hit a skull at `position`. Breaks it if one was near
+     there. `slack` covers how far it has flown since the shooter saw it. ]]
+function EnemyService.ShootSkull(id: any, position: Vector3, slack: number)
+	local skull = if type(id) == "number" then skulls[id] else nil
+	if skull and (Vector3.new(skull.X, skull.Y, skull.Z) - position).Magnitude <= slack then
+		popSkull(skull, position)
+	end
+end
+
+--[[ Breaks every skull caught in an explosion. ]]
+function EnemyService.BlastSkulls(position: Vector3, radius: number)
+	for _, skull in pairs(table.clone(skulls)) do
+		if (Vector3.new(skull.X, skull.Y, skull.Z) - position).Magnitude <= radius + 1 then
+			popSkull(skull)
+		end
+	end
 end
 
 function EnemyService.CountAlive(): number
@@ -332,6 +383,10 @@ end
 
 --[[ Removes everything with no reward. Used when a run ends. ]]
 function EnemyService.ClearAll()
+	table.clear(balls)
+	for _, skull in pairs(table.clone(skulls)) do
+		popSkull(skull)
+	end
 	for _, enemy in pairs(table.clone(enemies)) do
 		remove(enemy)
 	end
@@ -356,6 +411,9 @@ function EnemyService.List(): { number }
 		if enemy.Status ~= 0 then
 			EnemyNet.Push(batch, EnemyNet.Op.Status, enemy.Id, enemy.Status)
 		end
+	end
+	for _, skull in pairs(skulls) do
+		EnemyNet.Push(batch, EnemyNet.Op.Skull, skull.Id, skull.X, skull.Y, skull.Z)
 	end
 	return batch
 end
@@ -451,14 +509,246 @@ local function swing(enemy: Enemy, now: number, target: Player?)
 		return
 	end
 	local poses = EnemyAnimation.Get(enemy.Kind)
-	enemy.NextSwingAt = now + math.max(enemy.Definition.AttackCooldown, poses.AttackDuration)
+	local ranged = enemy.Definition.Ranged
+	local wait = if ranged and target
+		then ranged.Cooldown * random:NextNumber(0.85, 1.15)
+		else enemy.Definition.AttackCooldown
+	enemy.NextSwingAt = now + math.max(wait, poses.AttackDuration)
+	enemy.Aim = nil
 	enemy.LandAt = now + poses.AttackDuration * poses.AttackImpactPhase
 	enemy.LandOn = target
 	EnemyNet.Push(events, EnemyNet.Op.Swing, enemy.Id)
 end
 
+-- How high its gun is held.
+local GUN_HEIGHT = 2.6
+
+-- Where a slime's mouth is.
+local MOUTH_HEIGHT = 1.3
+
+--[[ Where to lob at someone: at their feet, some of the way to where they are
+     heading, so running straight gets you hit and turning does not. ]]
+local function lobAim(enemy: Enemy, p: Prey, lob: EnemyConfig.Lob): Vector3
+	local gap = (p.Position - Vector3.new(enemy.X, enemy.Y, enemy.Z)).Magnitude
+	local v = p.Root.AssemblyLinearVelocity
+	local lead = Vector3.new(v.X, 0, v.Z) * (lob.Lead * EnemyConfig.FlightSeconds(lob, gap))
+	-- Someone on a grapple would otherwise be led clean across town.
+	if lead.Magnitude > 16 then
+		lead = lead.Unit * 16
+	end
+	return p.Position + lead
+end
+
+--[[ A slime ball leaves. Whoever is near where it comes down is hit when it does. ]]
+local function lobShot(enemy: Enemy, now: number, lob: EnemyConfig.Lob)
+	local from = Vector3.new(enemy.X, enemy.Y + MOUTH_HEIGHT, enemy.Z)
+	local aim = enemy.Aim
+	if not enemy.LandOn then
+		local out = WaveConfig.WardFacing
+		aim = WaveConfig.WardPosition + Vector3.new(-out.Z, 0, out.X) * random:NextNumber(-6, 6)
+			+ Vector3.new(0, random:NextNumber(-6, -1), 0)
+		if siegeHandler then
+			siegeHandler(enemy.Damage)
+		end
+	elseif aim then
+		local wall = Workspace:Raycast(from, aim - from, worldParams)
+		if wall then
+			aim = wall.Position
+		else
+			aim = Vector3.new(aim.X, groundBelow(aim.X, aim.Y - 4, aim.Z) or aim.Y - 3, aim.Z)
+		end
+		table.insert(balls, {
+			LandAt = now + EnemyConfig.FlightSeconds(lob, (aim - from).Magnitude),
+			Position = aim, Damage = enemy.Damage, Reach = (enemy.Definition.Ranged :: any).Dodge, Lob = lob,
+		})
+	end
+	if aim then
+		EnemyNet.Push(events, EnemyNet.Op.Shot, enemy.Id, aim.X, aim.Y, aim.Z)
+	end
+end
+
+local function landBalls(now: number, prey: { Prey })
+	for i = #balls, 1, -1 do
+		local ball = balls[i]
+		if now >= ball.LandAt then
+			table.remove(balls, i)
+			for _, p in ipairs(prey) do
+				local gap = p.Position - ball.Position
+				-- A root sits about 3 above the ground. Jump high enough and it passes under.
+				if math.sqrt(gap.X * gap.X + gap.Z * gap.Z) <= ball.Reach and math.abs(gap.Y - 2) <= 5 then
+					local character = p.Root.Parent
+					if character then
+						character:SetAttribute("SlimedSlow", ball.Lob.Slow)
+						character:SetAttribute("SlimedUntil", Workspace:GetServerTimeNow() + ball.Lob.SlowSeconds)
+					end
+					if now >= (safeUntil[p.Player] or 0) then
+						safeUntil[p.Player] = now + HIT_GRACE
+						p.Humanoid:TakeDamage(ball.Damage)
+					end
+				end
+			end
+		end
+	end
+end
+
+--[[ How many skulls are after someone, or about to be. ]]
+local function huntedBy(player: Player): number
+	local count = 0
+	for _, skull in pairs(skulls) do
+		if skull.Target == player then
+			count += 1
+		end
+	end
+	for _, enemy in pairs(enemies) do
+		local ranged = enemy.Definition.Ranged
+		if enemy.LandAt and enemy.LandOn == player and ranged and ranged.Chase then
+			count += 1
+		end
+	end
+	return count
+end
+
+--[[ A skull leaves the magic circle in front of a mage. ]]
+local function castSkull(enemy: Enemy, now: number, prey: { Prey }, chase: EnemyConfig.Chase)
+	local forward = Vector3.new(-math.sin(enemy.Yaw), 0, -math.cos(enemy.Yaw))
+	local right = Vector3.new(-forward.Z, 0, forward.X)
+	local chest = Vector3.new(enemy.X, enemy.Y + 3.1, enemy.Z)
+	-- Matches where MageMoves draws it. Not through a wall it is hugging.
+	local out = forward * 2.6 + right * 0.5
+	local from = if Workspace:Raycast(chest, out, worldParams) then chest else chest + out
+
+	local goal: Vector3? = nil
+	local direction = forward
+	if enemy.LandOn then
+		for _, p in ipairs(prey) do
+			if p.Player == enemy.LandOn then
+				direction = (p.Position - from).Unit
+			end
+		end
+	else
+		local facing = WaveConfig.WardFacing
+		goal = WaveConfig.WardPosition + Vector3.new(-facing.Z, 0, facing.X) * random:NextNumber(-6, 6)
+			+ Vector3.new(0, random:NextNumber(-5, 2), 0)
+		direction = ((goal :: Vector3) - from).Unit
+	end
+	local skull: Skull = {
+		Id = freeId(), X = from.X, Y = from.Y, Z = from.Z, Yaw = enemy.Yaw,
+		Direction = direction, Target = enemy.LandOn, Goal = goal, Damage = enemy.Damage,
+		Reach = (enemy.Definition.Ranged :: any).Dodge, EndsAt = now + chase.Seconds, Chase = chase,
+	}
+	skulls[skull.Id] = skull
+	EnemyNet.Push(events, EnemyNet.Op.Skull, skull.Id, from.X, from.Y, from.Z)
+end
+
+local function flySkull(skull: Skull, now: number, dt: number, prey: { Prey })
+	local from = Vector3.new(skull.X, skull.Y, skull.Z)
+	local goal = skull.Goal
+	if not goal then
+		for _, p in ipairs(prey) do
+			if p.Player == skull.Target then
+				goal = p.Position
+			end
+		end
+	end
+	-- With nobody left to hunt it flies straight on until it runs out.
+	if goal and (goal - from).Magnitude > 0.1 then
+		local want = (goal - from).Unit
+		local angle = math.acos(math.clamp(skull.Direction:Dot(want), -1, 1))
+		if angle > 1e-3 then
+			local axis = skull.Direction:Cross(want)
+			axis = if axis.Magnitude > 1e-3 then axis.Unit else Vector3.yAxis
+			skull.Direction = CFrame.fromAxisAngle(axis, math.min(angle, skull.Chase.Turn * dt)) * skull.Direction
+		end
+	end
+
+	local move = skull.Direction * skull.Chase.Speed * dt
+	local wall = Workspace:Raycast(from, move, worldParams)
+	local reach = if wall then wall.Distance else move.Magnitude
+
+	if skull.Goal then
+		if wall or (skull.Goal - from).Magnitude <= reach + 1 then
+			if siegeHandler then
+				siegeHandler(skull.Damage)
+			end
+			popSkull(skull, if wall then wall.Position else skull.Goal)
+			return
+		end
+	else
+		-- Anyone in its way will do, not only the one it is after.
+		for _, p in ipairs(prey) do
+			local along = math.clamp((p.Position - from):Dot(skull.Direction), 0, reach)
+			local nearest = from + skull.Direction * along
+			if (p.Position - nearest).Magnitude <= skull.Reach then
+				if now >= (safeUntil[p.Player] or 0) then
+					safeUntil[p.Player] = now + HIT_GRACE
+					p.Humanoid:TakeDamage(skull.Damage)
+				end
+				popSkull(skull, nearest)
+				return
+			end
+		end
+	end
+	if wall or now >= skull.EndsAt then
+		popSkull(skull, if wall then wall.Position else nil)
+		return
+	end
+	skull.X, skull.Y, skull.Z = from.X + move.X, from.Y + move.Y, from.Z + move.Z
+	skull.Yaw = math.atan2(-skull.Direction.X, -skull.Direction.Z)
+end
+
+--[[ A shot leaves. It goes where it was aimed, not where the target is now, and
+     stops at the first wall. ]]
+local function fire(enemy: Enemy, now: number, prey: { Prey })
+	local from = Vector3.new(enemy.X, enemy.Y + GUN_HEIGHT, enemy.Z)
+	local aim = enemy.Aim
+	if not enemy.LandOn then
+		local out = WaveConfig.WardFacing
+		local across = Vector3.new(-out.Z, 0, out.X) * random:NextNumber(-6, 6)
+		aim = WaveConfig.WardPosition + across + Vector3.new(0, random:NextNumber(-5, 2), 0)
+		if siegeHandler then
+			siegeHandler(enemy.Damage)
+		end
+	elseif aim then
+		local wall = Workspace:Raycast(from, aim - from, worldParams)
+		if wall then
+			aim = wall.Position
+		else
+			for _, p in ipairs(prey) do
+				if p.Player == enemy.LandOn then
+					local line = (aim - from).Unit
+					local gap = p.Position - from
+					local beside = (gap - line * gap:Dot(line)).Magnitude
+					local ranged = enemy.Definition.Ranged :: any
+					if beside <= ranged.Dodge
+						and gap.Magnitude <= enemy.Definition.AttackRange + 8
+						and now >= (safeUntil[p.Player] or 0)
+					then
+						safeUntil[p.Player] = now + HIT_GRACE
+						p.Humanoid:TakeDamage(enemy.Damage)
+					end
+					break
+				end
+			end
+		end
+	end
+	if aim then
+		EnemyNet.Push(events, EnemyNet.Op.Shot, enemy.Id, aim.X, aim.Y, aim.Z)
+	end
+end
+
 local function land(enemy: Enemy, now: number, prey: { Prey })
 	enemy.LandAt = nil
+	local ranged = enemy.Definition.Ranged
+	if ranged and ranged.Lob then
+		lobShot(enemy, now, ranged.Lob)
+		return
+	elseif ranged and ranged.Chase then
+		castSkull(enemy, now, prey, ranged.Chase)
+		return
+	elseif ranged then
+		fire(enemy, now, prey)
+		return
+	end
 	if not enemy.LandOn then
 		if siegeHandler then
 			siegeHandler(enemy.Damage)
@@ -487,9 +777,184 @@ local function face(enemy: Enemy, dx: number, dz: number, dt: number)
 	enemy.Yaw += turn * math.min(1, 9 * dt)
 end
 
+--========================================================================
+-- Leaping: crouch, fly an arc, land. Or be shot out of the air
+--========================================================================
+
+-- A bullet that hit it in the air on someone's screen can arrive just after it
+-- has landed here.
+local LATE_SHOT = 0.2
+-- How far in front of its middle the claws are.
+local CLAWS = 3
+
+local function leapPhase(enemy: Enemy, leap: Leap, phase: number, seconds: number, now: number)
+	leap.Phase, leap.At, leap.Seconds = phase, now, seconds
+	EnemyNet.Push(events, EnemyNet.Op.Leap, enemy.Id, phase, seconds)
+end
+
+local function inTheAir(enemy: Enemy): boolean
+	local leap = enemy.Leap
+	return leap ~= nil and (leap.Phase == EnemyNet.Leap.Fly or leap.Phase == EnemyNet.Leap.Knocked)
+end
+
+local function leapersAt(player: Player): number
+	local count = 0
+	for _, enemy in pairs(enemies) do
+		local leap = enemy.Leap
+		if leap and leap.Target == player and leap.Phase <= EnemyNet.Leap.Fly then
+			count += 1
+		end
+	end
+	return count
+end
+
+--[[ Crouches to leap at someone, if they are the right distance off and in the open. ]]
+local function tryLeap(enemy: Enemy, now: number, p: Prey, distance: number): boolean
+	local pounce = enemy.Definition.Pounce
+	local poses = EnemyAnimation.Get(enemy.Kind).Pounce
+	if not pounce or not poses or enemy.LandAt or now < enemy.NextLeapAt
+		or distance < pounce.MinRange or distance > pounce.Range
+		or leapersAt(p.Player) >= pounce.MaxPerPlayer
+		or not canSee(enemy, p.Position)
+	then
+		return false
+	end
+	local here = Vector3.new(enemy.X, enemy.Y, enemy.Z)
+	local leap: Leap = { Phase = 0, At = now, Seconds = 0, Target = p.Player, From = here, To = here, Hit = false }
+	enemy.Leap = leap
+	enemy.NextLeapAt = now + pounce.Cooldown * random:NextNumber(0.85, 1.25)
+	leapPhase(enemy, leap, EnemyNet.Leap.Ready, poses.ReadySeconds, now)
+	return true
+end
+
+--[[ Where to come down for someone, and how long it takes. Nil if a wall or a
+     drop is in the way. ]]
+local function planLeap(enemy: Enemy, p: Prey, pounce: EnemyConfig.Pounce): (Vector3?, number)
+	local from = Vector3.new(enemy.X, enemy.Y, enemy.Z)
+	local gap = Vector3.new(p.Position.X - from.X, 0, p.Position.Z - from.Z)
+	local v = p.Root.AssemblyLinearVelocity
+	local lead = Vector3.new(v.X, 0, v.Z) * (pounce.Lead * gap.Magnitude / pounce.Speed)
+	if lead.Magnitude > 14 then
+		lead = lead.Unit * 14
+	end
+	local way = gap + lead
+	if way.Magnitude < 1 then
+		return nil, 0
+	end
+	-- Claws on the target, not its belly.
+	local far = math.clamp(way.Magnitude - (enemy.Definition.Standoff or CLAWS), 4, pounce.Range + 6)
+	local flat = from + way.Unit * far
+	local ground = groundBelow(flat.X, p.Position.Y, flat.Z)
+	if not ground or math.abs(ground - from.Y) > MAX_CHASE_HEIGHT then
+		return nil, 0
+	end
+	local to = Vector3.new(flat.X, ground, flat.Z)
+	local chest = Vector3.new(0, 2.5, 0)
+	local top = from:Lerp(to, 0.5) + Vector3.new(0, pounce.Height, 0)
+	if Workspace:Raycast(from + chest, top - from, worldParams) or Workspace:Raycast(top + chest, to - top, worldParams) then
+		return nil, 0
+	end
+	return to, math.max(0.4, far / pounce.Speed)
+end
+
+local function stepLeap(enemy: Enemy, leap: Leap, now: number, dt: number, prey: { Prey })
+	local pounce = enemy.Definition.Pounce :: EnemyConfig.Pounce
+	local poses = EnemyAnimation.Get(enemy.Kind).Pounce :: any
+	local Phase = EnemyNet.Leap
+	local age = now - leap.At
+
+	if leap.Phase == Phase.Ready then
+		local target: Prey? = nil
+		for _, p in ipairs(prey) do
+			if p.Player == leap.Target then
+				target = p
+			end
+		end
+		if not target then
+			enemy.Leap = nil
+			return
+		end
+		face(enemy, target.Position.X - enemy.X, target.Position.Z - enemy.Z, dt)
+		if age >= leap.Seconds then
+			local to, seconds = planLeap(enemy, target, pounce)
+			if not to then
+				enemy.Leap = nil
+				return
+			end
+			leap.From, leap.To = Vector3.new(enemy.X, enemy.Y, enemy.Z), to
+			enemy.Yaw = math.atan2(leap.From.X - to.X, leap.From.Z - to.Z)
+			leapPhase(enemy, leap, Phase.Fly, seconds, now)
+		end
+	elseif leap.Phase == Phase.Fly then
+		local u = math.min(age / leap.Seconds, 1)
+		local at = leap.From:Lerp(leap.To, u) + Vector3.new(0, 4 * pounce.Height * u * (1 - u), 0)
+		local forward = Vector3.new(-math.sin(enemy.Yaw), 0, -math.cos(enemy.Yaw)) * CLAWS + Vector3.new(0, 2.5, 0)
+		local before = Vector3.new(enemy.X, enemy.Y, enemy.Z) + forward
+		local path = at + forward - before
+		enemy.X, enemy.Y, enemy.Z = at.X, at.Y, at.Z
+		if not leap.Hit then
+			for _, p in ipairs(prey) do
+				-- Nearest it came to them on the way here, not only where it is now.
+				local along = math.clamp((p.Position - before):Dot(path) / math.max(path:Dot(path), 0.01), 0, 1)
+				if (p.Position - before - path * along).Magnitude <= pounce.Reach then
+					leap.Hit = true
+					if now >= (safeUntil[p.Player] or 0) then
+						safeUntil[p.Player] = now + HIT_GRACE
+						p.Humanoid:TakeDamage(enemy.Damage * pounce.DamageScale)
+					end
+					break
+				end
+			end
+		end
+		if u >= 1 then
+			leapPhase(enemy, leap, Phase.Land, poses.LandSeconds, now)
+		end
+	elseif age >= leap.Seconds then
+		enemy.Leap = nil
+		enemy.NextSwingAt = math.max(enemy.NextSwingAt, now + 0.25)
+	elseif leap.Phase == Phase.Knocked then
+		-- Drops, and slides on a little the way it was going.
+		local at = leap.From:Lerp(leap.To, 1 - math.exp(-3 * age))
+		local ground = groundBelow(at.X, enemy.Y, at.Z) or leap.To.Y
+		enemy.X, enemy.Z = at.X, at.Z
+		enemy.Y = math.max(ground, leap.From.Y - 30 * age * age)
+	end
+end
+
+--[[ A bullet or a blast has hit it. In the air, that brings it down. ]]
+function EnemyService.KnockDown(enemy: Enemy)
+	local leap = enemy.Leap
+	local poses = EnemyAnimation.Get(enemy.Kind).Pounce
+	local now = os.clock()
+	if not leap or not poses or enemies[enemy.Id] ~= enemy
+		or not (leap.Phase == EnemyNet.Leap.Fly
+			or leap.Phase == EnemyNet.Leap.Land and now - leap.At < LATE_SHOT)
+	then
+		return
+	end
+	local here = Vector3.new(enemy.X, enemy.Y, enemy.Z)
+	local left = Vector3.new(leap.To.X - here.X, 0, leap.To.Z - here.Z)
+	leap.From = here
+	leap.To = here + (if left.Magnitude > 5 then left.Unit * 5 else left)
+	leapPhase(enemy, leap, EnemyNet.Leap.Knocked, poses.KnockedSeconds, now)
+end
+
 local function step(enemy: Enemy, now: number, dt: number, prey: { Prey })
+	local leap = enemy.Leap
+	if leap then
+		stepLeap(enemy, leap, now, dt, prey)
+		return
+	end
 	if now >= enemy.ThinkAt then
 		think(enemy, now, prey)
+	end
+	local ranged = enemy.Definition.Ranged
+	if ranged and enemy.LandAt and enemy.LandOn and now < enemy.LandAt - ranged.AimLock then
+		for _, p in ipairs(prey) do
+			if p.Player == enemy.LandOn then
+				enemy.Aim = if ranged.Lob then lobAim(enemy, p, ranged.Lob) else p.Position
+			end
+		end
 	end
 	if enemy.LandAt and now >= enemy.LandAt then
 		land(enemy, now, prey)
@@ -500,9 +965,20 @@ local function step(enemy: Enemy, now: number, dt: number, prey: { Prey })
 		for _, p in ipairs(prey) do
 			if p.Player == enemy.Target then
 				local dx, dz = p.Position.X - enemy.X, p.Position.Z - enemy.Z
-				if math.sqrt(dx * dx + dz * dz) <= enemy.Definition.AttackRange * 0.85 then
+				if tryLeap(enemy, now, p, math.sqrt(dx * dx + dz * dz)) then
+					return
+				end
+				local close = math.sqrt(dx * dx + dz * dz) <= enemy.Definition.AttackRange * 0.85
+				-- A gun needs a clear line. Keep walking until there is one.
+				if close and ranged and not enemy.LandAt and now >= enemy.NextSwingAt then
+					close = canSee(enemy, p.Position)
+				end
+				if close then
 					face(enemy, dx, dz, dt)
-					swing(enemy, now, p.Player)
+					local chase = ranged and ranged.Chase
+					if not chase or huntedBy(p.Player) < chase.MaxPerPlayer then
+						swing(enemy, now, p.Player)
+					end
 				else
 					goalX, goalZ = p.Position.X, p.Position.Z
 				end
@@ -540,9 +1016,12 @@ end
 	looks at its neighbours.
 ]]
 local GRID = 4
-local function settle(dt: number)
+local function settle(dt: number, prey: { Prey })
 	local cells: { [number]: { Enemy } } = {}
 	for _, enemy in pairs(enemies) do
+		if inTheAir(enemy) then
+			continue
+		end
 		local key = math.floor(enemy.X / GRID) * 8192 + math.floor(enemy.Z / GRID)
 		local cell = cells[key]
 		if cell then
@@ -553,6 +1032,9 @@ local function settle(dt: number)
 	end
 
 	for _, enemy in pairs(enemies) do
+		if inTheAir(enemy) then
+			continue
+		end
 		local cx, cz = math.floor(enemy.X / GRID), math.floor(enemy.Z / GRID)
 		local pushX, pushZ = 0, 0
 		for gx = cx - 1, cx + 1 do
@@ -577,6 +1059,23 @@ local function settle(dt: number)
 		local strength = math.min(1, 7 * dt)
 		enemy.X += math.clamp(pushX * 1.6, -2, 2) * strength
 		enemy.Z += math.clamp(pushZ * 1.6, -2, 2) * strength
+
+		local standoff = enemy.Definition.Standoff
+		if standoff and enemy.State == "Chase" then
+			for _, p in ipairs(prey) do
+				local dx, dz = enemy.X - p.Position.X, enemy.Z - p.Position.Z
+				local distance = math.sqrt(dx * dx + dz * dz)
+				if distance < standoff and distance > 0.05 and math.abs(p.Position.Y - enemy.Y) < 8 then
+					local out = (standoff - distance) / distance * math.min(1, 9 * dt)
+					local toX, toZ = enemy.X + dx * out, enemy.Z + dz * out
+					-- Never through a wall it is backed up against.
+					local from = Vector3.new(enemy.X, enemy.Y + 2.5, enemy.Z)
+					if not Workspace:Raycast(from, Vector3.new(dx, 0, dz) / distance * 2.5, worldParams) then
+						enemy.X, enemy.Z = toX, toZ
+					end
+				end
+			end
+		end
 
 		if enemy.State ~= "Chase" then
 			local a, b, t = roadAt(enemy.S)
@@ -615,6 +1114,9 @@ local function send()
 	local list = {}
 	for _, enemy in pairs(enemies) do
 		table.insert(list, enemy)
+	end
+	for _, skull in pairs(skulls) do
+		table.insert(list, skull :: any)
 	end
 	for _, packet in ipairs(EnemyNet.PackMoves(list :: any)) do
 		moved:FireAllClients(packet)
@@ -709,13 +1211,17 @@ function EnemyService.Start()
 
 			ignoreCharacters()
 			local prey = livingPlayers()
+			landBalls(now, prey)
+			for _, skull in pairs(table.clone(skulls)) do
+				flySkull(skull, now, dt, prey)
+			end
 			for _, enemy in pairs(table.clone(enemies)) do
 				local ok, err = pcall(step, enemy, now, dt, prey)
 				if not ok then
 					log:Warn("AI error on %s: %s", enemy.Kind, tostring(err))
 				end
 			end
-			settle(dt)
+			settle(dt, prey)
 			send()
 		end
 	end)

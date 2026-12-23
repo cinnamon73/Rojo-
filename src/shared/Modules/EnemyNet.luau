@@ -23,7 +23,9 @@ local MOVE_BYTES = 9
 -- Unreliable events are dropped if they go much over 900 bytes.
 local MOVES_PER_PACKET = 95
 
-EnemyNet.Op = { Spawn = 1, Die = 2, Swing = 3, Hurt = 4, Drop = 5, Take = 6, Status = 7 }
+EnemyNet.Op = { Spawn = 1, Die = 2, Swing = 3, Hurt = 4, Drop = 5, Take = 6, Status = 7, Shot = 8, Skull = 9, Pop = 10, Leap = 11 }
+-- What a Leap event says it is doing now.
+EnemyNet.Leap = { Ready = 1, Fly = 2, Land = 3, Knocked = 4 }
 
 export type Move = { Id: number, X: number, Y: number, Z: number, Yaw: number }
 
@@ -65,7 +67,12 @@ end
 	  Spawn  type number, x, y, z          Die    0
 	  Swing  0                             Hurt   health left, 0 to 1
 	  Drop   tier, x, y, z                 Take   user id of who picked it up
-	  Status bits, from ElementConfig
+	  Status bits, from ElementConfig      Shot   x, y, z of where it ends
+	  Skull  x, y, z of where it starts    Pop    x, y, z of where it broke
+
+	  Leap   which part of it, from EnemyNet.Leap, and how many seconds it takes
+
+	A haunted skull shares the enemies' numbers and travels in EnemyMoved too.
 ]]
 EnemyNet.EventSize = 6
 

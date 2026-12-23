@@ -43,6 +43,8 @@ local VOLATILE_RADIUS = 9
 local VOLATILE_SHARE = 0.5
 -- Lightning drawn per send. The rest still hurts, it just is not seen.
 local MAX_ZAPS = 4
+-- A skull is far quicker than an enemy, so it gets more.
+local SKULL_MARGIN = 16
 -- More than eight guns could fire in one batch, even after a hitch.
 local MAX_SHOTS = 48
 
@@ -157,11 +159,13 @@ function CombatService.Explode(player: Player, position: Vector3, radius: number
 		local distance = (EnemyService.Centre(enemy) - position).Magnitude
 		local amount = damage * (1 - 0.5 * math.clamp(distance / radius, 0, 1))
 		CombatService.Hurt(player, enemy, amount, crit)
+		EnemyService.KnockDown(enemy)
 		ElementService.Apply(player, enemy, element, amount)
 		if distance < closestDistance then
 			closest, closestDistance = enemy, distance
 		end
 	end
+	EnemyService.BlastSkulls(position, radius)
 	-- One blast is one shock, however many it caught.
 	if element == "Shock" and closest then
 		shock(player, closest, damage)
@@ -209,6 +213,9 @@ local function fireOne(player: Player, origin: Vector3, slot: any, hits: any, en
 		local hit = hits[i]
 		local enemy = type(hit) == "table" and EnemyService.Get(hit.Id)
 		local position = type(hit) == "table" and hit.Pos
+		if not enemy and isPosition(position) and (position - origin).Magnitude <= reach then
+			EnemyService.ShootSkull(hit.Id, position, SKULL_MARGIN)
+		end
 		if enemy
 			and isPosition(position)
 			and (position - origin).Magnitude <= reach
@@ -224,6 +231,7 @@ local function fireOne(player: Player, origin: Vector3, slot: any, hits: any, en
 		local position = EnemyService.Centre(enemy)
 		local damage = shot.Damage * count * critScale * random:NextNumber(0.95, 1.05)
 		CombatService.Hurt(player, enemy, damage, crit)
+		EnemyService.KnockDown(enemy)
 		if element == "Shock" then
 			shock(player, enemy, damage)
 		else

@@ -107,6 +107,8 @@ local function main()
 	require(Controllers.PowerController).Start(Client)
 	require(Controllers.RunHudController).Start(Client)
 	require(Controllers.MinimapController).Start()
+	require(Controllers.GooController).Start()
+	require(Controllers.SkullController).Start()
 	require(Controllers.HordeController).Start()
 
 	log:Info("client ready")

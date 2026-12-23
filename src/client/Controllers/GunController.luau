@@ -32,6 +32,7 @@ local VFX = require(Modules.VFX)
 
 local CameraController = require(script.Parent.CameraController)
 local HordeController = require(script.Parent.HordeController)
+local SkullController = require(script.Parent.SkullController)
 local ViewModelController = require(script.Parent.ViewModelController)
 
 local player = Players.LocalPlayer
@@ -218,6 +219,10 @@ local function shoot(slot: number, gun: Gun, shot: any, aim: CFrame)
 		table.insert(ends, finish)
 		for _, hit in ipairs(struck) do
 			table.insert(hits, hit)
+			-- A haunted skull breaks here and now, and ticks like a kill.
+			if SkullController.Strike(hit.Id) then
+				GunController.HitConfirmed:Fire(true)
+			end
 		end
 		-- Starting a little way out, or the streak fills the screen.
 		local flight = finish - muzzle

@@ -50,10 +50,10 @@ type Entry = {
 -- number (see Modules/EnemyNet), so add to the end.
 WaveConfig.Order = { "Goblin", "Slime", "Skeleton", "Wolf" }
 WaveConfig.Enemies = {
-	Goblin = { FromWave = 1, Weight = 14, Aggro = 22, Radius = 1.4, Crystal = 1 },
-	Slime = { FromWave = 1, Weight = 3, Aggro = 14, Radius = 2.0, Crystal = 1 },
+	Goblin = { FromWave = 1, Weight = 14, Aggro = 42, Radius = 1.4, Crystal = 1 },
+	Slime = { FromWave = 1, Weight = 3, Aggro = 34, Radius = 2.0, Crystal = 1 },
 	Wolf = { FromWave = 2, Weight = 2.5, Aggro = 80, Radius = 1.9, Crystal = 2 },
-	Skeleton = { FromWave = 3, Weight = 3.5, Aggro = 22, Radius = 1.4, Crystal = 3 },
+	Skeleton = { FromWave = 3, Weight = 3.5, Aggro = 48, Radius = 1.4, Crystal = 3 },
 } :: { [string]: Entry }
 
 -- How long an enemy chases before going back to the castle, and how long it

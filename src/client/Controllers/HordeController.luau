@@ -18,6 +18,7 @@ local Modules = ReplicatedStorage:WaitForChild("Modules")
 local Config = ReplicatedStorage:WaitForChild("Config")
 
 local ElementConfig = require(Config.ElementConfig)
+local EnemyConfig = require(Config.EnemyConfig)
 local EnemyNet = require(Modules.EnemyNet)
 local GunMeshes = require(Modules.GunMeshes)
 local Remotes = require(Modules.Remotes)
@@ -25,11 +26,20 @@ local VFX = require(Modules.VFX)
 local WaveConfig = require(Config.WaveConfig)
 
 local Animation = require(script.Parent.EnemyAnimationController)
+local Goo = require(script.Parent.GooController)
+local Skulls = require(script.Parent.SkullController)
 
 local HordeController = {}
 
 local INTERVAL = 1 / EnemyNet.Rate
 local CORPSE_SECONDS = 0.7
+-- For enemies with a death of their own: how long they lie there, then sink.
+local LIE_SECONDS, SINK_SECONDS = 0.7, 0.5
+-- Past this many bodies on the ground, the oldest are cleared early.
+local MAX_CORPSES = 24
+-- Deaths further off than this are not animated.
+local DEATH_DISTANCE = 200
+local SHOT_COLOR = Color3.fromRGB(255, 84, 28)
 local STORAGE = CFrame.new(0, -400, 0)
 
 type Body = {
@@ -44,6 +54,12 @@ type Body = {
 	At: number, -- when To arrived
 	Position: Vector3,
 	Fling: Vector3?, -- set once dead
+	Lying: number?, -- set once dead if it plays its own death: seconds until gone
+	BurstAt: number?, -- seconds after death at which it still has to burst
+	Muzzle: Attachment?,
+	Dust: ParticleEmitter?, -- made the first time it lands from a leap
+	Leaping: boolean, -- it may be off the ground
+	Ground: number?, -- set if it died in the air: how high the ground below is
 	DiedAt: number,
 	Spin: number,
 	Fire: ParticleEmitter?, Frost: ParticleEmitter?, -- made the first time it burns or freezes
@@ -90,7 +106,9 @@ local function makeBody(kind: string): Body?
 		Lift = ((model:GetAttribute("HipHeight") :: number?) or 1) + root.Size.Y / 2,
 		From = Vector3.zero, To = Vector3.zero, FromYaw = 0, ToYaw = 0, At = 0,
 		Position = Vector3.zero,
+		Leaping = false,
 		Fling = nil, DiedAt = 0, Spin = 0,
+		Muzzle = model:FindFirstChild("Muzzle", true) :: Attachment?,
 	}
 end
 
@@ -108,6 +126,10 @@ local function spawn(id: number, typeNumber: number, position: Vector3)
 	body.FromYaw, body.ToYaw = 0, 0
 	body.At = os.clock()
 	body.Fling = nil
+	body.Lying = nil
+	body.BurstAt = nil
+	body.Leaping = false
+	body.Ground = nil
 	body.Rigged.OneShot = nil
 	body.Rigged.Speed = 0
 	body.Hitbox.CanQuery = true
@@ -155,6 +177,78 @@ local function showStatus(body: Body, bits: number)
 	end
 end
 
+local belowParams = RaycastParams.new()
+belowParams.FilterType = Enum.RaycastFilterType.Exclude
+belowParams.RespectCanCollide = true
+
+local function groundUnder(position: Vector3): number?
+	local ignore: { Instance } = { folder }
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player.Character then
+			table.insert(ignore, player.Character)
+		end
+	end
+	belowParams.FilterDescendantsInstances = ignore
+	local hit = Workspace:Raycast(position + Vector3.new(0, 2, 0), Vector3.new(0, -40, 0), belowParams)
+	return if hit then hit.Position.Y else nil
+end
+
+local function kickDust(body: Body, amount: number)
+	local dust = body.Dust
+	if not dust then
+		dust = Instance.new("ParticleEmitter")
+		dust.Texture = "rbxasset://textures/particles/smoke_main.dds"
+		dust.Color = ColorSequence.new(Color3.fromRGB(120, 104, 84))
+		dust.Size = NumberSequence.new(1.2, 4)
+		dust.Transparency = NumberSequence.new(0.45, 1)
+		dust.Lifetime = NumberRange.new(0.4, 0.8)
+		dust.Speed = NumberRange.new(5, 10)
+		dust.Drag = 4
+		dust.Rotation = NumberRange.new(0, 360)
+		dust.SpreadAngle = Vector2.new(85, 85)
+		dust.Enabled = false
+		local at = Instance.new("Attachment")
+		at.Position = Vector3.new(0, 0.4 - body.Lift, -1)
+		at.Parent = body.Root
+		dust.Parent = at
+		body.Dust = dust
+	end
+	dust:Emit(amount)
+end
+
+--[[ The next part of a leap: crouching, flying, landing, or shot out of the air. ]]
+local function leap(body: Body, phase: number, seconds: number)
+	local poses = body.Rigged.Set.Pounce
+	if not poses then
+		return
+	end
+	local Phase = EnemyNet.Leap
+	body.Leaping = phase ~= Phase.Ready
+	local camera = Workspace.CurrentCamera
+	local near = camera and (body.Position - camera.CFrame.Position).Magnitude < 160
+	if phase == Phase.Ready then
+		Animation.Play(body.Rigged, poses.Ready, seconds)
+	elseif phase == Phase.Fly then
+		Animation.Play(body.Rigged, poses.Fly, seconds)
+		if near then
+			VFX.Sound("Leap", body.Root)
+			kickDust(body, 8)
+		end
+	else
+		local knocked = phase == Phase.Knocked
+		Animation.Play(body.Rigged, if knocked then poses.Knocked else poses.Land, seconds)
+		if near then
+			-- Knocked out of the air, it still has to fall.
+			task.delay(if knocked then 0.4 else 0.1, function()
+				if body.Model.Parent then
+					VFX.Sound("Thud", body.Root)
+					kickDust(body, 14)
+				end
+			end)
+		end
+	end
+end
+
 local function die(id: number)
 	local body = bodies[id]
 	if not body then
@@ -168,11 +262,54 @@ local function die(id: number)
 	local camera = Workspace.CurrentCamera
 	local away = if camera then body.Position - camera.CFrame.Position else Vector3.zAxis
 	away = Vector3.new(away.X, 0, away.Z)
+	body.DiedAt = os.clock()
+	table.insert(corpses, body)
+	if away.Magnitude < DEATH_DISTANCE and Animation.Die(body.Rigged) then
+		if body.Leaping then
+			body.Ground = groundUnder(body.Position)
+		end
+		body.Lying = (body.Rigged.Set.DeathDuration or 1) + LIE_SECONDS + SINK_SECONDS
+		local burst = body.Rigged.Set.BurstPhase
+		body.BurstAt = if burst then burst * (body.Rigged.Set.DeathDuration or 1) else nil
+		-- Swings round to face you, so the shot always throws it backwards.
+		body.FromYaw = body.ToYaw
+		if away.Magnitude > 1 then
+			body.ToYaw = math.atan2(away.X, away.Z)
+		end
+		return
+	end
 	body.Fling = (if away.Magnitude > 1 then away.Unit else Vector3.zAxis) * (14 + math.random() * 12)
 		+ Vector3.new(0, 20 + math.random() * 12, 0)
 	body.Spin = (math.random() - 0.5) * 8
-	body.DiedAt = os.clock()
-	table.insert(corpses, body)
+end
+
+local lastBang = 0
+
+--[[ An enemy's gun going off: flash, bolt, and where it lands. ]]
+local function shoot(body: Body, finish: Vector3)
+	local camera = Workspace.CurrentCamera
+	local distance = if camera then (body.Position - camera.CFrame.Position).Magnitude else 0
+	if distance > 300 then
+		return
+	end
+	local from = if body.Muzzle and distance < 200
+		then body.Muzzle.WorldPosition
+		else body.Position + Vector3.new(0, 2.6, 0)
+	local definition = EnemyConfig.Get(body.Kind)
+	local lob = definition and definition.Ranged and definition.Ranged.Lob
+	if lob then
+		Goo.Throw(from, finish, EnemyConfig.FlightSeconds(lob, (finish - from).Magnitude))
+		return
+	end
+	VFX.MuzzleFlash(from, SHOT_COLOR, 1.3)
+	VFX.Tracer(from, finish, SHOT_COLOR, 0.28)
+	VFX.Spark(finish, SHOT_COLOR)
+	-- A whole crowd firing at once would only be noise.
+	local now = os.clock()
+	if distance < 160 and now - lastBang > 0.07 then
+		lastBang = now
+		VFX.Sound("Shot", body.Root, { 1.7, 0.3 })
+	end
 end
 
 local function flash(body: Body)
@@ -186,6 +323,7 @@ end
 local function moved(id: number, x: number, y: number, z: number, yaw: number)
 	local body = bodies[id]
 	if not body then
+		Skulls.Moved(id, Vector3.new(x, y, z))
 		return
 	end
 	local now = os.clock()
@@ -285,12 +423,36 @@ local function step(dt: number)
 	for i = #corpses, 1, -1 do
 		local body = corpses[i]
 		local age = now - body.DiedAt
-		if age > CORPSE_SECONDS then
+		local lying = body.Lying
+		if lying and #corpses - i >= MAX_CORPSES then
+			age = lying + 1
+		end
+		if age > (lying or CORPSE_SECONDS) then
 			table.remove(corpses, i)
 			body.Model.Parent = nil
 			body.Root.CFrame = STORAGE
+			if lying then
+				Animation.Reset(body.Rigged)
+			end
 			spare[body.Kind] = spare[body.Kind] or {}
 			table.insert(spare[body.Kind], body)
+		elseif lying then
+			local burstAt = body.BurstAt
+			if burstAt and age >= burstAt then
+				body.BurstAt = nil
+				Goo.Burst(body.Position + Vector3.new(0, 1.5, 0), 12, 16)
+				VFX.Sound("Splat", body.Root)
+			end
+			local turn = (body.ToYaw - body.FromYaw + math.pi) % (2 * math.pi) - math.pi
+			local yaw = body.FromYaw + turn * math.min(age / 0.12, 1)
+			local sink = math.max(0, age - (lying - SINK_SECONDS)) / SINK_SECONDS
+			local fallen = body.Position
+			if body.Ground then
+				fallen = Vector3.new(fallen.X, math.max(math.min(body.Ground, fallen.Y), fallen.Y - 40 * age * age), fallen.Z)
+			end
+			body.Root.CFrame = CFrame.new(fallen + Vector3.new(0, body.Lift - sink * sink * 2.4, 0))
+				* CFrame.Angles(0, yaw, 0)
+			Animation.Pose(body.Rigged, (body.Position - eye).Magnitude, dt)
 		else
 			local fling = body.Fling :: Vector3
 			local at = body.Position + fling * age + GRAVITY * (age * age / 2)
@@ -335,7 +497,7 @@ local function step(dt: number)
 end
 
 --[[
-	Every enemy a straight line passes through, nearest first, as
+	Every enemy and flying skull a straight line passes through, nearest first, as
 	{ Id, Pos, Distance }. `fat` widens the enemies a little, to be forgiving.
 
 	Plain arithmetic against an upright box round each body. A hundred bullets a
@@ -374,18 +536,18 @@ function HordeController.Along(origin: Vector3, direction: Vector3, reach: numbe
 			end
 		end
 	end
+	Skulls.Along(found, origin, direction, reach, fat)
 	table.sort(found, function(a, b)
 		return a.Distance < b.Distance
 	end)
 	return found
 end
 
---[[ Middles of the few enemies closest to a line of sight, closest first. ]]
+--[[ Middles of the few enemies or skulls closest to a line of sight, closest first. ]]
 function HordeController.Near(origin: Vector3, look: Vector3, range: number, degrees: number, count: number): { Vector3 }
 	local widest = math.cos(math.rad(degrees))
 	local found = {}
-	for _, body in pairs(bodies) do
-		local centre = body.Position + Vector3.new(0, body.Hitbox.Size.Y / 2, 0)
+	local function consider(centre: Vector3)
 		local away = centre - origin
 		local distance = away.Magnitude
 		local along = if distance > 0.1 then away:Dot(look) / distance else -1
@@ -393,6 +555,10 @@ function HordeController.Near(origin: Vector3, look: Vector3, range: number, deg
 			table.insert(found, { Pos = centre, Along = along })
 		end
 	end
+	for _, body in pairs(bodies) do
+		consider(body.Position + Vector3.new(0, body.Hitbox.Size.Y / 2, 0))
+	end
+	Skulls.ForEach(consider)
 	table.sort(found, function(a, b)
 		return a.Along > b.Along
 	end)
@@ -459,6 +625,18 @@ function HordeController.Start()
 				if bodies[id] then
 					Animation.Swing(bodies[id].Rigged)
 				end
+			elseif op == Op.Shot then
+				if bodies[id] then
+					shoot(bodies[id], Vector3.new(a, list[i + 3], list[i + 4]))
+				end
+			elseif op == Op.Leap then
+				if bodies[id] then
+					leap(bodies[id], a, list[i + 3])
+				end
+			elseif op == Op.Skull then
+				Skulls.Spawn(id, Vector3.new(a, list[i + 3], list[i + 4]))
+			elseif op == Op.Pop then
+				Skulls.Pop(id, Vector3.new(a, list[i + 3], list[i + 4]))
 			elseif op == Op.Hurt then
 				if bodies[id] then
 					flash(bodies[id])

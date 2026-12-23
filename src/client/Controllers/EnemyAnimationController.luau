@@ -21,6 +21,8 @@ local DETAIL = { { 55, 1 }, { 100, 2 }, { 160, 4 }, { 220, 8 } }
 -- Above this speed the walk cycle plays; below it, idle.
 local WALK_THRESHOLD = 0.6
 local FLINCH_SECONDS = 0.42
+-- How long a move holds its last pose, waiting for the server to say what is next.
+local HOLD_SECONDS = 0.25
 
 export type Rigged = {
 	Joints: { [string]: any },
@@ -32,6 +34,7 @@ export type Rigged = {
 	OneShot: string?,
 	OneShotT: number,
 	OneShotLength: number,
+	Move: ((any, number) -> ())?, -- which pose function, when OneShot is "Move"
 }
 
 local slots = 0
@@ -56,6 +59,7 @@ function EnemyAnimationController.Rig(model: Model): Rigged
 		OneShot = nil,
 		OneShotT = 0,
 		OneShotLength = 0,
+		Move = nil,
 	}
 end
 
@@ -72,6 +76,33 @@ function EnemyAnimationController.Flinch(rigged: Rigged)
 		rigged.OneShotT = 0
 		rigged.OneShotLength = FLINCH_SECONDS
 	end
+end
+
+--[[ Plays one part of a longer move, and holds its last pose for a moment so the
+     next part can take over from it. ]]
+function EnemyAnimationController.Play(rigged: Rigged, move: (any, number) -> (), seconds: number)
+	rigged.OneShot = "Move"
+	rigged.OneShotT = 0
+	rigged.OneShotLength = seconds
+	rigged.Move = move
+end
+
+--[[ Plays its death and then holds the last pose. False if it has none. ]]
+function EnemyAnimationController.Die(rigged: Rigged): boolean
+	if not rigged.Set.Death then
+		return false
+	end
+	rigged.OneShot = "Death"
+	rigged.OneShotT = 0
+	rigged.OneShotLength = rigged.Set.DeathDuration or 1
+	return true
+end
+
+--[[ Stands a used body back up, because a far one may walk on unposed. ]]
+function EnemyAnimationController.Reset(rigged: Rigged)
+	rigged.OneShot = nil
+	rigged.Speed = 0
+	rigged.Set.Idle(rigged.Joints, rigged.Phase, 0)
 end
 
 function EnemyAnimationController.NextFrame()
@@ -98,7 +129,17 @@ function EnemyAnimationController.Pose(rigged: Rigged, distance: number, dt: num
 	if rigged.OneShot then
 		rigged.OneShotT += passed
 		local u = rigged.OneShotT / rigged.OneShotLength
-		if u >= 1 then
+		if rigged.OneShot == "Death" then
+			local die = rigged.Set.Death
+			-- Once it is lying still there is nothing left to work out.
+			if die and rigged.OneShotT - passed < rigged.OneShotLength then
+				die(rigged.Joints, math.min(u, 1))
+			end
+			return
+		elseif rigged.OneShot == "Move" and rigged.Move and rigged.OneShotT < rigged.OneShotLength + HOLD_SECONDS then
+			rigged.Move(rigged.Joints, math.min(u, 1))
+			return
+		elseif u >= 1 then
 			rigged.OneShot = nil
 		elseif rigged.OneShot == "Attack" then
 			rigged.Set.Attack(rigged.Joints, u, 0)

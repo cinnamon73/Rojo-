@@ -74,6 +74,9 @@ GameConfig.Movement = {
 	FastTurn = 5, -- how quickly direction bends when faster than a run
 	LandingGrace = 0.14, -- seconds after landing with no slowing at all
 
+	SlimeDrag = 7, -- how fast speed above a run goes while slimed, on the ground
+	SlimeAirDrag = 1, -- and in the air
+
 	AirAcceleration = 95,
 	AirDrag = 2,
 

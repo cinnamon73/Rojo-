@@ -74,12 +74,22 @@ local function flat(v: Vector3): Vector3
 	return Vector3.new(v.X, 0, v.Z)
 end
 
+--[[ Share of speed lost to slime right now. The server sets both attributes. ]]
+local function slimed(): number
+	local character = player.Character
+	local untilTime = character and character:GetAttribute("SlimedUntil")
+	if type(untilTime) ~= "number" or Workspace:GetServerTimeNow() >= untilTime then
+		return 0
+	end
+	return math.clamp(((character :: Model):GetAttribute("SlimedSlow") :: number?) or 0, 0, 0.9)
+end
+
 local function topSpeed(): number
 	local sprinting = not UserInputService:GetFocusedTextBox()
 		and (UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)
 			or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
 			or UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonL3))
-	local speed = move.RunSpeed * client.Stats.MoveSpeed
+	local speed = move.RunSpeed * client.Stats.MoveSpeed * (1 - slimed())
 	return if sprinting then speed * move.SprintMultiplier else speed
 end
 
@@ -326,6 +336,12 @@ local function step(dt: number)
 
 	local top = topSpeed()
 	local moved = MoveMath.Steer(asked, wish, top, grounded, now - b.LandedAt < move.LandingGrace, dt, move)
+	-- Speed above a run normally lasts. In slime it does not, or a sprinter would
+	-- hardly notice. In the air it mostly does, so a dash or a hook still escapes.
+	if moved.Magnitude > top and slimed() > 0 then
+		local keep = math.exp(-(if grounded then move.SlimeDrag else move.SlimeAirDrag) * dt)
+		moved = moved.Unit * (top + (moved.Magnitude - top) * keep)
+	end
 	if moved.Magnitude > move.MaxSpeed then
 		moved = moved.Unit * move.MaxSpeed
 	end

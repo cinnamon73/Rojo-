@@ -2,15 +2,16 @@
 --[[
 	EnemyAnimation — looks up the animation set for an articulated enemy.
 
-	The poses live in their own modules: GoblinMoves, SlimeMoves, SkeletonMoves
-	and WolfMoves. Each poses its rig as an offset from the `RestC0` attribute
+	The poses live in their own modules: GunGoblinMoves, SpitSlimeMoves, MageMoves
+	and WarWolfMoves. GoblinMoves, SkeletonMoves and WolfMoves belong to the old
+	bodies, and nothing plays them. Each poses its rig as an offset from the `RestC0` attribute
 	stored on every joint, never by compounding onto the live value.
 ]]
 
-local GoblinMoves = require(script.Parent.GoblinMoves)
-local SkeletonMoves = require(script.Parent.SkeletonMoves)
-local SlimeMoves = require(script.Parent.SlimeMoves)
-local WolfMoves = require(script.Parent.WolfMoves)
+local GunGoblinMoves = require(script.Parent.GunGoblinMoves)
+local MageMoves = require(script.Parent.MageMoves)
+local SpitSlimeMoves = require(script.Parent.SpitSlimeMoves)
+local WarWolfMoves = require(script.Parent.WarWolfMoves)
 
 local EnemyAnimation = {}
 
@@ -27,6 +28,18 @@ export type Set = {
 	Flinch: (Joints, number, number) -> (),
 	AttackDuration: number,
 	AttackImpactPhase: number,
+	-- Optional. Without one, HordeController flings the body away instead.
+	Death: ((Joints, number) -> ())?,
+	DeathDuration: number?,
+	-- Set if it bursts: when, as a share of the death. The splash goes then.
+	BurstPhase: number?,
+	-- Only for enemies with a Pounce in EnemyConfig. How long it flies depends on
+	-- how far, so that is not here.
+	Pounce: {
+		Ready: (Joints, number) -> (), Fly: (Joints, number) -> (),
+		Land: (Joints, number) -> (), Knocked: (Joints, number) -> (),
+		ReadySeconds: number, LandSeconds: number, KnockedSeconds: number,
+	}?,
 }
 
 --[[
@@ -35,37 +48,52 @@ export type Set = {
 -- Declared as locals first: Luau will not parse a `::` cast applied to a table
 -- constructor that is itself a field of another table.
 local SlimeSet: Set = {
-	Idle = SlimeMoves.Idle,
-	Walk = SlimeMoves.Walk,
-	Attack = SlimeMoves.Attack,
-	Flinch = SlimeMoves.Flinch,
-	AttackDuration = SlimeMoves.AttackDuration,
-	AttackImpactPhase = SlimeMoves.AttackImpactPhase,
+	Idle = SpitSlimeMoves.Idle,
+	Walk = SpitSlimeMoves.Walk,
+	Attack = SpitSlimeMoves.Attack,
+	Flinch = SpitSlimeMoves.Flinch,
+	AttackDuration = SpitSlimeMoves.AttackDuration,
+	AttackImpactPhase = SpitSlimeMoves.AttackImpactPhase,
+	Death = SpitSlimeMoves.Death,
+	DeathDuration = SpitSlimeMoves.DeathDuration,
+	BurstPhase = SpitSlimeMoves.BurstPhase,
 }
 local GoblinSet: Set = {
-	Idle = GoblinMoves.Idle,
-	Walk = GoblinMoves.Walk,
-	Attack = GoblinMoves.Attack,
-	Flinch = GoblinMoves.Flinch,
-	AttackDuration = GoblinMoves.AttackDuration,
-	AttackImpactPhase = GoblinMoves.AttackImpactPhase,
+	Idle = GunGoblinMoves.Idle,
+	Walk = GunGoblinMoves.Walk,
+	Attack = GunGoblinMoves.Attack,
+	Flinch = GunGoblinMoves.Flinch,
+	AttackDuration = GunGoblinMoves.AttackDuration,
+	AttackImpactPhase = GunGoblinMoves.AttackImpactPhase,
+	Death = GunGoblinMoves.Death,
+	DeathDuration = GunGoblinMoves.DeathDuration,
 }
 local SkeletonSet: Set = {
-	Idle = SkeletonMoves.Idle,
-	Walk = SkeletonMoves.Walk,
-	Attack = SkeletonMoves.Attack,
-	Flinch = SkeletonMoves.Flinch,
-	AttackDuration = SkeletonMoves.AttackDuration,
-	AttackImpactPhase = SkeletonMoves.AttackImpactPhase,
+	Idle = MageMoves.Idle,
+	Walk = MageMoves.Walk,
+	Attack = MageMoves.Attack,
+	Flinch = MageMoves.Flinch,
+	AttackDuration = MageMoves.AttackDuration,
+	AttackImpactPhase = MageMoves.AttackImpactPhase,
+	Death = MageMoves.Death,
+	DeathDuration = MageMoves.DeathDuration,
 }
 
 local WolfSet: Set = {
-	Idle = WolfMoves.Idle,
-	Walk = WolfMoves.Walk,
-	Attack = WolfMoves.Attack,
-	Flinch = WolfMoves.Flinch,
-	AttackDuration = WolfMoves.AttackDuration,
-	AttackImpactPhase = WolfMoves.AttackImpactPhase,
+	Idle = WarWolfMoves.Idle,
+	Walk = WarWolfMoves.Walk,
+	Attack = WarWolfMoves.Attack,
+	Flinch = WarWolfMoves.Flinch,
+	AttackDuration = WarWolfMoves.AttackDuration,
+	AttackImpactPhase = WarWolfMoves.AttackImpactPhase,
+	Death = WarWolfMoves.Death,
+	DeathDuration = WarWolfMoves.DeathDuration,
+	Pounce = {
+		Ready = WarWolfMoves.PounceReady, Fly = WarWolfMoves.PounceFly,
+		Land = WarWolfMoves.PounceLand, Knocked = WarWolfMoves.Knocked,
+		ReadySeconds = WarWolfMoves.ReadySeconds, LandSeconds = WarWolfMoves.LandSeconds,
+		KnockedSeconds = WarWolfMoves.KnockedSeconds,
+	},
 }
 
 EnemyAnimation.Sets = {

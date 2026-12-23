@@ -42,6 +42,35 @@ export type EnemyAppearance = {
 	HitboxOffset: Vector3?,
 }
 
+--[[
+	For shots that fly in an arc and can be seen coming. Dodge is then how close
+	to the splat still counts as a hit. Lead is how much of your running it allows
+	for: 0 aims where you are, 1 where you will be.
+]]
+export type Lob = { Speed: number, Lead: number, Slow: number, SlowSeconds: number }
+
+--[[
+	For shots that chase their target. Turn is how sharply, in radians a second:
+	Speed / Turn is the tightest circle one can fly, so cutting inside that dodges
+	it. It gives up after Seconds, breaks on walls, and one bullet destroys it.
+	Dodge is how close counts as a hit. MaxPerPlayer caps how many hunt one person.
+]]
+export type Chase = { Speed: number, Turn: number, Seconds: number, MaxPerPlayer: number }
+
+--[[
+	For enemies that leap at you from a way off. MinRange and Range are how far
+	away it will do it from. It aims as it takes off, Lead of the way to where you
+	are heading (1 is all of it), so turning or stopping dodges it. Reach is how
+	close its claws must pass. Shot in the air, it crashes and lies there stunned
+	for as long as its Knocked animation lasts. MaxPerPlayer caps how many can be
+	leaping at one person.
+]]
+export type Pounce = {
+	MinRange: number, Range: number, Cooldown: number,
+	Speed: number, Height: number, Lead: number,
+	Reach: number, DamageScale: number, MaxPerPlayer: number,
+}
+
 export type EnemyDefinition = {
 	Id: string,
 	Name: string,
@@ -57,6 +86,15 @@ export type EnemyDefinition = {
 	LeashRange: number,
 	AttackRange: number,
 	AttackCooldown: number,
+	--[[
+		Set for enemies that shoot. Cooldown is between shots at a player; the
+		ward still uses AttackCooldown. The aim locks AimLock seconds before the
+		shot leaves, and anyone Dodge studs clear of that line by then is missed.
+	]]
+	Ranged: { Cooldown: number, AimLock: number, Dodge: number, Lob: Lob?, Chase: Chase? }?,
+	Pounce: Pounce?,
+	-- How far its middle stays from a player, so a long body is not in your face.
+	Standoff: number?,
 
 	XPReward: number,
 	CoinReward: number,
@@ -91,14 +129,18 @@ define({
 	WalkSpeed = 7,
 	AggroRange = 26,
 	LeashRange = 70,
-	AttackRange = 6,
+	AttackRange = 35,
 	AttackCooldown = 2.0,
+	Ranged = {
+		Cooldown = 3.6, AimLock = 0.15, Dodge = 4.5,
+		Lob = { Speed = 52, Lead = 0.75, Slow = 0.45, SlowSeconds = 2.5 },
+	},
 	XPReward = 12,
 	CoinReward = 8,
 	LootChance = 0.05,
 	RespawnSeconds = 8,
 	Appearance = {
-		-- Soft body from ServerStorage.EnemyModels, posed by SlimeMoves. Its bone
+		-- Soft body from ServerStorage.EnemyModels, posed by SpitSlimeMoves. Its bone
 		-- cage is measured in studs, so keep Scale at 1.
 		Rig = "Slime",
 		Hitbox = Vector3.new(4.6, 3.2, 4.6),
@@ -121,14 +163,15 @@ define({
 	WalkSpeed = 12,
 	AggroRange = 34,
 	LeashRange = 90,
-	AttackRange = 6.5,
+	AttackRange = 44,
 	AttackCooldown = 1.6,
+	Ranged = { Cooldown = 3.2, AimLock = 0.15, Dodge = 3.8 },
 	XPReward = 26,
 	CoinReward = 18,
 	LootChance = 0.10,
 	RespawnSeconds = 12,
 	Appearance = {
-		-- Articulated: sculpted body from ServerStorage.EnemyModels, posed by GoblinMoves.
+		-- Articulated: sculpted body from ServerStorage.EnemyModels, posed by GunGoblinMoves.
 		-- `Build` is kept only as the fallback if the rig ever fails to load.
 		Rig = "Goblin",
 		Hitbox = Vector3.new(3.6, 5.4, 2.8),
@@ -153,17 +196,24 @@ define({
 	WalkSpeed = 18,
 	AggroRange = 42,
 	LeashRange = 110,
-	AttackRange = 7,
+	AttackRange = 8,
 	AttackCooldown = 1.2,
+	Standoff = 6.2,
+	Pounce = {
+		MinRange = 14, Range = 36, Cooldown = 6,
+		Speed = 40, Height = 5, Lead = 0.75,
+		Reach = 3.8, DamageScale = 1.5, MaxPerPlayer = 2,
+	},
 	XPReward = 44,
 	CoinReward = 30,
 	LootChance = 0.14,
 	RespawnSeconds = 16,
 	Appearance = {
-		-- Sculpted wolf: ServerStorage.EnemyModels.Wolf, posed by WolfMoves.
+		-- Sculpted wolf: ServerStorage.EnemyModels.Wolf, posed by WarWolfMoves.
 		-- `Build` is kept only as the fallback if the rig ever fails to load.
 		Rig = "Wolf",
-		Hitbox = Vector3.new(3.2, 4.4, 6.2),
+		Hitbox = Vector3.new(3.4, 5, 6.4),
+		HitboxOffset = Vector3.new(0, 0.4, 0),
 		Build = "Quadruped",
 		BodyColor = Color3.fromRGB(112, 112, 122),
 		AccentColor = Color3.fromRGB(72, 72, 82),
@@ -176,9 +226,8 @@ define({
 --[[
 	Skeleton — the barrow camp in the south-west of Zone 1.
 
-	Slots between Wolf (5) and GoblinWarrior (8). Slower than a wolf and it
-	hits harder, but it has almost no defense: the trade is that you can kite
-	it, and it punishes you for standing still in a camp full of them.
+	A mage. It hangs back and throws a haunted skull that hunts you down. Shoot
+	the skull, put a wall in its way, or turn inside it.
 ]]
 define({
 	Id = "Skeleton",
@@ -190,17 +239,21 @@ define({
 	WalkSpeed = 11,
 	AggroRange = 36,
 	LeashRange = 95,
-	AttackRange = 7,
-	AttackCooldown = 1.5,
+	AttackRange = 50,
+	AttackCooldown = 2.2,
+	Ranged = {
+		Cooldown = 4.2, AimLock = 0, Dodge = 2.6,
+		Chase = { Speed = 30, Turn = 1.7, Seconds = 4.5, MaxPerPlayer = 4 },
+	},
 	XPReward = 58,
 	CoinReward = 40,
 	LootChance = 0.16,
 	RespawnSeconds = 18,
 	Appearance = {
-		-- Sculpted hooded body from ServerStorage.EnemyModels, posed by SkeletonMoves.
+		-- Sculpted mage from ServerStorage.EnemyModels, posed by MageMoves.
 		-- `Build` is kept only as the fallback if the template is missing.
 		Rig = "Skeleton",
-		Hitbox = Vector3.new(3.2, 6.2, 2.6),
+		Hitbox = Vector3.new(3.4, 6.6, 3),
 		Build = "Biped",
 		BodyColor = Color3.fromRGB(226, 222, 206),
 		AccentColor = Color3.fromRGB(84, 80, 74),
@@ -306,6 +359,11 @@ EnemyConfig.Definitions = definitions
 
 function EnemyConfig.Get(enemyId: string): EnemyDefinition?
 	return definitions[enemyId]
+end
+
+--[[ How long a lobbed shot is in the air. Both sides use it, so it lands on time. ]]
+function EnemyConfig.FlightSeconds(lob: Lob, distance: number): number
+	return math.max(0.3, distance / lob.Speed)
 end
 
 function EnemyConfig.Count(): number
