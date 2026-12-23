@@ -3,8 +3,8 @@
 	UIController — the persistent HUD.
 
 	Everything reads from the replicated profile view and updates when the
-	server pushes a change. Nav panels are wired to real behaviour by whichever
-	controller owns them; the HUD only announces the press.
+	server pushes a change. Only coins live here now; everything about the run
+	in progress is drawn by RunHudController.
 
 	Responsiveness is handled with a single UIScale driven by viewport width
 	rather than per-element scale rules. One knob, predictable everywhere, and
@@ -22,15 +22,11 @@ local Create = require(UIModules.Create)
 local Theme = require(UIModules.Theme)
 local Logger = require(Modules.Logger)
 local Progression = require(Modules.Progression)
-local Signal = require(Modules.Signal)
 
 local log = Logger.new("UIController")
 local player = Players.LocalPlayer
 
 local UIController = {}
-
---[[ Fired with a panel name when a nav button is pressed. ]]
-UIController.NavActivated = Signal.new()
 
 local screenGui: ScreenGui? = nil
 local scale: UIScale? = nil
@@ -89,20 +85,6 @@ local function StatPill(key: string, label: string, accent: Color3, order: numbe
 	})
 end
 
-local function NavButton(text: string, order: number): Create.Button
-	return Create.Button(text, {
-		Name = text,
-		Size = UDim2.fromOffset(104, Theme.Layout.MinTouchPx),
-		BackgroundColor3 = Theme.Color.PanelRaised,
-		HoverColor = Theme.Color.PanelHover,
-		PressColor = Theme.Color.Panel,
-		TextSize = Theme.TextSize.Small,
-		LayoutOrder = order,
-	}, function()
-		UIController.NavActivated:Fire(text)
-	end)
-end
-
 --========================================================================
 -- Layout
 --========================================================================
@@ -127,42 +109,18 @@ local function build(): ScreenGui
 	local margin = Theme.Layout.HUDMargin
 
 	--[[
-		One readout: coins. Power and Luck went with the roll system, and the
-		level pill went with levelling itself — kills pay coins, and what a
-		player can do comes from their class, not a number that climbs.
+		One readout: coins. Kills pay them and they are saved between runs.
 	]]
 	Create.new("Frame", {
 		Name = "TopLeft",
 		Size = UDim2.fromOffset(178, 40),
-		Position = UDim2.fromOffset(margin, margin),
+		-- Under the minimap.
+		Position = UDim2.fromOffset(margin, 200),
 		BackgroundTransparency = 1,
 		Parent = root,
 	}, {
 		Create.ListLayout(Enum.FillDirection.Vertical, Theme.Spacing.S),
 		StatPill("Coins", "Coins", Theme.Color.Coins, 1),
-	})
-
-	--[[
-		No ROLL button. The primary action is now attacking, which is bound
-		through CombatController rather than being a HUD button.
-	]]
-
-	-- Bottom-right navigation.
-	Create.new("Frame", {
-		Name = "Nav",
-		Size = UDim2.fromOffset(220, Theme.Layout.MinTouchPx * 2 + Theme.Spacing.S),
-		Position = UDim2.new(1, -220 - margin, 1, -(Theme.Layout.MinTouchPx * 2 + Theme.Spacing.S) - margin),
-		BackgroundTransparency = 1,
-		Parent = root,
-	}, {
-		Create.new("UIGridLayout", {
-			CellSize = UDim2.fromOffset(104, Theme.Layout.MinTouchPx),
-			CellPadding = UDim2.fromOffset(Theme.Spacing.S, Theme.Spacing.S),
-			SortOrder = Enum.SortOrder.LayoutOrder,
-		}),
-		NavButton("Class", 1).Instance,
-		NavButton("Quests", 2).Instance,
-		NavButton("Shop", 3).Instance,
 	})
 
 	return gui

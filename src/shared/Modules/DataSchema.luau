@@ -46,16 +46,6 @@ DataSchema.Default = {
 		XP = 0,
 	},
 
-	--[[
-		The chosen class id. This replaced the entire inventory and equipment
-		system: a class IS the loadout now, so a player's power is one string.
-
-		Reconcile backfills it for profiles saved before the pivot, and
-		ClassService falls back to the default for an unknown id, so a class
-		removed from ClassConfig cannot brick a save.
-	]]
-	Class = "Swordsman",
-
 	-- Active temporary boosts: { [boostId] = { Multiplier, ExpiresAt } }.
 	-- ExpiresAt is os.time() on the SERVER, never a client clock.
 	Boosts = {},
@@ -67,6 +57,7 @@ DataSchema.Default = {
 		ItemsSold = 0,
 		EnemiesKilled = 0,
 		BossesDefeated = 0,
+		BestWave = 0,
 		CoinsEarned = 0,
 		-- Rank rather than name, so comparisons stay cheap and ordering is
 		-- safe if rarity names are ever reworded.

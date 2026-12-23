@@ -9,17 +9,19 @@
 
 	All functions are fire-and-forget: they clean up after themselves with
 	Debris or a delayed destroy, never yield, and never error on a dead target.
-	Callers pass a colour — almost always the class ThemeColor — so a
-	Necromancer's magic is purple everywhere without any effect knowing what a
-	Necromancer is.
+	Callers pass a colour — almost always the gun's — so every gun's tracers and
+	sparks match it without any effect knowing which gun it was.
 
 	Server-side use is the normal case (parts replicate to everyone). Nothing
 	here touches state, so the client could reuse it for local-only flourishes.
 ]]
 
 local Debris = game:GetService("Debris")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
+
+local AssetConfig = require(script.Parent.Parent.Config.AssetConfig)
 
 local VFX = {}
 
@@ -113,78 +115,211 @@ function VFX.GroundRing(position: Vector3, color: Color3, radius: number, durati
 	Debris:AddItem(ring, (duration or 0.85) + 0.2)
 end
 
---[[
-	A glow that follows a character for `duration`: light plus rising motes.
+-- Streaks are kept and reused: eight guns fire a hundred a second.
+type Streak = { Part: BasePart, At: number, Length: number }
+local STREAK_SECONDS = 0.11
+local MAX_STREAKS = 150
+local streaks: { Streak } = {}
+local nextStreak = 1
+local fading = false
 
-	Attached to the root part, so it survives the character walking, jumping
-	and being flung. Returns nothing; cleans itself up.
-]]
-function VFX.Aura(character: Model, color: Color3, duration: number)
-	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not root then
-		return
-	end
-
-	local attachment = Instance.new("Attachment")
-	attachment.Name = "VFX_Aura"
-	attachment.Parent = root
-
-	local emitter = Instance.new("ParticleEmitter")
-	emitter.Color = ColorSequence.new(color)
-	emitter.Lifetime = NumberRange.new(0.5, 0.9)
-	emitter.Speed = NumberRange.new(2, 4)
-	emitter.SpreadAngle = Vector2.new(35, 35)
-	emitter.Acceleration = Vector3.new(0, 5, 0)
-	emitter.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.35),
-		NumberSequenceKeypoint.new(1, 0),
-	})
-	emitter.Transparency = NumberSequence.new(0.25)
-	emitter.LightEmission = 0.7
-	emitter.Rate = 18
-	emitter.Parent = attachment
-
-	local light = Instance.new("PointLight")
-	light.Color = color
-	light.Range = 9
-	light.Brightness = 1.4
-	light.Parent = attachment
-
-	task.delay(duration, function()
-		if attachment.Parent then
-			-- Stop emitting first so live particles finish instead of popping.
-			emitter.Enabled = false
-			light.Enabled = false
-			Debris:AddItem(attachment, 1)
+local function fadeStreaks()
+	local now = os.clock()
+	for _, streak in ipairs(streaks) do
+		if streak.At > 0 then
+			local t = (now - streak.At) / STREAK_SECONDS
+			if t >= 1 then
+				streak.At = 0
+				streak.Part.Transparency = 1
+				streak.Part.CFrame = CFrame.new(0, -500, 0)
+			else
+				local width = 0.12 * (1 - t * 0.8)
+				streak.Part.Transparency = 0.15 + 0.85 * t
+				streak.Part.Size = Vector3.new(width, width, streak.Length)
+			end
 		end
-	end)
+	end
 end
 
---[[ Summon entrance: ring plus an upward column of motes. ]]
-function VFX.Rise(position: Vector3, color: Color3)
-	VFX.GroundRing(position, color, 4, 0.5)
+--[[ A bullet's path, gone almost at once. ]]
+function VFX.Bullet(from: Vector3, to: Vector3, color: Color3)
+	local distance = (to - from).Magnitude
+	if distance < 1 then
+		return
+	end
+	if not fading then
+		fading = true
+		RunService.RenderStepped:Connect(fadeStreaks)
+	end
+	local streak = streaks[nextStreak]
+	if not streak then
+		local part = basePart(Enum.PartType.Block, Vector3.one, color)
+		part.Name = "Streak"
+		streak = { Part = part, At = 0, Length = 0 }
+		streaks[nextStreak] = streak
+	end
+	nextStreak = nextStreak % MAX_STREAKS + 1
+	streak.At = os.clock()
+	streak.Length = distance
+	streak.Part.Color = color
+	streak.Part.Transparency = 0.15
+	streak.Part.Size = Vector3.new(0.12, 0.12, distance)
+	streak.Part.CFrame = CFrame.lookAt(from:Lerp(to, 0.5), to)
+	streak.Part.Parent = Workspace
+end
 
-	local column = basePart(Enum.PartType.Ball, Vector3.new(0.5, 0.5, 0.5), color)
-	column.Position = position
-	column.Transparency = 1
-	column.Parent = Workspace
+local function scatter(size: number): Vector3
+	return Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * size
+end
 
-	local emitter = Instance.new("ParticleEmitter")
-	emitter.Color = ColorSequence.new(color)
-	emitter.Lifetime = NumberRange.new(0.6, 1.0)
-	emitter.Speed = NumberRange.new(8, 12)
-	emitter.SpreadAngle = Vector2.new(12, 12)
-	emitter.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.45),
-		NumberSequenceKeypoint.new(1, 0),
-	})
-	emitter.Transparency = NumberSequence.new(0.2)
-	emitter.LightEmission = 0.8
-	emitter.Rate = 0
-	emitter.Parent = column
-	emitter:Emit(22)
+--[[ A small shock through a list of points. Cheap: dozens can happen a second. ]]
+function VFX.Zap(points: { Vector3 }, color: Color3)
+	for i = 1, #points - 1 do
+		local from, to = points[i], points[i + 1]
+		local bend = from:Lerp(to, 0.5) + scatter((to - from).Magnitude * 0.4)
+		VFX.Bullet(from, bend, color)
+		VFX.Bullet(bend, to, color)
+	end
+end
 
-	Debris:AddItem(column, 1.4)
+-- A few flame throwers, used in turn so two players' do not share one.
+local flames: { ParticleEmitter } = {}
+local nextFlame = 1
+
+local function flame(from: Vector3, to: Vector3, color: Color3)
+	local jet = flames[nextFlame]
+	if not jet then
+		local part = basePart(Enum.PartType.Block, Vector3.one * 0.1, color)
+		part.Name = "Flame"
+		part.Transparency = 1
+		part.Parent = Workspace
+		jet = Instance.new("ParticleEmitter")
+		jet.Texture = "rbxasset://textures/particles/fire_main.dds"
+		jet.EmissionDirection = Enum.NormalId.Front
+		jet.Color = ColorSequence.new(Color3.fromRGB(255, 220, 130), color)
+		jet.LightEmission = 1
+		jet.Rate = 0
+		jet.SpreadAngle = Vector2.new(4, 4)
+		jet.Rotation = NumberRange.new(0, 360)
+		jet.RotSpeed = NumberRange.new(-120, 120)
+		jet.Size = NumberSequence.new(0.3, 5)
+		jet.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.5), NumberSequenceKeypoint.new(0.6, 0.55), NumberSequenceKeypoint.new(1, 1),
+		})
+		jet.Parent = part
+		flames[nextFlame] = jet
+	end
+	nextFlame = nextFlame % 12 + 1
+	local speed = 95
+	-- It stops where the flame does, so it never licks through a wall.
+	local seconds = math.clamp((to - from).Magnitude / speed, 0.05, 0.6)
+	jet.Speed = NumberRange.new(speed * 0.8, speed)
+	jet.Lifetime = NumberRange.new(seconds * 0.8, seconds)
+	;(jet.Parent :: BasePart).CFrame = CFrame.lookAt(from, to)
+	jet:Emit(2)
+end
+
+--[[
+	One shot on its way. `look` is GunConfig's: a streak unless it says
+	otherwise.
+]]
+function VFX.Shot(look: string?, from: Vector3, to: Vector3, color: Color3)
+	if (to - from).Magnitude < 1 then
+		return
+	end
+	if look == "Flame" then
+		flame(from, to, color)
+	elseif look == "Bolt" then
+		-- Out of the sky, not out of the book.
+		VFX.Arc({ to + Vector3.new(math.random() * 12 - 6, 46, math.random() * 12 - 6), to }, color)
+	elseif look == "Seeker" then
+		-- Bows out to one side and comes back.
+		local bow = scatter(1).Unit * (to - from).Magnitude * 0.13
+		local last = from
+		for k = 1, 5 do
+			local t = k / 5
+			local at = from:Lerp(to, t) + bow * (4 * t * (1 - t))
+			VFX.Bullet(last, at, color)
+			last = at
+		end
+	else
+		VFX.Bullet(from, to, color)
+	end
+end
+
+--[[ A bolt of lightning through a list of points. ]]
+function VFX.Arc(points: { Vector3 }, color: Color3)
+	for i = 1, #points - 1 do
+		local from, to = points[i], points[i + 1]
+		local steps = math.clamp(math.floor((to - from).Magnitude / 4), 2, 9)
+		local last = from
+		for k = 1, steps do
+			local at = from:Lerp(to, k / steps)
+			if k < steps then
+				at += scatter(3.4)
+			end
+			local length = (at - last).Magnitude
+			local bolt = basePart(Enum.PartType.Block, Vector3.new(0.34, 0.34, length + 0.15), color)
+			bolt.CFrame = CFrame.lookAt(last:Lerp(at, 0.5), at)
+			bolt.Parent = Workspace
+			TweenService:Create(bolt, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+				Size = Vector3.new(0.03, 0.03, length), Transparency = 0.7,
+			}):Play()
+			Debris:AddItem(bolt, 0.25)
+			last = at
+		end
+		VFX.Spark(to, color)
+	end
+end
+
+--[[ A quick flash of light, for other players' shots. ]]
+function VFX.MuzzleFlash(position: Vector3, color: Color3, size: number)
+	local flash = basePart(Enum.PartType.Ball, Vector3.one * size, color)
+	flash.Position = position
+	flash.Transparency = 0.1
+	flash.Parent = Workspace
+	Debris:AddItem(flash, 0.05)
+end
+
+--[[ Where a bullet struck something solid. ]]
+function VFX.Spark(position: Vector3, color: Color3)
+	local spark = basePart(Enum.PartType.Ball, Vector3.one * 0.35, color)
+	spark.Position = position
+	spark.Parent = Workspace
+	TweenService:Create(spark, TweenInfo.new(0.16), { Size = Vector3.one * 0.9, Transparency = 1 }):Play()
+	Debris:AddItem(spark, 0.2)
+end
+
+--[[ An explosion the size of the area it damages. ]]
+function VFX.Blast(position: Vector3, radius: number, color: Color3?)
+	local ball = basePart(Enum.PartType.Ball, Vector3.one * 2, color or Color3.fromRGB(255, 170, 70))
+	ball.Position = position
+	ball.Transparency = 0.25
+	ball.Parent = Workspace
+	TweenService:Create(ball, TweenInfo.new(0.32, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+		Size = Vector3.one * radius * 2,
+		Transparency = 1,
+	}):Play()
+	VFX.Burst(position, color or Color3.fromRGB(255, 120, 50), 1.6)
+	VFX.Sound("Blast", ball)
+	Debris:AddItem(ball, 2)
+end
+
+--[[ Plays one of AssetConfig.Builtin on a part. `tuned` replaces its speed and
+     volume, so one file can be many guns. ]]
+function VFX.Sound(name: string, parent: Instance, tuned: { number }?)
+	local entry = AssetConfig.Builtin[name]
+	if not entry then
+		return
+	end
+	local sound = Instance.new("Sound")
+	sound.SoundId = entry[1]
+	sound.PlaybackSpeed = (if tuned then tuned[1] else entry[2]) * (0.95 + math.random() * 0.1)
+	sound.Volume = if tuned then tuned[2] else entry[3]
+	sound.RollOffMaxDistance = 220
+	sound.Parent = parent
+	sound:Play()
+	Debris:AddItem(sound, 2)
 end
 
 return VFX

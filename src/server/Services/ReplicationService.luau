@@ -34,7 +34,6 @@ function ReplicationService.BuildView(profile: any): any
 	return {
 		Currency = TableUtil.DeepCopy(profile.Currency),
 		Progression = TableUtil.DeepCopy(profile.Progression),
-		Class = profile.Class,
 		Boosts = TableUtil.DeepCopy(profile.Boosts),
 		Stats = TableUtil.DeepCopy(profile.Stats),
 		Zones = TableUtil.DeepCopy(profile.Zones),

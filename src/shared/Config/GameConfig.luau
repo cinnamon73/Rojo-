@@ -53,29 +53,55 @@ GameConfig.Progression = {
 	XPExponent = 1.55,
 }
 
-GameConfig.Combat = {
-	-- Fallbacks only. A player's real numbers come from ClassConfig; these
-	-- cover the window before a profile loads and anything that asks for a
-	-- baseline without a class.
-	BaseHealth = 100,
-	BaseWalkSpeed = 16,
-	BaseDamage = 5,
-	BaseAttackSpeed = 1.0,
-	BaseCritChance = 2,
-	BaseCritDamage = 50,
+--[[
+	Movement. Speeds are studs per second, accelerations studs per second².
 
-	-- Health gained per character level, on top of the class's base, so
-	-- levelling always feels like it did something.
-	HealthPerLevel = 8,
+	Nothing brakes hard above MaxGround: speed gained from the grapple or a jump
+	bleeds off slowly, and jumping again on landing keeps nearly all of it.
+]]
+GameConfig.Movement = {
+	RunSpeed = 28,
+	-- Holding Shift multiplies run speed by this.
+	SprintMultiplier = 1.4,
 
-	-- Ceilings on stats that break the game if unbounded.
-	MaxCritChance = 75,
-	MaxWalkSpeed = 34,
+	-- Speed eases toward where you push: this many times over per second, but
+	-- never harder than the limit. Higher is snappier, lower is heavier.
+	GroundResponse = 13,
+	GroundLimit = 420,
+	StopResponse = 11, -- the same, with no keys held
+	StopLimit = 210,
+	GroundBleed = 0.55, -- share of the speed above a run lost per second
+	FastTurn = 5, -- how quickly direction bends when faster than a run
+	LandingGrace = 0.14, -- seconds after landing with no slowing at all
+
+	AirAcceleration = 95,
+	AirDrag = 2,
+
+	CoyoteSeconds = 0.14, -- a jump just after leaving a ledge still counts
+	BufferSeconds = 0.16, -- a jump pressed just before landing still counts
+	StickDistance = 2.2, -- drops shorter than this are walked down, not fallen
+
+	JumpHeight = 10,
+	AirJumpHeight = 11,
+	MaxSpeed = 150,
+
+	RespawnSeconds = 3,
 }
 
-GameConfig.Movement = {
-	-- Holding Shift multiplies the class's own speed by this, up to MaxWalkSpeed.
-	SprintMultiplier = 1.5,
+--[[ The F grapple: hold to reel in, let go to keep everything you gained. ]]
+GameConfig.Grapple = {
+	Pull = 150, -- acceleration toward the hook
+	Gravity = 0.35, -- share of normal gravity while on the rope
+	Snap = 40, -- extra speed toward the hook, eased in over SnapSeconds
+	SnapSeconds = 0.16,
+	Lift = 18, -- upward kick when fired from the ground
+	Steer = 45, -- acceleration toward where you are pushing
+	MaxSpeed = 125,
+	Homing = 1.6, -- how quickly sideways drift fades; 0 would orbit the hook
+	MinRope = 9, -- lets go by itself this close to the hook
+	PassRope = 26, -- or this close, once flying past it
+	ReleaseLift = 10, -- small upward pop on release, for clearing ledges
+	MaxSeconds = 6,
 }
 
 GameConfig.Network = {

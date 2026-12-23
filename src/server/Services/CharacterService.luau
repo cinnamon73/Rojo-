@@ -1,6 +1,6 @@
 --!strict
 --[[
-	CharacterService — standardised bodies and equipment visuals.
+	CharacterService — standardised bodies, and the gun in the hand.
 
 	Body standardisation works by taking the player's OWN applied description
 	and overwriting only the body fields. Head, Face, hair, hats, and every
@@ -11,22 +11,21 @@
 	matters: the former reads what is already loaded, the latter is a web call
 	that can fail or rate-limit on a full server.
 
-	The class weapon is placeholder geometry built by WeaponModels.
-	Swapping in real meshes means setting MeshId on the template — the welding,
-	attach points, and cleanup here do not change.
+	Guns are built by GunModels and held as an ordinary Tool. Which gun is in
+	hand is LoadoutService's decision; this module only puts it there.
 ]]
 
+local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
+local ServerStorage = game:GetService("ServerStorage")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
 local Config = ReplicatedStorage:WaitForChild("Config")
 
 local BodyConfig = require(Config.BodyConfig)
-local WeaponModels = require(Modules.WeaponModels)
-local WeaponConfig = require(Config.WeaponConfig)
-local Remotes = require(Modules.Remotes)
+local GunConfig = require(Config.GunConfig)
+local GunModels = require(Modules.GunModels)
 local Logger = require(Modules.Logger)
 local Signal = require(Modules.Signal)
 
@@ -38,12 +37,16 @@ local CharacterService = {}
 
 --[[
 	Fires (player) once a spawned character is fully built and its profile is
-	loaded. ClassService listens for this to apply stats and the class weapon,
-	which keeps CharacterService from having to know classes exist.
+	loaded. LoadoutService listens for this to apply stats and hand over the
+	gun, which keeps this module from having to know what a run is.
 ]]
 CharacterService.CharacterReady = Signal.new()
 
-local EQUIPMENT_FOLDER = "EquippedVisuals"
+--[[
+	Players do not collide with each other. Being body-blocked would stop someone
+	dead at grapple speed, which is the one thing movement must never do.
+]]
+CharacterService.PLAYER_GROUP = "RNGA_Players"
 
 -- Warned once per server rather than per spawn.
 local warnedAboutRig = false
@@ -121,244 +124,55 @@ function CharacterService.ApplyBody(player: Player): boolean
 end
 
 --========================================================================
--- Equipment visuals
+-- The gun in hand
 --========================================================================
 
-local function clearVisuals(character: Model)
-	local folder = character:FindFirstChild(EQUIPMENT_FOLDER)
-	if folder then
-		folder:Destroy()
-	end
-end
+local LEFT_HAND_IK = "GunLeftHand"
 
 --[[
-	Builds one placeholder part for an item and welds it to `attachTo`.
-
-	WeldConstraint rather than Motor6D: these are decorative and never animated
-	independently, and a weld survives the part being unanchored by physics.
+	Swaps the held gun. Destroys and rebuilds rather than keeping every owned
+	gun around: only one is ever visible, and nothing can be left behind.
 ]]
-
---[[
-	Builds the weapon model and joints it to the right hand with a Motor6D.
-
-	A Motor6D rather than a weld specifically so the swing can be animated by
-	tweening C0 — that replicates to every client automatically, so the
-	animation costs no extra network traffic and stays in sync with the damage
-	the server already applied.
-]]
-local function buildWeapon(weapon: WeaponConfig.WeaponDefinition, character: Model, _parent: Folder)
-	local player = Players:GetPlayerFromCharacter(character)
-	local humanoid = character:FindFirstChildOfClass("Humanoid")
-	if not player or not humanoid then
-		return
-	end
-
-	local model = WeaponModels.BuildFromItem(weapon, weapon.Id .. "Weapon")
-	if not model then
-		return
-	end
-
-	--[[
-		The weapon is a real Tool: it lives in the backpack, shows on the
-		hotbar, and can be stowed and drawn with the 1 key. Tool.Grip uses the
-		same hand-relative CFrame our Motor6D C0 did, so GetGripOffset carries
-		over unchanged — and swings tween Grip instead of a joint.
-	]]
-	local tool = Instance.new("Tool")
-	tool.Name = weapon.Name
-	tool.CanBeDropped = false
-	tool.RequiresHandle = true
-	tool.Grip = WeaponModels.GetGripOffset(weapon.Archetype)
-	tool:SetAttribute("Archetype", weapon.Archetype)
-	-- The moveset is looked up from this, not from the wielder's class.
-	tool:SetAttribute("WeaponId", weapon.Id)
-	tool:SetAttribute("ClassWeapon", true)
-
-	for _, child in ipairs(model:GetChildren()) do
-		child.Parent = tool
-	end
-	model:Destroy()
-
-	tool.Parent = player:FindFirstChildOfClass("Backpack") or player
-	humanoid:EquipTool(tool)
-end
-
---[[
-	Plays a swing on the player's equipped weapon.
-
-	No-ops when there is no weapon, so unarmed attacks simply do not animate
-	rather than erroring.
-]]
-
---[[
-	Per-player combo bookkeeping. Melee cycles slash -> backhand -> overhead;
-	pausing longer than COMBO_RESET drops back to the opener.
-
-	These declarations were deleted once by a mechanical edit that consumed
-	"the comment above the function" — which was the comment above THESE — and
-	every melee swing then died with "attempt to index nil" at the first
-	comboState lookup. If you move them, move their comment with them.
-]]
-local comboState: { [Player]: { Step: number, LastAt: number } } = {}
-local COMBO_RESET = 1.6
-
---[[
-	Announces a swing on the FX bus. The animation itself runs CLIENT-side in
-	FXController on every machine — a 0.07s strike tweened on the server
-	arrives as one or two network snapshots and looks like teleporting, which
-	is exactly the mistake the old weld tween made.
-
-	The server still owns the combo COUNT (slash -> backhand -> overhead,
-	resetting after COMBO_RESET seconds idle) so all clients draw the same
-	step and a future per-step damage bonus has a server-side number.
-]]
-function CharacterService.SwingWeapon(player: Player)
+function CharacterService.EquipGun(player: Player, gunId: string, element: string?)
 	local character = player.Character
-	if not character then
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not character or not humanoid or humanoid.Health <= 0 then
 		return
 	end
 
-	local tool = character:FindFirstChildOfClass("Tool")
-	if not tool or not tool:GetAttribute("ClassWeapon") then
-		return
-	end
-
-	local archetype = (tool:GetAttribute("Archetype") or "Sword") :: string
-	local step = 1
-
-	local weaponId = (tool:GetAttribute("WeaponId") or archetype) :: string
-
-	if WeaponModels.IsMelee(archetype) then
-		local state = comboState[player]
-		local now = os.clock()
-
-		-- Combo length comes from how many swings the weapon actually has
-		-- authored. Hardcoding 3 here made the greataxe's two-hit combo play
-		-- cleave, crash, cleave-again-as-step-3 - a stutter with no animation
-		-- of its own.
-		local steps = WeaponConfig.GetComboLength(weaponId)
-
-		if not state or now - state.LastAt > COMBO_RESET then
-			state = { Step = 1, LastAt = now }
-		else
-			state = { Step = (state.Step % steps) + 1, LastAt = now }
-		end
-		comboState[player] = state
-		step = state.Step
-	end
-
-	local fx = Remotes.Get("FXEvent") :: RemoteEvent
-	fx:FireAllClients({
-		Kind = "Swing",
-		UserId = player.UserId,
-		Archetype = archetype,
-		WeaponId = weaponId,
-		Step = step,
-	})
-end
-
---[[
-	Welds the class offhand (shield, parrying dagger) to the left forearm.
-
-	A WeldConstraint, not a Motor6D: offhands are never animated, and a weld
-	survives the arm being moved by animations without fighting them.
-]]
-local function buildOffhand(weapon: WeaponConfig.WeaponDefinition, character: Model, parent: Folder)
-	if not weapon.Offhand then
-		return
-	end
-
-	local offhandMesh = WeaponConfig.OffhandMeshes[weapon.Offhand]
-	local mount = offhandMesh and offhandMesh.Mount or "Forearm"
-
-	-- A carried off-hand goes in the hand so the arm can swing it; a worn one
-	-- straps to the forearm and stays put.
-	local attachTo = character:FindFirstChild(
-		if mount == "Hand" then "LeftHand" else "LeftLowerArm"
-	) :: BasePart?
-	if not attachTo then
-		return
-	end
-	local model = WeaponModels.BuildOffhand(
-		weapon.Offhand,
-		weapon.Appearance.Color,
-		weapon.Appearance.Material,
-		weapon.Id .. "Offhand",
-		offhandMesh and offhandMesh.MeshId,
-		offhandMesh and offhandMesh.GripLift
-	)
-	if not model then
-		return
-	end
-
-	local handle = model.PrimaryPart :: BasePart
-	model.Parent = parent
-
-	if mount == "Hand" then
-		--[[ Mirror of the right-hand grip. Reversed spins the blade to point
-		     down past the little finger - an icepick hold, which is how a
-		     second dagger is actually carried and what makes the off-hand
-		     read as armed rather than empty. ]]
-		local grip = CFrame.new(0, -0.7, 0)
-		if offhandMesh and offhandMesh.Reversed then
-			grip = grip * CFrame.Angles(math.rad(180), 0, 0)
-		end
-		local gripAttachment = attachTo:FindFirstChild("LeftGripAttachment") :: Attachment?
-		local base = if gripAttachment then attachTo.CFrame * gripAttachment.CFrame else attachTo.CFrame
-		handle.CFrame = base * grip:Inverse()
-	else
-		-- Flat against the outside of the forearm, face outward.
-		handle.CFrame = attachTo.CFrame * CFrame.new(-0.55, 0, 0) * CFrame.Angles(0, 0, math.rad(90))
-	end
-
-	local weld = Instance.new("WeldConstraint")
-	weld.Part0 = attachTo
-	weld.Part1 = handle
-	weld.Parent = handle
-end
-
---[[
-	Rebuilds the class weapon on the character.
-
-	Destroys and rebuilds wholesale rather than diffing. There is only one item
-	now, changes are rare, and diff bugs leave ghost weapons welded to players.
-
-	Reads the equipped ITEM from the profile via WeaponConfig rather than asking
-	ClassService, deliberately: ClassService already depends on this module, and
-	going the other way would close a require cycle.
-]]
-function CharacterService.RefreshLoadout(player: Player)
-	local character = player.Character
-	if not character then
-		return
-	end
-
-	local profile = DataService.Get(player)
-	if not profile then
-		return
-	end
-
-	clearVisuals(character)
-
-	-- Retire the previous class weapon wherever it is: equipped (a child of
-	-- the character) or stowed (in the backpack).
-	for _, container in ipairs({ character, player:FindFirstChildOfClass("Backpack") }) do
-		if container then
-			for _, child in ipairs(container:GetChildren()) do
-				if child:IsA("Tool") and child:GetAttribute("ClassWeapon") then
-					child:Destroy()
-				end
-			end
+	for _, child in ipairs(character:GetChildren()) do
+		if child:IsA("Tool") and child:GetAttribute("GunId") then
+			child:Destroy()
 		end
 	end
+	local oldIK = humanoid:FindFirstChild(LEFT_HAND_IK)
+	if oldIK then
+		oldIK:Destroy()
+	end
 
-	local folder = Instance.new("Folder")
-	folder.Name = EQUIPMENT_FOLDER
-	folder.Parent = character
+	local tool = GunModels.Build(gunId, element)
+	if not tool then
+		return
+	end
+	tool.Parent = character
 
-	local weapon = WeaponConfig.GetEquipped(profile)
-	buildWeapon(weapon, character, folder)
-	buildOffhand(weapon, character, folder)
+	-- The stock hold pose only raises the right arm. For two-handed guns the
+	-- left hand is solved onto the foregrip.
+	local gun = GunConfig.Get(gunId)
+	local handle = tool:FindFirstChild("Handle")
+	local grip = handle and handle:FindFirstChild("LeftGrip")
+	local hand = character:FindFirstChild("LeftHand")
+	local arm = character:FindFirstChild("LeftUpperArm")
+	if gun and gun.TwoHanded and grip and hand and arm then
+		local ik = Instance.new("IKControl")
+		ik.Name = LEFT_HAND_IK
+		ik.Type = Enum.IKControlType.Position
+		ik.ChainRoot = arm
+		ik.EndEffector = hand
+		ik.Target = grip
+		ik.SmoothTime = 0.04
+		ik.Parent = humanoid
+	end
 end
 
 --========================================================================
@@ -389,8 +203,34 @@ local function onCharacterAdded(player: Player, character: Model)
 	-- ApplyDescription rebuilds body parts, so anything welded must come after
 	-- it or it attaches to parts that are about to be replaced.
 	task.wait(0.2)
+	if player.Character ~= character then
+		return -- already replaced by a newer one
+	end
+
+	local function join(instance: Instance)
+		if instance:IsA("BasePart") then
+			instance.CollisionGroup = CharacterService.PLAYER_GROUP
+		end
+	end
+	for _, descendant in ipairs(character:GetDescendants()) do
+		join(descendant)
+	end
+	character.DescendantAdded:Connect(join)
 
 	CharacterService.CharacterReady:Fire(player)
+end
+
+--[[
+	Clients cannot see ServerStorage, so the sculpted guns are copied to where
+	they can while the game runs. The originals are never touched.
+]]
+local function shareGuns()
+	local bodies = ServerStorage:FindFirstChild("GunBodies")
+	if bodies then
+		bodies:Clone().Parent = ReplicatedStorage
+	else
+		log:Warn("ServerStorage.GunBodies is missing; guns will be plain bars. See GunPublisher.")
+	end
 end
 
 local started = false
@@ -401,9 +241,10 @@ function CharacterService.Start()
 	end
 	started = true
 
-	Players.PlayerRemoving:Connect(function(player)
-		comboState[player] = nil
-	end)
+	shareGuns()
+
+	PhysicsService:RegisterCollisionGroup(CharacterService.PLAYER_GROUP)
+	PhysicsService:CollisionGroupSetCollidable(CharacterService.PLAYER_GROUP, CharacterService.PLAYER_GROUP, false)
 
 	local function hook(player: Player)
 		player.CharacterAppearanceLoaded:Connect(function(character)

@@ -1,243 +1,284 @@
 --!strict
 --[[
-	CombatService — player attacks, damage, and kill rewards.
+	CombatService — bullets, explosions and kill rewards.
 
-	The client sends "I attacked this thing". It does not send how much damage,
-	whether it crit, or whether it hit. All of that is decided here from the
-	player's actual equipped stats and their actual position in the world.
+	The client says "these guns fired, these are the enemies they hit", twenty
+	times a second. It never says how much damage. LoadoutService decides whether
+	each shot was possible at all (loaded, not firing too fast); this checks that
+	each claimed hit is somewhere that enemy really is and within the gun's
+	range, then rolls the damage.
 
-	Three validations run on every request, and each blocks a distinct cheat:
-
-	  cooldown   derived from the player's real attack speed, so a client
-	             firing every frame gets the same DPS as one firing on time
-	  range      measured server-side between the two root parts, so a client
-	             cannot hit something across the map
-	  target     must be a live enemy the server knows about, so a forged
-	             model reference resolves to nothing
-
-	Rewards go through the same profile the rest of the game uses, so XP and
-	coins from combat are indistinguishable from any other source and cannot be
-	granted twice.
+	Hits are taken from the shooter's screen rather than re-traced here on
+	purpose: enemies are slightly further along on the server, and re-tracing
+	would turn shots that visibly landed into misses. Known limit: walls are not
+	re-checked, so a cheater could shoot through one.
 ]]
 
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
-local Config = ReplicatedStorage:WaitForChild("Config")
 
-local GameConfig = require(Config.GameConfig)
+local ElementConfig = require(ReplicatedStorage:WaitForChild("Config").ElementConfig)
 local Logger = require(Modules.Logger)
 local Remotes = require(Modules.Remotes)
 
-local CharacterService = require(script.Parent.CharacterService)
 local DataService = require(script.Parent.DataService)
+local ElementService = require(script.Parent.ElementService)
 local EnemyService = require(script.Parent.EnemyService)
-local ClassService = require(script.Parent.ClassService)
-local AbilityService = require(script.Parent.AbilityService)
+local LoadoutService = require(script.Parent.LoadoutService)
 local NetGuard = require(script.Parent.NetGuard)
 local ReplicationService = require(script.Parent.ReplicationService)
 
 local log = Logger.new("CombatService")
+local random = Random.new()
 
 local CombatService = {}
 
-local lastAttackAt: { [Player]: number } = {}
-local random = Random.new()
+-- Slack for a player moving at grapple speed: 150 studs/s for ~0.15s of lag.
+local RANGE_MARGIN = 25
+-- Slack between where an enemy was on the shooter's screen and where it is.
+local HIT_MARGIN = 9
+local VOLATILE_RADIUS = 9
+local VOLATILE_SHARE = 0.5
+-- Lightning drawn per send. The rest still hurts, it just is not seen.
+local MAX_ZAPS = 4
+-- More than eight guns could fire in one batch, even after a hitch.
+local MAX_SHOTS = 48
 
---[[
-	Generous margin on the range check. Server and client disagree slightly
-	about positions under latency, and rejecting hits that looked good on the
-	player's screen feels broken. The margin is small enough that it still
-	stops anything resembling a reach exploit.
-]]
-local RANGE_MARGIN = 8
-
---========================================================================
--- Damage
---========================================================================
-
---[[
-	The player's reach, straight off their class.
-
-	Ranged classes reach much further, which is the entire point of picking one
-	and the reason this is per-class rather than a global constant.
-]]
-local function attackRange(profile: any): number
-	return ClassService.GetStats(profile).AttackRange or 12
+local function isPosition(value: any): boolean
+	-- NaN is the one number not equal to itself.
+	return typeof(value) == "Vector3" and value == value and value.Magnitude < 1e5
 end
 
---[[
-	Rolls one attack. Returns (damage, isCrit).
-
-	Crit is rolled per swing rather than averaged into damage so the spikes are
-	visible — a crit that never shows as a bigger number is just a smaller
-	damage stat with extra steps.
-]]
-local function rollDamage(stats: { [string]: number }): (number, boolean)
-	local damage = stats.Damage or GameConfig.Combat.BaseDamage
-	local isCrit = random:NextNumber() * 100 < (stats.CritChance or 0)
-
-	if isCrit then
-		damage *= 1 + ((stats.CritDamage or 0) / 100)
+local function fxToOthers(shooter: Player?, payload: any)
+	local fx = Remotes.Get("FXEvent") :: RemoteEvent
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player ~= shooter then
+			fx:FireClient(player, payload)
+		end
 	end
-
-	-- Small spread so repeated hits are not identical.
-	damage *= random:NextNumber(0.95, 1.05)
-
-	return math.max(1, math.floor(damage + 0.5)), isCrit
 end
 
+-- Eight guns land a hundred hits a second. Numbers are added up per enemy and
+-- sent as one list, twenty times a second.
+type Tally = { Pos: Vector3, Amount: number, Crit: boolean, Killed: boolean }
+local tallies: { [Player]: { [any]: Tally } } = {}
 
---========================================================================
--- Attack
---========================================================================
-
-function CombatService.Attack(player: Player, targetModel: any)
-	local profile = DataService.Get(player)
-	if not profile then
-		return
+local function dealt(player: Player, enemy: any, position: Vector3, amount: number, crit: boolean, killed: boolean)
+	local list = tallies[player]
+	if not list then
+		list = {}
+		tallies[player] = list
 	end
-
-	local character = player.Character
-	local root = character and character:FindFirstChild("HumanoidRootPart")
-	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-
-	if not root or not humanoid or humanoid.Health <= 0 then
-		return
+	local tally = list[enemy]
+	if tally then
+		tally.Amount += amount
+		tally.Crit = tally.Crit or crit
+		tally.Killed = tally.Killed or killed
+	else
+		list[enemy] = { Pos = position, Amount = amount, Crit = crit, Killed = killed }
 	end
+end
 
-	-- The weapon is a Tool now, and a stowed weapon cannot attack. Checked
-	-- before the cooldown stamp so drawing it again is never punished.
-	local tool = character and character:FindFirstChildOfClass("Tool")
-	if not tool or not tool:GetAttribute("ClassWeapon") then
-		return
+local function sendTallies()
+	local remote = Remotes.Get("CombatEvent") :: RemoteEvent
+	for player, list in pairs(tallies) do
+		tallies[player] = nil
+		if player.Parent then
+			local hits = {}
+			for _, tally in pairs(list) do
+				table.insert(hits, tally)
+			end
+			remote:FireClient(player, { Kind = "Damage", Hits = hits })
+		end
 	end
+end
 
-	local stats = ClassService.GetStats(profile)
+-- Shocks since the last send, each a list of points.
+local zaps: { { Vector3 } } = {}
 
-	-- Cooldown from real attack speed. Checked before anything target-related
-	-- so a player swinging at nothing is still rate-limited.
-	local now = os.clock()
-	-- Rapidfire multiplies attack speed, which is the same thing as dividing
-	-- the gap between swings. Asked of AbilityService so this module never
-	-- learns what an ability is.
-	local attackSpeed = (stats.AttackSpeed or 1) * AbilityService.GetAttackSpeedBonus(player)
-	local cooldown = 1 / math.max(attackSpeed, 0.1)
-	local last = lastAttackAt[player]
-	if last and (now - last) < cooldown * 0.9 then
-		return
-	end
-	lastAttackAt[player] = now
-
-	--[[
-		Swing first, unconditionally.
-
-		Everything below can legitimately reject the attack — no target, dead
-		target, out of range — but the player still pressed the button, and a
-		click that produces no animation reads as an input drop rather than a
-		miss. Swinging at empty air is the correct feedback.
-	]]
-	CharacterService.SwingWeapon(player)
-
-	-- Past this point a real, living enemy is required.
-	if typeof(targetModel) ~= "Instance" or not targetModel:IsA("Model") then
-		return
-	end
-
-	local record = EnemyService.GetRecord(targetModel)
-	if not record or record.Humanoid.Health <= 0 then
-		return
-	end
-
-	-- Range, measured here rather than trusted.
-	local distance = ((root :: BasePart).Position - record.Root.Position).Magnitude
-	if distance > attackRange(profile) + RANGE_MARGIN then
-		return
-	end
-
-	local damage, isCrit = rollDamage(stats)
-
-	local dealt = EnemyService.Damage(targetModel, damage, player)
-	if dealt <= 0 then
-		return
-	end
-
-	--[[
-		Impact announced on the FX bus; every client renders it locally —
-		tracer, oriented sparks, and a camera punch for the attacker. Damage is
-		already applied above; nothing here is authoritative.
-	]]
-	do
-		local theme = ClassService.GetClass(profile).ThemeColor
-		local isRanged = attackRange(profile) >= 30
-		local hand = character and character:FindFirstChild("RightHand") :: BasePart?
-
+local function sendZaps()
+	if #zaps > 0 then
 		local fx = Remotes.Get("FXEvent") :: RemoteEvent
-		fx:FireAllClients({
-			Kind = "Impact",
-			UserId = player.UserId,
-			Pos = record.Root.Position,
-			From = if hand then hand.Position else (root :: BasePart).Position + Vector3.new(0, 1.5, 0),
-			Theme = theme,
-			Crit = isCrit,
-			Ranged = isRanged,
-		})
+		fx:FireAllClients({ Kind = "Zaps", Paths = zaps })
+		zaps = {}
 	end
-
-	--[[
-		On-hit effects (lifesteal, slow, burn) lived on rolled weapon modifiers
-		and went with them. Class abilities are the replacement — see
-		AbilityService when it lands. Do not reintroduce per-hit effects here
-		without a home for them in ClassConfig.
-	]]
-
-	local feedback = Remotes.Get("CombatEvent") :: RemoteEvent
-	feedback:FireAllClients({
-		Kind = "Damage",
-		Position = record.Root.Position,
-		Amount = dealt,
-		Crit = isCrit,
-		Attacker = player.UserId,
-	})
 end
 
---========================================================================
--- Rewards
---========================================================================
+--[[ One hit from any source. PowerService and ElementService use it too. ]]
+function CombatService.Hurt(player: Player, enemy: any, damage: number, crit: boolean)
+	local position = EnemyService.Centre(enemy)
+	local stats = LoadoutService.GetStats(player)
+	if stats and stats.Shatter > 0 and os.clock() < enemy.FrostUntil then
+		damage *= 1 + stats.Shatter
+	end
+	local amount = EnemyService.Damage(enemy, math.floor(damage + 0.5), player)
+	if amount > 0 then
+		dealt(player, enemy, position, amount, crit, enemy.Health <= 0)
+		if enemy.Health <= 0 then
+			ElementService.Died(enemy)
+		end
+	end
+end
+
+--[[ A chance for a hit to jump to the nearest few enemies. ]]
+local function shock(player: Player, enemy: any, damage: number)
+	local stats = LoadoutService.GetStats(player)
+	if not stats or random:NextNumber() * 100 >= stats.ShockChance then
+		return
+	end
+	local from = EnemyService.Centre(enemy)
+	local near = {}
+	for _, other in ipairs(EnemyService.InRadius(from, ElementConfig.ShockRadius)) do
+		if other ~= enemy then
+			table.insert(near, { Enemy = other, Distance = (EnemyService.Centre(other) - from).Magnitude })
+		end
+	end
+	if #near == 0 then
+		return
+	end
+	table.sort(near, function(a, b)
+		return a.Distance < b.Distance
+	end)
+	local path = { from }
+	for i = 1, math.min(#near, stats.ShockJumps) do
+		table.insert(path, EnemyService.Centre(near[i].Enemy))
+		CombatService.Hurt(player, near[i].Enemy, damage * ElementConfig.ShockShare, false)
+	end
+	if #zaps < MAX_ZAPS then
+		table.insert(zaps, path)
+	end
+end
+
+function CombatService.Explode(player: Player, position: Vector3, radius: number, damage: number, crit: boolean, element: string?)
+	local closest, closestDistance = nil, math.huge
+	for _, enemy in ipairs(EnemyService.InRadius(position, radius)) do
+		local distance = (EnemyService.Centre(enemy) - position).Magnitude
+		local amount = damage * (1 - 0.5 * math.clamp(distance / radius, 0, 1))
+		CombatService.Hurt(player, enemy, amount, crit)
+		ElementService.Apply(player, enemy, element, amount)
+		if distance < closestDistance then
+			closest, closestDistance = enemy, distance
+		end
+	end
+	-- One blast is one shock, however many it caught.
+	if element == "Shock" and closest then
+		shock(player, closest, damage)
+	end
+	local fx = Remotes.Get("FXEvent") :: RemoteEvent
+	fx:FireAllClients({ Kind = "Blast", Pos = position, Radius = radius, Element = element })
+end
+
+--[[ Rolls a critical hit: whether, and how much to multiply by. ]]
+function CombatService.RollCrit(stats: any): (boolean, number)
+	local crit = random:NextNumber() * 100 < stats.CritChance
+	return crit, if crit then 1 + stats.CritDamage else 1
+end
+
+--[[ One shot of one gun. Returns where its bullets went, for other players. ]]
+local function fireOne(player: Player, origin: Vector3, slot: any, hits: any, ends: any): any
+	if type(hits) ~= "table" or type(ends) ~= "table" then
+		return nil
+	end
+	local gunId, shot, stats, element = LoadoutService.TryShoot(player, slot)
+	if not gunId or not stats then
+		return nil
+	end
+
+	local reach = shot.Range + RANGE_MARGIN
+	local paths: { Vector3 } = {}
+	for i = 1, math.min(#ends, shot.Pellets) do
+		if isPosition(ends[i]) and (ends[i] - origin).Magnitude <= reach + RANGE_MARGIN then
+			table.insert(paths, ends[i])
+		end
+	end
+	local seen = { Gun = gunId, Element = element, Ends = paths }
+
+	local crit, critScale = CombatService.RollCrit(stats)
+	if shot.BlastRadius > 0 then
+		if paths[1] then
+			CombatService.Explode(player, paths[1], shot.BlastRadius, shot.Damage * critScale, crit, element)
+		end
+		return seen
+	end
+
+	-- Pellets are totalled per enemy, so a shotgun shows one big number.
+	local counts: { [any]: number } = {}
+	for i = 1, math.min(#hits, shot.Pellets * (1 + shot.Pierce)) do
+		local hit = hits[i]
+		local enemy = type(hit) == "table" and EnemyService.Get(hit.Id)
+		local position = type(hit) == "table" and hit.Pos
+		if enemy
+			and isPosition(position)
+			and (position - origin).Magnitude <= reach
+			and (position - EnemyService.Centre(enemy)).Magnitude
+				<= enemy.Definition.Appearance.Hitbox.Magnitude / 2 + HIT_MARGIN
+		then
+			-- One bullet passes through each enemy once.
+			counts[enemy] = math.min((counts[enemy] or 0) + 1, shot.Pellets)
+		end
+	end
+
+	for enemy, count in pairs(counts) do
+		local position = EnemyService.Centre(enemy)
+		local damage = shot.Damage * count * critScale * random:NextNumber(0.95, 1.05)
+		CombatService.Hurt(player, enemy, damage, crit)
+		if element == "Shock" then
+			shock(player, enemy, damage)
+		else
+			ElementService.Apply(player, enemy, element, damage)
+		end
+		if random:NextNumber() * 100 < stats.ExplodeChance then
+			CombatService.Explode(player, position, VOLATILE_RADIUS * stats.Area, shot.Damage * count * VOLATILE_SHARE, false)
+		end
+	end
+	return seen
+end
+
+--[[ `shots` is a list of { gun slot, hits, ends }. ]]
+function CombatService.Fire(player: Player, shots: any)
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if type(shots) ~= "table" or not root or not humanoid or humanoid.Health <= 0 then
+		return
+	end
+
+	local seen = {}
+	for i = 1, math.min(#shots, MAX_SHOTS) do
+		local shot = shots[i]
+		if type(shot) == "table" then
+			local path = fireOne(player, root.Position, shot[1], shot[2], shot[3])
+			if path then
+				table.insert(seen, path)
+			end
+		end
+	end
+	if #seen > 0 then
+		fxToOthers(player, { Kind = "Shots", UserId = player.UserId, Shots = seen })
+	end
+end
+
+-- Kills come dozens a second; the profile is sent at most once a second.
+local changed: { [Player]: boolean } = {}
 
 local function onEnemyKilled(player: Player, definition: any)
+	LoadoutService.OnKill(player)
+
 	local profile = DataService.Get(player)
 	if not profile then
 		return
 	end
 
-	-- Coins only. There is no XP and no levelling — kills pay currency, and
-	-- what a player can DO comes entirely from their class.
-	local coins = definition.CoinReward
-
-	profile.Currency.Coins += coins
-	profile.Stats.CoinsEarned += coins
+	profile.Currency.Coins += definition.CoinReward
+	profile.Stats.CoinsEarned += definition.CoinReward
 	profile.Stats.EnemiesKilled += 1
-
 	if definition.IsBoss then
 		profile.Stats.BossesDefeated += 1
 	end
-
-	ReplicationService.Notify(player, string.format("+%d Coins", coins), "Info")
-	ReplicationService.Push(player)
-
-	local feedback = Remotes.Get("CombatEvent") :: RemoteEvent
-	feedback:FireClient(player, {
-		Kind = "Kill",
-		EnemyName = definition.Name,
-		Coins = coins,
-	})
+	changed[player] = true
 end
-
---========================================================================
--- Start
---========================================================================
 
 local started = false
 
@@ -247,16 +288,40 @@ function CombatService.Start()
 	end
 	started = true
 
-	NetGuard.OnEvent("AttackRequest", function(player, target)
-		CombatService.Attack(player, target)
+	ElementService.Start(CombatService.Hurt)
+	NetGuard.OnEvent("FireRequest", CombatService.Fire)
+
+	-- Cosmetic: other players see the rope.
+	NetGuard.OnEvent("GrappleRequest", function(player, position)
+		if position ~= nil and not isPosition(position) then
+			return
+		end
+		fxToOthers(player, { Kind = "Grapple", UserId = player.UserId, Pos = position })
 	end)
 
 	EnemyService.EnemyKilled:Connect(onEnemyKilled)
-
 	Players.PlayerRemoving:Connect(function(player)
-		lastAttackAt[player] = nil
+		tallies[player] = nil
+		changed[player] = nil
 	end)
-
+	task.spawn(function()
+		while true do
+			task.wait(0.05)
+			sendTallies()
+			sendZaps()
+		end
+	end)
+	task.spawn(function()
+		while true do
+			task.wait(1)
+			for player in pairs(changed) do
+				changed[player] = nil
+				if player.Parent then
+					ReplicationService.Push(player)
+				end
+			end
+		end
+	end)
 	log:Info("started")
 end
 

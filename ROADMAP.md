@@ -1,6 +1,7 @@
 # RNG: ARMORY — roadmap
 
-**Direction: medieval co-op wave survival / village defense.**
+**Direction: co-op gun roguelike in a medieval town.** See
+[docs/GUN_ROGUELIKE.md](docs/GUN_ROGUELIKE.md).
 
 > ### These phases are provisional
 >
@@ -33,13 +34,14 @@ between-wave reward. Deleted: `RNGService`, `MultiplierConfig`, `RarityConfig`,
 roll, inventory and gear controllers. `profile.Inventory`, `profile.Equipment`,
 `profile.Luck` and `profile.Pity` are gone from the schema.
 
-**Classes replaced all of it.** `ClassConfig` plus `ClassService`: eight classes
-across three tiers plus a paid one, each with fixed stats, a weapon and one
-ability. See CLAUDE.md for the contract.
+Classes replaced all of it, and were removed in turn on 22 December 2026 when
+guns replaced them.
 
-All three follow-ups are now built: `AbilityService` implements the eight
-abilities, `ClassSelectController` is the join menu, and `MinionService` handles
-the Necromancer and King squads.
+### Phase 6 — the run loop — built, needs playing
+
+Hordes up the road to the castle gate with no break between waves, 7 guns held
+up to 8 at a time, 4 powers that fire by themselves, 24 upgrades, 4 classes, elements and spell books, a minimap, crystals and shared levels that pay cards, momentum movement with an F
+grapple, and a castle ward that can fall.
 
 ### Phase 5b as built
 
@@ -72,10 +74,6 @@ and Zone 1 became a dark mystic forest with new trees, camps, paths, river and
 slime pool. The battlefield was removed. The counts in the table above describe
 the original build; the README has the current ones.
 
-### Sprint — done
-
-Hold Shift to run at 1.5x class speed. Keyboard only, no stamina.
-
 ### Enemy rework — in progress
 
 Enemies are being rebuilt one at a time as sculpted models with animations made
@@ -98,18 +96,10 @@ the blow connects. See CLAUDE.md, "Articulated enemies".
 
 ## Next
 
-### Phase 6 — the wave loop
+### First — play it and tune it
 
-The thing that makes it the game it now says it is. Nothing here exists yet.
-
-- A `WaveService` that spawns from marker groups rather than statically
-- Wave counter, escalating composition, a defined start and end per wave
-- Recovery window between waves
-- Where waves enter from, and whether the gate is the only approach
-- What losing means — is there something in the village that can fall?
-
-**`EnemyService` already discovers spawners by attribute**, so this is a change
-to *when* it spawns, not *how*. Reuse it.
+The numbers came from simulated players. Movement feel, gun feel and difficulty
+all need people.
 
 ### Phase 7 — defenses and the village as a fort
 
@@ -124,19 +114,17 @@ to *when* it spawns, not *how*. Reuse it.
 
 ### Phase 8 — the Goblin King
 
-The arena is built and `BossSpawn` carries `BossId`; nothing spawns from it.
+He is out of the game until he has a sculpted body. This brings him back as a fight.
 
 - Multiple attacks with **visible telegraphs**, so the fight is readable
 - Phase transitions at health thresholds
 - Large on-screen boss health bar
 - Rare loot table, server-wide announcement on an exceptional drop
-- How the boss relates to waves — a wave milestone, or a trip out?
 
-### Phase 9 — rewards between waves
+### Phase 9 — something to keep between runs
 
-Wide open. Rolling is **gone and is not coming back** — anything here has to be
-designed for waves from scratch. There is no levelling either; kills pay coins
-and nothing spends them yet. Quests, dailies and zone travel may not survive.
+Kills pay coins and nothing spends them. Permanent unlocks, starting guns or
+cosmetics are the obvious uses. Quests, dailies and zone travel may not survive.
 
 ### Phase 10 — polish
 
@@ -166,46 +154,33 @@ Everything here **works**. It is placeholder quality. None of it is blocking.
 
 ### Models
 
-- **There is no armour any more** — a class carries its stats directly, and
-  what you see is the class weapon and tint from `ClassConfig`.
-- **Still blocks that cannot move:** GoblinWarrior, EliteGoblin, GoblinKing and
-  every minion, including the Necromancer's skeletons.
+- **Still blocks, so not used:** GoblinWarrior, EliteGoblin, GoblinKing.
 
 ### Animation
 
-Player weapons have authored attack combos, stances and walks. Still missing:
-animations for the abilities, and a run for any weapon (sprinting plays the
-avatar's stock run).
+Your own guns have a firing, reload and draw animation each. Other players still
+see the stock hold pose: the arm does not follow the aim, and nothing reloads.
 
 Enemies stay level on slopes, so the wolf's legs can sink into a hillside.
 Tilting bodies to match the ground would fix it.
 
 ### GUI
 
-Consistent spacing pass, class mannequins on the join menu at small viewports,
-and panels for Quests, Shop and Settings which do not exist. Mobile designed
+Consistent spacing pass, and panels for Shop and Settings which do not exist. Mobile designed
 for but never tested on hardware.
 
 ---
 
 ## Known gaps
 
-- **Waves do not exist.** Enemies spawn from static markers.
-- **3 of the 7 enemies cannot animate** — GoblinWarrior, EliteGoblin and
-  GoblinKing. That is up to 9 of the 51 enemies alive.
-- **Sprinting beats everything** — no stamina, and even the slowest class
-  outruns a wolf.
+- **3 of the 7 enemies cannot animate and are not used** — GoblinWarrior,
+  EliteGoblin and GoblinKing.
 - **Nothing animates beyond 220 studs**, so the zone looks frozen from the
   village spawn. Deliberate, but it reads as broken.
-- **The boss does not spawn.**
 - **Both zone gates are decorative** — the attribute exists, nothing reads it.
 - **Nothing spends coins.** Kills pay them, there is no sink.
-- **`Skeleton` is used as an id twice** — a hostile in `EnemyConfig` (the barrow
-  camp) and the Necromancer's summon in `MinionConfig`. The registries are
-  separate so nothing breaks, but players and logs see two different things
-  called the same name. Rename one.
 - **Mobile is untested on hardware**, and the world is now 9,333 parts with 344 light sources.
-- **No sound anywhere.**
+- **Only stock sounds**, and only for guns, the hook and cards.
 
 ---
 

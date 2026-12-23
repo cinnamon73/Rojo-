@@ -7,8 +7,9 @@ here.
 
 ## The direction, and how to treat it
 
-**Medieval co-op wave survival / village defense.** Hold a walled village
-against waves coming up the road from the wilds beyond the gate.
+**Co-op, first-person gun roguelike in a medieval town.** Waves march from the forest to the
+castle; players hold them off with guns, a grapple and upgrades earned by
+levelling up. The brief is `docs/GUN_ROGUELIKE.md`.
 
 **This is not a locked design, and you must not treat it as one.** The project
 began as an RNG equipment RPG and much of what exists was built for that shape.
@@ -43,8 +44,9 @@ Nothing below is decided. Recorded so neither instance assumes:
 - **Zone travel and zone gates** may not survive at all.
 - **The village** has no defensive positions designed as such yet — the
   wall-walk exists, but nothing is placed for players to hold.
-- **`EnemyService` already suits waves.** It is attribute-driven, so wave
-  spawning is a change to *when* it spawns, not *how*.
+- **The eight melee classes are GONE** (22 December 2026), with their weapons, abilities, minions,
+  stances and join menu. Guns replaced them. They are in git history before that
+  date, and `tools/moveset_ids.json` keeps the sword animation ids.
 
 ## How code reaches the game
 
@@ -103,7 +105,9 @@ ground everywhere it is painted.
 
 **Do not delete the route records.** `_PathRoutes` and `_PathMask` on Village,
 `_ZonePaths` and `_ForestPaths` on StarterZone. `_PathRoutes` is
-`kind|width|name|x,z;x,z;...`, `C` cobbled and `D` dirt.
+`kind|width|name|x,z;x,z;...`, `C` cobbled and `D` dirt. **It is out of date:**
+it predates the town rebuild and runs through two buildings. Enemies follow
+`WaveConfig.Route`, which was searched out of the real streets.
 
 **Zone 1** is a dark, mystic forest: rebuilt trees, rocks and logs, glowing
 fungus, hanging lanterns, shrines, a river, the goblin camp and outpost, three
@@ -115,138 +119,124 @@ and the Zone 2 gate. The old battlefield is gone.
 those alone too. Loose `goblin` models directly under `Workspace` are not part
 of the world and their owner is not known.
 
-## Classes replaced equipment
+## Guns, loadouts and runs
 
-A player's power is one string: `profile.Class`. There is no inventory, no
-equipment slots, no rarity and no item instances. A class IS the loadout.
+A player's power is their **loadout**: up to 8 guns with a Mark each, powers that
+fire by themselves, and stacks of upgrades. It lives in memory in `LoadoutService`, resets when a run ends and is
+never saved.
 
-**The weapon carries the moveset.** `WeaponConfig` holds the combo animations,
-stance, walk, ability, damage, reach and crit; the class holds health, speed,
-name and its starting weapon.
-
-`ClassConfig` holds eight definitions — stats, weapon archetype and tint, one
-ability, and an unlock gate. `ClassService` owns selection and pushes stats onto
-the character. Anything that used to ask "what is this player wearing?" now asks
-`ClassService.GetStats(profile)`, which returns the same shaped table
-`EquipmentService.GetAggregateStats` did, so `CombatService`'s damage roll was
-left alone.
-
-| Tier | Classes |
+| Piece | Where |
 |---|---|
-| 1 | Archer, Swordsman |
-| 2 | Berserker, Musketeer, Assassin |
-| 3 | Paladin, Necromancer |
-| Paid | King (gamepass) |
+| Guns, spell books, powers, upgrades | `GunConfig`, `PowerConfig`, `UpgradeConfig` |
+| Scout, Sheriff, Gunner, Warlock; **every final player stat** | `ClassConfig` (`ClassConfig.Stats`, called by both sides) |
+| Fire, frost, shock numbers | `ElementConfig` |
+| Burning and freezing enemies | `ElementService`. Shock is in `CombatService` |
+| F on the client | `AbilityController`; the grapple and dash themselves are in `MovementController` |
+| How each gun moves when fired, reloaded and drawn | `GunMoves`, plain keyframe data |
+| Gun bodies | Modelled by `tools/blender_guns.py`, uploaded by `GunPublisher`, copied by `GunMeshes`. `GunModels` makes the server's Tool: Handle is the grip, barrel along -Z, `Muzzle` and `LeftGrip` attachments |
+| Owned guns, ammo, fire rate, levels, cards | `LoadoutService` |
+| Crystals and who reached them | `CrystalService` |
+| Hits, damage, explosions, coins | `CombatService` |
+| When powers fire, at whom, for how much | `PowerService` |
+| Drawing powers in flight | `PowerController` |
+| Trigger, reload, tracers | `GunController` |
+| Running, air control, grapple | `MovementController`, with the rules in `MoveMath` |
+| Mouse lock, aiming, recoil, field of view | `CameraController`, and nothing else touches the camera |
+| Run HUD, cards, end screen | `RunHudController` |
+| Your own guns, hands and arms on screen | `ViewModelController` |
+| Minimap | `MinimapController`, with the town outline measured by `MapService` |
+| Drawing enemies and crystals | `HordeController` |
 
-**There is no levelling and no unlock ladder.** Tiers are labels describing
-complexity; every class is free except the King. Kills pay coins only —
-`Progression`'s XP functions still exist but nothing calls them, and the HUD
-shows a single coins pill.
+- **`GunConfig.Resolve` is the only place a gun's final numbers are worked out.**
+  Both sides call it, so the ammo on screen matches the ammo that counts.
+- **A gun is known by its slot, not its name.** The same gun can be held twice, and
+  each copy has its own Mark, element, ammo and reload. Never key anything by gun id.
+- **Bullets against enemies are arithmetic, not raycasts.** `HordeController.Along`
+  tests a line against every body. Eight guns through 150 enemies is too much for
+  the physics engine. One raycast per bullet finds the wall.
+- **Shots and damage numbers travel in batches**, twenty times a second. Do not send
+  a remote per shot.
+- **The client says what it hit, never how hard.** The server checks ownership,
+  ammo, fire rate, range and that the enemy is really there. It does **not**
+  check for walls in between.
+- **Horizontal speed is driven by a `LinearVelocity`, not the Humanoid.** The
+  Humanoid pulls you back to `WalkSpeed`, which would kill all momentum. Do not
+  set `WalkSpeed` anywhere else; `MovementController` keeps it in step.
+- **`CharacterService` does not know what a run is.** It fires `CharacterReady`
+  and `LoadoutService` listens. The other way round is a require cycle.
+- **The game is first person only.** `CameraController` locks it. The gun you see is
+  a local copy fixed to the camera; your real Tool is hidden from you and is what
+  everyone else sees (the newest gun you took). Where each of the eight guns and
+  four powers sits is `MOUNTS` and `PERCHES` in `ViewModelController`; everything
+  shrinks a little per gun so the middle of the screen stays clear.
+- **Parts that move are separate meshes** named `Group_Material`, such as
+  `Slide_Steel`, turning about the `Pivots` in `GunInfo`. `GunMoves` animates groups.
+- **The minimap cannot read the town from the client**, because the world streams in.
+  `MapService` measures it once on the server and sends one attribute.
+- **`ServerStorage.GunBodies` is live game content, like `EnemyModels`: never delete
+  it.** It holds the uploaded gun, hand and crystal meshes. `CharacterService`
+  shares a copy when the game starts.
+- **To change a gun's shape:** edit `tools/blender_guns.py`, run it with `--out src`,
+  then with the game stopped run
+  `require(game.ServerScriptService.GunPublisher:Clone()).Run()` in the command bar.
+  Only what changed is uploaded. Colours are in `GunMeshes` and need no upload.
+- **A running game may not build meshes.** `EditableMesh` fails in Play, even in
+  Studio, unless an experience setting is on. It does work from the command bar,
+  which is why the uploader runs there.
+- Sprint needs `StarterPlayer.EnableMouseLockOption = false`, set in the place.
 
-**JOINING IS A MENU, AND SPAWNING IS EXPLICIT.** `ClassService.Start` sets
-`Players.CharacterAutoLoads = false`. A joining player gets no character; the
-client shows the full-screen class menu (banner + mannequin per class) and the
-first `ClassSelectRequest` is what calls `LoadCharacter`. Consequences that
-will bite anyone who forgets:
+## Waves and the castle
 
-- **Nothing spawns players except ClassService.** A test script that waits for
-  `player.Character` after join will wait forever unless a class is picked.
-- **Respawn is manual too.** Auto-load off disables automatic respawn;
-  ClassService's `Died` hook reinstates it (same class, no menu, 5s delay).
-  Remove that hook and every death is permanent.
+`WaveService` runs the game: wave after wave with no break, until the ward falls.
+The next wave starts when this one is dead or its 45 seconds are up. What the HUD
+shows is attributes on `ReplicatedStorage.RunState`. `WaveConfig` holds the road,
+the ward's position, the enemy mix, the scaling and the crystals.
 
-Things worth knowing before editing any of it:
-
-- **Selection applies on the NEXT spawn**, never immediately. Re-statting a live
-  character mid-wave desyncs its health bar, and swapping to Berserker to dodge
-  a killing blow would be free.
-- **`ApplyToCharacter` preserves the health RATIO.** Setting Health to MaxHealth
-  on a stat refresh would be a free full heal — an exploit during a wave.
-- **`ClassService.OwnsGamepass` returns false while unconfigured**, so King is
-  unreachable until `MonetizationConfig` has real ids. That is correct, not a
-  bug: an unconfigured pass should lock a class, not hand it out.
-- **`ClassConfig.IsUnlocked(definition, ownsGamepass)`** — two arguments now.
-  The old profile/level parameter is gone with the unlock ladder.
-- **`CharacterService` does not know classes exist.** It fires `CharacterReady`
-  and `ClassService` listens. Going the other way closes a require cycle,
-  because `ClassService` already depends on `CharacterService`.
-- **Weapon appearance comes from the class.** `WeaponModels.Build` now takes
-  `(archetype, colour, material, name)` rather than an item instance.
-- **Balance is unproven.** The numbers in `ClassConfig` have never been played.
-  One deliberate departure from the brief is recorded in its header: Berserker's
-  undying is on a 45s cooldown, not the "medium" it was specified as, because
-  10s of immortality on a medium timer is over 50% uptime.
-
-Abilities **are implemented**: `AbilityService` handles all eight and
-`AbilityController` is the client half. (This paragraph said the opposite until
-21 Aug; the service had been built and the note never updated.) They have no animation of their own yet.
-
-**Sprint:** hold Shift for `GameConfig.Movement.SprintMultiplier` (1.5x) times
-the class speed. `SprintController` is client-side and has no stamina. No weapon
-has a `Run` clip, so `StanceController` steps aside and the avatar's stock run
-plays; add a `Run` id in `WeaponConfig` and it is used instead. It needs
-`StarterPlayer.EnableMouseLockOption = false`, which is set **in the place**,
-because scripts are not permitted to change it. Keyboard only.
-
-## The enemy spawn contract
-
-This matters more than it looks: it is the only link between world geometry and
-the combat system, and it is entirely attribute-driven.
-
-`EnemyService.populate()` walks **every descendant of `Workspace.World`** and
-picks up any `BasePart` carrying an `EnemyId` string attribute. Nothing is
-matched by name, and no folder path is hardcoded.
-
-| Attribute | Meaning |
-|---|---|
-| `EnemyId` | Required, string. Must match an id in `EnemyConfig`. |
-| `MaxAlive` | How many live at this marker at once. Defaults to `2`. |
-| `Radius` | Scatter radius around the marker. |
-
-Three consequences:
-
-- **Deleting and rebuilding a zone breaks nothing**, provided new markers carry
-  the same attributes.
-- **Wave spawning is a change to *when*, not *how*.** The discovery mechanism
-  already does what a wave system needs.
-- **A marker with a typo'd `EnemyId` fails silently.** `EnemyConfig.Get`
-  returns nil and the marker is skipped with no warning.
-
-Defined ids: `Slime`, `Goblin`, `Wolf`, `GoblinWarrior`, `EliteGoblin`,
-`Skeleton`, `GoblinKing`. The boss marker is `BossSpawn` and carries `BossId`.
+- **Enemies are not Instances on the server.** Each is a table in `EnemyService`,
+  moved by arithmetic ten times a second, because a Humanoid each would cap a
+  wave at a few dozen. `EnemyNet` packs them; `HordeController` draws them. There
+  is nothing in Workspace on the server to find, touch or raycast.
+- **An enemy is named by its number.** The client reports hits as ids and
+  `EnemyService.Get(id)` answers. Damage goes through `EnemyService.Damage`.
+- **`EnemyService.Spawn(kind, options)` is the only way enemies appear**, and only
+  kinds in `WaveConfig.Order`. That order is the wire format: add to the end.
+- **Every enemy needs a `Hitbox` in `EnemyConfig.Appearance`.** The sculpted
+  bodies are all `CanQuery = false`, so without it bullets pass through.
+- **The road's width is measured at start** with raycasts to both sides, so the
+  horde fills the street. If the streets or the castle gate move, redo
+  `WaveConfig.Route` and `WardPosition`: they are coordinates, not references.
+- `WaveConfig.MaxAlive` is the performance dial.
 
 ## Articulated enemies
 
 **Four of the seven are done: `Goblin`, `Slime`, `Skeleton`, `Wolf`.** They are
 sculpted, textured models. `GoblinWarrior`, `EliteGoblin` and `GoblinKing` are
-still blocks welded to the root and **cannot move at all**, as are all minions.
+still blocks welded to the root, **cannot move at all**, and are not spawned.
 
 | Piece | Where |
 |---|---|
 | Body | `ServerStorage.EnemyModels.<Name>` — **in the place, NOT in this repo** |
 | Poses | `Modules/<Name>Moves.luau` — Idle, Walk, Attack, Flinch and two timing numbers |
 | Lookup | `EnemyAnimation.Sets`, read through `EnemyAnimation.Get(rigName)` |
-| Dispatch | `EnemyService.RIG_BUILDERS`, `fromTemplate("<Name>")` |
-| Opt-in | `Rig = "<Name>"` in `EnemyConfig.Appearance` |
-| Playback | `EnemyAnimationController`, client-side |
+| Sharing | `EnemyService.shareBodies` copies each one in `WaveConfig.Order` to `ReplicatedStorage.EnemyBodies` when the server starts |
+| Playback | `EnemyAnimationController`, told what to play by `HordeController` |
 
 `EnemyRigs.luau`, which built bodies out of parts, is **deleted**.
 
 **Because bodies live in the place, the repo alone cannot build an enemy.** A
-missing template warns `ServerStorage.EnemyModels.X is missing` and falls back
-to the blocky placeholder. Recover it from Roblox's version history or from
+missing template warns `ServerStorage.EnemyModels.X is missing` and that enemy
+is invisible. Recover it from Roblox's version history or from
 `RNGArmory.rbxl`.
 
 What a template needs:
 
 - A `PrimaryPart` root, and a `RestC0` attribute on every joint. A joint is a
   `Motor6D` or a `Bone`; the slime and wolf are skinned meshes on Bones.
-- `HipHeight` and `JointCount` attributes. The controller waits until that many
-  joints have streamed in, so a wrong count means it never animates.
+- A `HipHeight` attribute: how far the root sits above the ground.
 - `Textured = true` if it has a texture. Part colour does nothing to those, so
   the hit flash uses a Highlight instead.
-- **`Scale = 1` in `EnemyConfig`.** Poses are in studs, and `fromTemplate` only
-  re-saves `RestC0` for Motor6Ds, so any other scale breaks a Bone rig.
+- **`Scale = 1` in `EnemyConfig`.** Poses are in studs and nothing rescales
+  them, so any other scale breaks a rig.
 
 **Poses say where things GO, not what angle a joint is at.** A pose places the
 hands, feet, paws or slime shape in studs and `Apply` solves the limbs, so a
@@ -265,17 +255,17 @@ read from the same set by server and client:
 | Wolf | 1.1s | 0.55s |
 
 The server re-checks alive and in range at impact, so backing off mid-swing
-dodges it. To measure it, time from the attacker's `AttackSeq` attribute
-changing, and remember several attackers overlap in a camp.
+dodges it. A player who has just been hit cannot be hit again for 0.3 seconds, or
+a crowd would kill in one frame.
 
-**Nothing animates beyond 220 studs** (`ANIMATE_DISTANCE`), so from the village
+**Nothing animates beyond 220 studs** (`DETAIL` in `EnemyAnimationController`), so from the village
 spawn the whole zone looks frozen. That is the gate working, not a bug.
 
-**A rig must be collected with retries, never once.** StreamingEnabled delivers
-a model first and its body over the following frames. Collecting once made it a
-race, which showed as "some skeletons animate and some don't". The `pending`
-queue retries every 0.2s for up to 30s. To check it, report *every* rig in
-range, not a sample.
+Before that, far bodies are posed only every few frames.
+
+**Bodies are copied from `ReplicatedStorage`, not streamed.** That is why
+`HordeController` waits for the game to load first: a body copied half-arrived
+would never animate.
 
 **Known limit:** bodies stay level on slopes, so the long wolf's legs can sink
 into a hillside.
@@ -493,8 +483,8 @@ an `Atmosphere` object **overrides legacy `FogStart`/`FogEnd` entirely**, and th
 controller adopts an existing `Atmosphere` rather than adding a second, because
 two of them fight.
 
-**Fog must keep enemies visible at engagement range.** `CombatController`
-targets to 95 studs and bows reach 90. An early Wilds profile (`Density 0.72 / Offset 0.40`) hid everything past ~40
+**Fog must keep enemies visible at engagement range.** Guns
+reach 80 to 500 studs, and only the near half of that has been tested. An early Wilds profile (`Density 0.72 / Offset 0.40`) hid everything past ~40
 studs. Wilds is now `0.54 / 0.02`, tested against reference blocks at
 30/60/90/95 studs, and Village is `0.38 / 0.02`.
 `Offset` is the dial that pulls fog toward the camera — lower it to buy back the
@@ -508,11 +498,11 @@ src/
 │   ├── Config/      Designer-tunable values. No magic numbers in services.
 │   └── Modules/     Shared utilities, types, the remote manifest
 ├── server/          → ServerScriptService
-│   └── Services/    9: Ability, Character, Class, Combat, Data, Enemy,
-│                       Minion, NetGuard, Replication
+│   └── Services/    12: Character, Combat, Crystal, Data, Element, Enemy, Loadout, Map,
+│                       NetGuard, Power, Replication, Wave
 └── client/          → StarterPlayerScripts
-    └── Controllers/ 9: Ability, Atmosphere, ClassSelect, Combat,
-                        EnemyAnimation, FX, Sprint, Stance, UI
+    └── Controllers/ 13: Ability, Atmosphere, Camera, EnemyAnimation, FX, Gun, Horde,
+                        Minimap, Movement, Power, RunHud, UI, ViewModel
 ```
 
 Rojo suffix conventions: `.server.luau` → `Script`, `.client.luau` →
@@ -537,24 +527,15 @@ Rojo suffix conventions: `.server.luau` → `Script`, `.client.luau` →
 
 ## Things that look done but are not
 
-- **Waves do not exist.** Enemies spawn from static markers, not in waves.
-- **The boss does not spawn.** The arena is built and `BossSpawn` carries
-  `BossId = "GoblinKing"`; nothing reads it.
 - **Both zone gates are decorative.** The village gate and the Zone 2 gate carry
   `RequiresPower = 1200`; nothing reads it, so players walk through.
 - **Nothing spends coins.** Kills pay them; there is no sink.
-- **`Skeleton` is an id in two registries** — a hostile in `EnemyConfig` (the
-  barrow camp) and the Necromancer's summon in `MinionConfig`. They never look
-  each other up, so nothing breaks, but a player fighting one while another
-  fights beside them sees the same name twice. Worth renaming one.
 - **Three of the seven enemies still do not animate**: `GoblinWarrior`,
-  `EliteGoblin` and `GoblinKing` are blocks welded to the root. All minions are
-  too.
-- **`AbilityService` exists, but abilities have no animation.**
-- **No audio anywhere.** Every id in `AssetConfig` is `0`.
+  `EliteGoblin` and `GoblinKing` are blocks welded to the root. None is used.
+- **Audio is only stock Roblox gun, hook and card sounds.** Every uploaded id in
+  `AssetConfig` is `0`.
+- **Other players do not see your arm tilt with your aim.** Bullets go where you look.
 - **The village has no NPCs.** Buildings are furnished but empty of people.
-- **Sprint has no stamina and no touch or gamepad button**, and even the slowest
-  class outruns a wolf.
 - **Mobile is untested on hardware.**
 
 ## Outstanding manual steps

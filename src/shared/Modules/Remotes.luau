@@ -18,7 +18,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-export type RemoteKind = "Event" | "Function"
+export type RemoteKind = "Event" | "Function" | "Unreliable"
 
 export type RemoteDefinition = {
 	Kind: RemoteKind,
@@ -56,10 +56,36 @@ Remotes.Definitions = {
 		Description = "Server-wide banner for exceptionally rare drops and boss kills.",
 	},
 
+	LoadoutUpdated = {
+		Kind = "Event" :: RemoteKind,
+		Direction = "S->C",
+		Description = "This player's guns, powers, upgrades and pending card offer for the current run.",
+	},
+
 	FXEvent = {
 		Kind = "Event" :: RemoteKind,
 		Direction = "S->C",
-		Description = "Presentation bus: swings, impacts, casts. Tiny payloads; every client renders the effect locally so strike frames are smooth instead of replicated at network rate.",
+		Description = "Presentation bus: other players' shots and ropes, explosions, spells. Tiny payloads; every client renders the effect locally so strike frames are smooth instead of replicated at network rate.",
+	},
+
+	EnemyMoved = {
+		Kind = "Unreliable" :: RemoteKind,
+		Direction = "S->C",
+		Description = "Packed positions of the horde, 10 a second. Format in Modules/EnemyNet.",
+	},
+
+	EnemyEvents = {
+		Kind = "Event" :: RemoteKind,
+		Direction = "S->C",
+		Description = "Batched spawns, deaths, swings, hits and crystals. Format in Modules/EnemyNet.",
+	},
+
+	EnemySync = {
+		Kind = "Event" :: RemoteKind,
+		Direction = "C->S",
+		Description = "A client is ready to draw the horde; the server answers with everything alive.",
+		Burst = 2,
+		RefillPerSecond = 0.2,
 	},
 
 	CombatEvent = {
@@ -78,28 +104,52 @@ Remotes.Definitions = {
 		Description = "Persists a client setting change (volumes, reduced effects, damage numbers).",
 	},
 
-	ClassSelectRequest = {
-		Kind = "Function" :: RemoteKind,
-		Direction = "C->S",
-		Description = "Picks a class. Server re-checks the unlock and the gamepass; takes effect on the next spawn.",
-		Burst = 4,
-		RefillPerSecond = 1,
-	},
-
-	AttackRequest = {
+	FireRequest = {
 		Kind = "Event" :: RemoteKind,
 		Direction = "C->S",
-		Description = "Requests a basic attack. Server validates cooldown, range, and target before applying damage.",
-		Burst = 10,
-		RefillPerSecond = 8,
+		Description = "Every shot of the last twentieth of a second, from all guns: which gun, what it hit, where the bullets ended. Server checks each one for fire rate, ammo and range, then rolls the damage itself.",
+		Burst = 40,
+		RefillPerSecond = 40,
+	},
+
+	ReloadRequest = {
+		Kind = "Event" :: RemoteKind,
+		Direction = "C->S",
+		Description = "Reloads every gun that is not full. Empty guns reload by themselves.",
+		Burst = 6,
+		RefillPerSecond = 4,
+	},
+
+	PickRequest = {
+		Kind = "Event" :: RemoteKind,
+		Direction = "C->S",
+		Description = "Takes one of the offered cards, by index.",
+		Burst = 5,
+		RefillPerSecond = 3,
+	},
+
+	ClassRequest = {
+		Kind = "Event" :: RemoteKind,
+		Direction = "C->S",
+		Description = "Picks a class, by id. Only accepted while the player has none, so once a run.",
+		Burst = 4,
+		RefillPerSecond = 2,
 	},
 
 	AbilityRequest = {
 		Kind = "Event" :: RemoteKind,
 		Direction = "C->S",
-		Description = "Requests a weapon ability. Server validates ownership, cooldown, and cost.",
+		Description = "Uses the class's F ability. Server checks its cooldown. The Scout's grapple does not come this way.",
 		Burst = 4,
 		RefillPerSecond = 2,
+	},
+
+	GrappleRequest = {
+		Kind = "Event" :: RemoteKind,
+		Direction = "C->S",
+		Description = "Hook position, or nil on release. Cosmetic: relayed so other players see the rope.",
+		Burst = 12,
+		RefillPerSecond = 6,
 	},
 
 	QuestRequest = {
@@ -147,7 +197,10 @@ function Remotes.Build(): Folder
 
 	for name, definition in pairs(Remotes.Definitions) do
 		local existing = folder:FindFirstChild(name)
-		local expectedClass = if definition.Kind == "Function" then "RemoteFunction" else "RemoteEvent"
+		local expectedClass = if definition.Kind == "Function"
+			then "RemoteFunction"
+			elseif definition.Kind == "Unreliable" then "UnreliableRemoteEvent"
+			else "RemoteEvent"
 
 		if existing and not existing:IsA(expectedClass) then
 			existing:Destroy()

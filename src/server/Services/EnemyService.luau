@@ -1,25 +1,21 @@
 --!strict
 --[[
-	EnemyService — spawning, AI, damage, death, and rewards.
+	EnemyService — the horde: where every enemy is, what it is doing, its health.
 
-	Two decisions worth knowing about:
+	ENEMIES ARE NOT INSTANCES HERE. A Humanoid each would cap a wave at a few
+	dozen. Each enemy is a small table moved by plain arithmetic ten times a
+	second, and Modules/EnemyNet streams the result. HordeController on each
+	client draws and animates the bodies.
 
-	ONE SHARED AI LOOP. Every living enemy is stepped from a single timer rather
-	than each running its own coroutine or Heartbeat connection. Thirty enemies
-	is then one timer instead of thirty, and the per-tick cost is a distance
-	check per enemy. Enemies with no player anywhere near them are skipped
-	before any real work happens, so an empty field costs almost nothing.
+	Each enemy is doing one of four things:
+	  March    along WaveConfig.Route, in its own lane of the street
+	  Siege    at the gate, hitting the ward
+	  Chase    after a player who came close
+	  Return   walking back to the road after losing one
 
-	SPAWN MARKERS ARE THE SOURCE OF TRUTH. Population comes from parts placed in
-	the world carrying EnemyId / Radius / MaxAlive attributes. Adding enemies to
-	a zone is level design, not code — and it means the map and the spawner can
-	never disagree about where things live.
-
-	Damage is applied here and nowhere else. CombatService decides how much; this
-	decides what it does.
+	Damage is applied here and nowhere else. CombatService decides how much.
 ]]
 
-local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
@@ -28,723 +24,660 @@ local Workspace = game:GetService("Workspace")
 local Modules = ReplicatedStorage:WaitForChild("Modules")
 local Config = ReplicatedStorage:WaitForChild("Config")
 
-local EnemyConfig = require(Config.EnemyConfig)
 local EnemyAnimation = require(Modules.EnemyAnimation)
+local EnemyConfig = require(Config.EnemyConfig)
+local EnemyNet = require(Modules.EnemyNet)
 local Logger = require(Modules.Logger)
+local Remotes = require(Modules.Remotes)
 local Signal = require(Modules.Signal)
+local WaveConfig = require(Config.WaveConfig)
 
 local log = Logger.new("EnemyService")
+local random = Random.new()
 
 local EnemyService = {}
 
---[[ Fires (player, enemyDefinition, enemyModel) when a player lands a kill. ]]
+--[[ Fires (player, definition, position, enemyId) for a kill with a killer. ]]
 EnemyService.EnemyKilled = Signal.new()
 
-local ENEMY_TAG = "RNGA_Enemy"
-local AI_INTERVAL = 0.2
-
-type EnemyRecord = {
-	Model: Model,
-	Humanoid: Humanoid,
-	Root: BasePart,
+export type Enemy = {
+	Id: number,
+	Kind: string,
+	TypeNumber: number,
 	Definition: EnemyConfig.EnemyDefinition,
-	Marker: BasePart,
-	HomePosition: Vector3,
+	X: number, Y: number, Z: number, -- Y is the ground under its feet
+	Yaw: number,
+	Speed: number,
+	Radius: number,
+	Aggro: number,
+	Health: number,
+	MaxHealth: number,
+	Damage: number,
 	State: string,
+	S: number, -- distance along the road
+	Lane: number, -- -1 to 1 across the road
 	Target: Player?,
-	LastAttackAt: number,
-	-- Whoever dealt the most damage gets the reward; prevents kill-stealing
-	-- from feeling arbitrary without needing full threat tables.
+	ChaseUntil: number,
+	IgnoreUntil: number,
+	ThinkAt: number,
+	NextSwingAt: number,
+	LandAt: number?, -- when the swing in progress connects
+	LandOn: Player?, -- who it is aimed at; nil means the ward
 	DamageBy: { [Player]: number },
+	-- See ElementService.
+	Burn: number, BurnBy: Player?, NextBurnAt: number,
+	FrostUntil: number, Slow: number, Status: number,
 }
 
---[[
-	Optional predicate: returns true for a player enemies must ignore.
+export type SpawnOptions = { Health: number, Damage: number, Speed: number }
 
-	Injected by AbilityService rather than required, because AbilityService
-	already depends on this module and requiring it back would close a cycle.
-	Nil until something registers one, so this module works standalone.
-]]
-local hiddenCheck: ((Player) -> boolean)? = nil
-
-local enemies: { [Model]: EnemyRecord } = {}
-local markerCounts: { [BasePart]: number } = {}
-local folder: Folder? = nil
+local enemies: { [number]: Enemy } = {}
+local alive = 0
+local nextId = 0
+local events: { number } = {}
+local siegeHandler: ((number) -> ())? = nil
+-- One hit a player cannot take again this soon, or a crowd kills in one frame.
+local HIT_GRACE = 0.3
+local safeUntil: { [Player]: number } = {}
 
 --========================================================================
--- Rig building
+-- The road
 --========================================================================
 
-local function makePart(name: string, size: Vector3, color: Color3, material: Enum.Material, parent: Instance): BasePart
-	local part = Instance.new("Part")
-	part.Name = name
-	part.Size = size
-	part.Color = color
-	part.Material = material
-	part.TopSurface = Enum.SurfaceType.Smooth
-	part.BottomSurface = Enum.SurfaceType.Smooth
-	part.Parent = parent
-	return part
+type RoadPoint = { P: Vector2, Along: Vector2, Side: Vector2, Y: number, Left: number, Right: number }
+
+local STEP = 4
+local road: { RoadPoint } = {}
+local roadLength = 0
+
+local worldParams = RaycastParams.new()
+worldParams.FilterType = Enum.RaycastFilterType.Exclude
+worldParams.RespectCanCollide = true
+
+local function ignoreCharacters()
+	local list: { Instance } = {}
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player.Character then
+			table.insert(list, player.Character)
+		end
+	end
+	worldParams.FilterDescendantsInstances = list
 end
 
-local function weld(a: BasePart, b: BasePart, offset: CFrame)
-	b.CFrame = a.CFrame * offset
-	local motor = Instance.new("Weld")
-	motor.Part0 = a
-	motor.Part1 = b
-	motor.C0 = offset
-	motor.Parent = a
+local function groundBelow(x: number, y: number, z: number): number?
+	local hit = Workspace:Raycast(Vector3.new(x, y + 6, z), Vector3.new(0, -40, 0), worldParams)
+	return if hit then hit.Position.Y else nil
 end
 
---[[
-	Assembles a placeholder rig. A real model replaces this wholesale by setting
-	ModelId on the definition — the AI only ever touches Humanoid and the root.
-]]
--- Defined just below buildRig; forward-declared so buildRig can call it.
-local finishRig: (EnemyConfig.EnemyDefinition, Model, BasePart, number?) -> (Model, Humanoid, BasePart)
+--[[ How far the street stays open and level to one side of a point. ]]
+local function openWidth(p: Vector2, y: number, side: Vector2): number
+	local limit = WaveConfig.RoadHalfWidthMax
+	local from = Vector3.new(p.X, y + 3, p.Y)
+	local wall = Workspace:Raycast(from, Vector3.new(side.X, 0, side.Y) * (limit + 2), worldParams)
+	local open = if wall then math.min(limit, (wall.Position - from).Magnitude - 2) else limit
 
-type RigBuilder = (Color3, Color3, Enum.Material, number) -> (Model?, { [string]: Motor6D }, number)
-
---[[
-	Builder for a sculpted enemy: clones ServerStorage.EnemyModels.<name>, which
-	is saved with the place rather than in the repo. Colours come from its own
-	texture. Returns nil when the template is missing, so the enemy falls back to
-	the welded placeholder instead of breaking the spawn pass.
-]]
-local function fromTemplate(name: string): RigBuilder
-	return function(_body, _accent, _material, scale)
-		local models = ServerStorage:FindFirstChild("EnemyModels")
-		local template = models and models:FindFirstChild(name)
-		if not template or not template:IsA("Model") then
-			warn(string.format("[EnemyService] ServerStorage.EnemyModels.%s is missing", name))
-			return nil, {}, 0
+	-- Stop at a ledge or a kerb too tall to walk up.
+	local lastY = y
+	for out = 2, open, 2 do
+		local ground = groundBelow(p.X + side.X * out, lastY, p.Y + side.Y * out)
+		if not ground or math.abs(ground - lastY) > 1.8 then
+			open = out - 2
+			break
 		end
+		lastY = ground
+	end
+	return math.clamp(open, WaveConfig.RoadHalfWidthMin, limit)
+end
 
-		local model = template:Clone()
-		local resized = scale ~= 1
-		if resized then
-			model:ScaleTo(scale)
+local function surveyRoad()
+	ignoreCharacters()
+	table.clear(road)
+
+	local route = WaveConfig.Route
+	local points: { Vector2 } = {}
+	for i = 1, #route - 1 do
+		local span = route[i + 1] - route[i]
+		local count = math.max(1, math.round(span.Magnitude / STEP))
+		for k = 0, count - 1 do
+			table.insert(points, route[i] + span * (k / count))
 		end
-		local joints: { [string]: Motor6D } = {}
-		for _, d in ipairs(model:GetDescendants()) do
-			if d:IsA("Motor6D") then
-				if resized then
-					d:SetAttribute("RestC0", d.C0)
-				end
-				joints[d.Name] = d
+	end
+	table.insert(points, route[#route])
+
+	-- Round the corners off, so nobody turns on the spot.
+	for _ = 1, 3 do
+		local copy = table.clone(points)
+		for i = 2, #points - 1 do
+			points[i] = copy[i] * 0.5 + (copy[i - 1] + copy[i + 1]) * 0.25
+		end
+	end
+
+	local y = 24
+	for i, p in ipairs(points) do
+		local along = (points[math.min(i + 1, #points)] - points[math.max(i - 1, 1)]).Unit
+		local side = Vector2.new(-along.Y, along.X)
+		y = groundBelow(p.X, y, p.Y) or y
+		table.insert(road, {
+			P = p, Along = along, Side = side, Y = y,
+			Left = openWidth(p, y, -side), Right = openWidth(p, y, side),
+		})
+	end
+
+	-- Narrow early and widen late, so a crowd funnels into a gap smoothly.
+	for _, key in ipairs({ "Left", "Right" }) do
+		local raw = {}
+		for i, point in ipairs(road) do
+			raw[i] = (point :: any)[key]
+		end
+		for i, point in ipairs(road) do
+			local least = raw[i]
+			for k = math.max(i - 1, 1), math.min(i + 2, #road) do
+				least = math.min(least, raw[k])
 			end
+			(point :: any)[key] = least
 		end
-		return model, joints, (template:GetAttribute("HipHeight") :: number) * scale
 	end
+	roadLength = (#road - 1) * STEP
 end
 
---[[
-	Articulated builders, keyed by the `Rig` name in EnemyConfig. A table rather
-	than a chain of `if` branches, so a new creature is one line here and one
-	line in the config: every builder returns the same triple and every rig uses
-	the same joint names, so nothing downstream needs to know which it got.
-
-	A definition naming a rig that is NOT in this table falls through to the
-	welded placeholder below instead of erroring. That matters for more than
-	typos — if one collaborator's checkout is missing a builder the other has
-	added, their enemies come out as the old blocky bodies rather than taking
-	the whole spawn pass down with them.
-]]
-local RIG_BUILDERS: { [string]: RigBuilder } = {
-	Goblin = fromTemplate("Goblin"),
-	Slime = fromTemplate("Slime"),
-	Skeleton = fromTemplate("Skeleton"),
-	Wolf = fromTemplate("Wolf"),
-}
-
-local function buildRig(definition: EnemyConfig.EnemyDefinition): (Model, Humanoid, BasePart)
-	local appearance = definition.Appearance
-	local scale = appearance.Scale
-
-	--[[
-		Articulated rigs take over the BODY only; the humanoid, collision pass
-		and billboard below are shared with the old placeholder builds. The
-		`Rig` attribute is what the client animator looks for — without it the
-		enemy simply stands still, which is what the welded rigs already did.
-		It is also what selects the pose set, so it must be set on the model.
-	]]
-	local buildArticulated = if appearance.Rig then RIG_BUILDERS[appearance.Rig] else nil
-	if buildArticulated then
-		local model, _joints, hipHeight =
-			buildArticulated(appearance.BodyColor, appearance.AccentColor, appearance.Material, scale)
-		if model then
-			model.Name = definition.Id
-			model:SetAttribute("Rig", appearance.Rig)
-			local root = model.PrimaryPart :: BasePart
-			return finishRig(definition, model, root, hipHeight)
-		end
-	end
-
-	local model = Instance.new("Model")
-	model.Name = definition.Id
-
-	local root = makePart("HumanoidRootPart", Vector3.new(2, 2, 1) * scale, appearance.BodyColor, appearance.Material, model)
-	root.Transparency = 1
-	root.CanCollide = false
-
-	if appearance.Build == "Blob" then
-		local body = makePart("Body", Vector3.new(3.4, 2.8, 3.4) * scale, appearance.BodyColor, appearance.Material, model)
-		body.Shape = Enum.PartType.Ball
-		weld(root, body, CFrame.new(0, -0.2 * scale, 0))
-
-		local eyeL = makePart("EyeL", Vector3.new(0.5, 0.5, 0.5) * scale, appearance.AccentColor, Enum.Material.Neon, model)
-		eyeL.Shape = Enum.PartType.Ball
-		weld(root, eyeL, CFrame.new(-0.7 * scale, 0.3 * scale, -1.5 * scale))
-		local eyeR = makePart("EyeR", Vector3.new(0.5, 0.5, 0.5) * scale, appearance.AccentColor, Enum.Material.Neon, model)
-		eyeR.Shape = Enum.PartType.Ball
-		weld(root, eyeR, CFrame.new(0.7 * scale, 0.3 * scale, -1.5 * scale))
-
-	elseif appearance.Build == "Quadruped" then
-		local body = makePart("Body", Vector3.new(1.8, 1.6, 4.2) * scale, appearance.BodyColor, appearance.Material, model)
-		weld(root, body, CFrame.new(0, 0, 0))
-		local head = makePart("Head", Vector3.new(1.4, 1.3, 1.6) * scale, appearance.BodyColor, appearance.Material, model)
-		weld(root, head, CFrame.new(0, 0.5 * scale, -2.6 * scale))
-		local snout = makePart("Snout", Vector3.new(0.7, 0.6, 0.9) * scale, appearance.AccentColor, appearance.Material, model)
-		weld(root, snout, CFrame.new(0, 0.25 * scale, -3.4 * scale))
-		for i, x in ipairs({ -0.7, 0.7 }) do
-			for j, z in ipairs({ -1.4, 1.4 }) do
-				local leg = makePart("Leg" .. i .. j, Vector3.new(0.5, 1.8, 0.5) * scale, appearance.AccentColor, appearance.Material, model)
-				weld(root, leg, CFrame.new(x * scale, -1.6 * scale, z * scale))
-			end
-		end
-
-	else -- Biped
-		local torso = makePart("Torso", Vector3.new(2, 2.2, 1.1) * scale, appearance.BodyColor, appearance.Material, model)
-		weld(root, torso, CFrame.new(0, 0, 0))
-		local head = makePart("Head", Vector3.new(1.5, 1.4, 1.4) * scale, appearance.BodyColor, appearance.Material, model)
-		weld(root, head, CFrame.new(0, 1.9 * scale, 0))
-		local eyeL = makePart("EyeL", Vector3.new(0.3, 0.3, 0.3) * scale, Color3.fromRGB(255, 220, 120), Enum.Material.Neon, model)
-		weld(root, eyeL, CFrame.new(-0.35 * scale, 2.0 * scale, -0.72 * scale))
-		local eyeR = makePart("EyeR", Vector3.new(0.3, 0.3, 0.3) * scale, Color3.fromRGB(255, 220, 120), Enum.Material.Neon, model)
-		weld(root, eyeR, CFrame.new(0.35 * scale, 2.0 * scale, -0.72 * scale))
-		for i, x in ipairs({ -1.4, 1.4 }) do
-			local arm = makePart("Arm" .. i, Vector3.new(0.7, 2, 0.7) * scale, appearance.AccentColor, appearance.Material, model)
-			weld(root, arm, CFrame.new(x * scale, 0, 0))
-		end
-		for i, x in ipairs({ -0.5, 0.5 }) do
-			local leg = makePart("Leg" .. i, Vector3.new(0.8, 2, 0.8) * scale, appearance.AccentColor, appearance.Material, model)
-			weld(root, leg, CFrame.new(x * scale, -2.1 * scale, 0))
-		end
-	end
-
-	return finishRig(definition, model, root, nil)
+local function roadAt(s: number): (RoadPoint, RoadPoint, number)
+	local at = math.clamp(s / STEP, 0, #road - 1)
+	local index = math.min(math.floor(at), #road - 2)
+	return road[index + 1], road[index + 2], at - index
 end
 
---[[
-	Everything shared by the placeholder builds and the articulated rigs:
-	collision and mass, the Humanoid, and the name/health billboard.
-
-	`hipHeight` is only supplied by articulated rigs, which know how far their
-	feet sit below the root. The placeholder builds leave it nil and keep the
-	Humanoid default.
-]]
-finishRig = function(
-	definition: EnemyConfig.EnemyDefinition,
-	model: Model,
-	root: BasePart,
-	hipHeight: number?
-): (Model, Humanoid, BasePart)
-	local scale = definition.Appearance.Scale
-
-	for _, descendant in ipairs(model:GetDescendants()) do
-		if descendant:IsA("BasePart") then
-			descendant.Anchored = false
-			descendant.CanCollide = descendant == root
-			descendant.Massless = descendant ~= root
-		end
-	end
-	root.CanCollide = true
-
-	local humanoid = Instance.new("Humanoid")
-	humanoid.MaxHealth = definition.Health
-	humanoid.Health = definition.Health
-	humanoid.WalkSpeed = definition.WalkSpeed
-	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-	humanoid.BreakJointsOnDeath = false
-	if hipHeight then
-		-- Without this the articulated rig sinks into the floor: its root sits
-		-- much higher above the feet than the old welded bodies did.
-		humanoid.HipHeight = hipHeight
-	end
-	humanoid.Parent = model
-
-	model.PrimaryPart = root
-
-	-- Name and health readout above the enemy.
-	local billboard = Instance.new("BillboardGui")
-	billboard.Name = "Info"
-	billboard.Size = UDim2.fromOffset(140, 34)
-	billboard.StudsOffsetWorldSpace = Vector3.new(0, 4 * scale, 0)
-	billboard.AlwaysOnTop = false
-	billboard.MaxDistance = 90
-	billboard.Adornee = root
-	billboard.Parent = root
-
-	local label = Instance.new("TextLabel")
-	label.Name = "Title"
-	label.Size = UDim2.new(1, 0, 0, 16)
-	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.GothamBold
-	label.TextSize = 13
-	label.TextColor3 = Color3.fromRGB(240, 243, 250)
-	label.TextStrokeTransparency = 0.4
-	label.Text = string.format("%s  Lv%d", definition.Name, definition.Level)
-	label.Parent = billboard
-
-	local track = Instance.new("Frame")
-	track.Name = "HealthTrack"
-	track.Size = UDim2.new(1, -12, 0, 5)
-	track.Position = UDim2.new(0, 6, 0, 20)
-	track.BackgroundColor3 = Color3.fromRGB(18, 20, 28)
-	track.BorderSizePixel = 0
-	track.Parent = billboard
-	Instance.new("UICorner").Parent = track
-
-	local fill = Instance.new("Frame")
-	fill.Name = "Fill"
-	fill.Size = UDim2.fromScale(1, 1)
-	fill.BackgroundColor3 = Color3.fromRGB(226, 76, 84)
-	fill.BorderSizePixel = 0
-	fill.Parent = track
-	Instance.new("UICorner").Parent = fill
-
-	return model, humanoid, root
-end
-
-local function updateHealthBar(record: EnemyRecord)
-	local billboard = record.Root:FindFirstChild("Info")
-	if not billboard then
-		return
-	end
-
-	local fill = billboard:FindFirstChild("HealthTrack") and billboard.HealthTrack:FindFirstChild("Fill")
-	if fill then
-		local ratio = if record.Humanoid.MaxHealth > 0 then record.Humanoid.Health / record.Humanoid.MaxHealth else 0
-		fill.Size = UDim2.fromScale(math.clamp(ratio, 0, 1), 1)
-	end
+--[[ Centre, sideways direction and lane offset at a distance along the road. ]]
+local function lanePoint(s: number, lane: number): (number, number)
+	local a, b, t = roadAt(s)
+	local p = a.P:Lerp(b.P, t)
+	local side = a.Side:Lerp(b.Side, t)
+	local width = if lane < 0 then a.Left + (b.Left - a.Left) * t else a.Right + (b.Right - a.Right) * t
+	return p.X + side.X * width * lane, p.Y + side.Y * width * lane
 end
 
 --========================================================================
--- Spawning
+-- Ground height, remembered per patch so 150 enemies do not mean 150 rays
 --========================================================================
 
-local function spawnAt(marker: BasePart, definition: EnemyConfig.EnemyDefinition)
-	local radius = marker:GetAttribute("Radius") or 20
-	local angle = math.random() * math.pi * 2
-	local distance = math.random() * radius
+local CELL = 2.5
+local heights: { [number]: number } = {}
 
-	local position = marker.Position + Vector3.new(math.cos(angle) * distance, 3, math.sin(angle) * distance)
+local function heightAt(x: number, y: number, z: number): number
+	local key = math.floor(x / CELL + 0.5) * 8192 + math.floor(z / CELL + 0.5)
+	local known = heights[key]
+	-- A very different height is another storey: do not trust the memory.
+	if known and math.abs(known - y) < 5 then
+		return known
+	end
+	local ground = groundBelow(x, y, z) or y
+	heights[key] = ground
+	return ground
+end
 
-	local model, humanoid, root = buildRig(definition)
-	model:PivotTo(CFrame.new(position))
-	model.Parent = folder
+--========================================================================
+-- Spawning, damage, death
+--========================================================================
 
-	CollectionService:AddTag(model, ENEMY_TAG)
+function EnemyService.Spawn(kind: string, options: SpawnOptions): Enemy?
+	local definition = EnemyConfig.Get(kind)
+	local entry = WaveConfig.Enemies[kind]
+	local typeNumber = table.find(WaveConfig.Order, kind)
+	if not definition or not entry or not typeNumber then
+		return nil
+	end
 
-	local record: EnemyRecord = {
-		Model = model,
-		Humanoid = humanoid,
-		Root = root,
-		Definition = definition,
-		Marker = marker,
-		HomePosition = position,
-		State = "Idle",
-		Target = nil,
-		LastAttackAt = 0,
-		DamageBy = {},
+	repeat
+		nextId = nextId % 65535 + 1
+	until not enemies[nextId]
+
+	local s = random:NextNumber(0, 10)
+	local lane = random:NextNumber(-1, 1)
+	local x, z = lanePoint(s, lane)
+	local health = math.max(1, math.floor(definition.Health * options.Health + 0.5))
+	local enemy: Enemy = {
+		Id = nextId, Kind = kind, TypeNumber = typeNumber, Definition = definition,
+		X = x, Y = heightAt(x, road[1].Y, z), Z = z, Yaw = 0,
+		-- A little variety, or a wave marches like one block.
+		Speed = definition.WalkSpeed * options.Speed * random:NextNumber(0.88, 1.12),
+		Radius = entry.Radius, Aggro = entry.Aggro,
+		Health = health, MaxHealth = health, Damage = definition.Damage * options.Damage,
+		State = "March", S = s, Lane = lane,
+		Target = nil, ChaseUntil = 0, IgnoreUntil = 0, ThinkAt = os.clock() + random:NextNumber(0, 0.5),
+		NextSwingAt = 0, LandAt = nil, LandOn = nil, DamageBy = {},
+		Burn = 0, BurnBy = nil, NextBurnAt = 0, FrostUntil = 0, Slow = 0, Status = 0,
 	}
-
-	enemies[model] = record
-	markerCounts[marker] = (markerCounts[marker] or 0) + 1
-
-	humanoid.Died:Connect(function()
-		EnemyService.HandleDeath(record)
-	end)
+	enemies[enemy.Id] = enemy
+	alive += 1
+	EnemyNet.Push(events, EnemyNet.Op.Spawn, enemy.Id, typeNumber, enemy.X, enemy.Y, enemy.Z)
+	return enemy
 end
 
-local function populate()
-	local zone = Workspace:FindFirstChild("World")
-	if not zone then
-		return
-	end
-
-	for _, marker in ipairs(zone:GetDescendants()) do
-		if marker:IsA("BasePart") then
-			local enemyId = marker:GetAttribute("EnemyId")
-			if type(enemyId) == "string" then
-				local definition = EnemyConfig.Get(enemyId)
-				local maxAlive = marker:GetAttribute("MaxAlive") or 2
-
-				if definition and (markerCounts[marker] or 0) < maxAlive then
-					spawnAt(marker, definition)
-				end
-			end
-		end
+local function remove(enemy: Enemy)
+	if enemies[enemy.Id] == enemy then
+		enemies[enemy.Id] = nil
+		alive -= 1
+		EnemyNet.Push(events, EnemyNet.Op.Die, enemy.Id)
 	end
 end
 
---========================================================================
--- Damage and death
---========================================================================
-
---[[
-	Brief white flash on hit.
-
-	Guarded by a per-record flag rather than restoring from the live colour: at
-	high attack speeds two flashes can overlap, and reading the current colour
-	mid-flash would latch the enemy permanently white.
-]]
-local flashing: { [Model]: boolean } = {}
-
-function EnemyService.FlashHit(record: EnemyRecord)
-	if flashing[record.Model] then
-		return
-	end
-	flashing[record.Model] = true
-
-	-- A textured body ignores part colour, so it flashes with a highlight.
-	if record.Model:GetAttribute("Textured") then
-		local glow = Instance.new("Highlight")
-		glow.FillColor = Color3.fromRGB(255, 236, 236)
-		glow.FillTransparency = 0.35
-		glow.OutlineTransparency = 1
-		glow.DepthMode = Enum.HighlightDepthMode.Occluded
-		glow.Parent = record.Model
-		task.delay(0.09, function()
-			glow:Destroy()
-			flashing[record.Model] = nil
-		end)
-		return
-	end
-
-	local originals: { [BasePart]: Color3 } = {}
-	for _, descendant in ipairs(record.Model:GetDescendants()) do
-		if descendant:IsA("BasePart") and descendant.Transparency < 1 then
-			originals[descendant] = descendant.Color
-			descendant.Color = Color3.fromRGB(255, 236, 236)
-		end
-	end
-
-	task.delay(0.09, function()
-		for part, color in pairs(originals) do
-			if part.Parent then
-				part.Color = color
-			end
-		end
-		flashing[record.Model] = nil
-	end)
+function EnemyService.Get(id: any): Enemy?
+	return if type(id) == "number" then enemies[id] else nil
 end
 
---[[
-	Applies damage from `source` and returns the amount actually dealt after
-	the enemy's defense. Returns 0 if the enemy is already dead or unknown.
-]]
-function EnemyService.Damage(model: Model, rawDamage: number, source: Player?): number
-	local record = enemies[model]
-	if not record or record.Humanoid.Health <= 0 then
+--[[ The middle of its body, for range checks and damage numbers. ]]
+function EnemyService.Centre(enemy: Enemy): Vector3
+	return Vector3.new(enemy.X, enemy.Y + enemy.Definition.Appearance.Hitbox.Y / 2, enemy.Z)
+end
+
+--[[ Applies damage and returns what was really dealt. ]]
+function EnemyService.Damage(enemy: Enemy, raw: number, source: Player?): number
+	if enemies[enemy.Id] ~= enemy then
 		return 0
 	end
-
-	local dealt = EnemyConfig.ApplyDefense(rawDamage, record.Definition.Defense)
-	record.Humanoid.Health = math.max(record.Humanoid.Health - dealt, 0)
-
-	EnemyService.FlashHit(record)
-
-	-- Recoil, on articulated rigs only. A counter for the same reason as the
-	-- swing: repeated hits must each read as a change. The controller refuses
-	-- to let this interrupt a swing already in the air.
-	if record.Humanoid.Health > 0 and model:GetAttribute("Rig") ~= nil then
-		model:SetAttribute("FlinchSeq", ((model:GetAttribute("FlinchSeq") :: number?) or 0) + 1)
+	local dealt = EnemyConfig.ApplyDefense(raw, enemy.Definition.Defense)
+	enemy.Health -= dealt
+	if source then
+		enemy.DamageBy[source] = (enemy.DamageBy[source] or 0) + dealt
 	end
 
-	if source then
-		record.DamageBy[source] = (record.DamageBy[source] or 0) + dealt
+	if enemy.Health > 0 then
+		EnemyNet.Push(events, EnemyNet.Op.Hurt, enemy.Id, enemy.Health / enemy.MaxHealth)
+		return dealt
+	end
 
-		-- Taking a hit pulls aggro to whoever landed it.
-		if record.State == "Idle" then
-			record.Target = source
-			record.State = "Chase"
+	remove(enemy)
+	-- Whoever did the most damage gets the credit.
+	local best: Player? = nil
+	local most = 0
+	for player, amount in pairs(enemy.DamageBy) do
+		if amount > most and player.Parent then
+			best, most = player, amount
 		end
 	end
-
-	updateHealthBar(record)
+	if best then
+		EnemyService.EnemyKilled:Fire(best, enemy.Definition, Vector3.new(enemy.X, enemy.Y, enemy.Z), enemy.Kind)
+	end
 	return dealt
 end
 
-function EnemyService.HandleDeath(record: EnemyRecord)
-	if not enemies[record.Model] then
-		return
-	end
-
-	-- Reward whoever dealt the most damage.
-	local best: Player? = nil
-	local bestDamage = 0
-	for player, amount in pairs(record.DamageBy) do
-		if amount > bestDamage and player.Parent then
-			best = player
-			bestDamage = amount
+--[[ Enemies within `radius`, as a list safe to damage while looping. ]]
+function EnemyService.InRadius(position: Vector3, radius: number): { Enemy }
+	local found = {}
+	for _, enemy in pairs(enemies) do
+		if (EnemyService.Centre(enemy) - position).Magnitude <= radius + enemy.Radius then
+			table.insert(found, enemy)
 		end
 	end
-
-	if best then
-		EnemyService.EnemyKilled:Fire(best, record.Definition, record.Model)
-	end
-
-	enemies[record.Model] = nil
-	markerCounts[record.Marker] = math.max((markerCounts[record.Marker] or 1) - 1, 0)
-
-	local model = record.Model
-	local marker = record.Marker
-	local definition = record.Definition
-
-	task.delay(2, function()
-		if model.Parent then
-			model:Destroy()
-		end
-	end)
-
-	task.delay(definition.RespawnSeconds, function()
-		if folder and marker.Parent then
-			local maxAlive = marker:GetAttribute("MaxAlive") or 2
-			if (markerCounts[marker] or 0) < maxAlive then
-				spawnAt(marker, definition)
-			end
-		end
-	end)
+	return found
 end
 
---[[
-	Builds a rig from an EnemyConfig-shaped definition, without registering it
-	as an enemy.
-
-	Exposed for MinionService: summoned skeletons and knights are the same
-	construction problem as enemies, and duplicating eighty lines of welded
-	primitives to get a friendly one would guarantee the two drift apart.
-
-	The caller owns everything after this — parenting, AI, damage, cleanup.
-	Nothing here tags the model or adds it to the enemy table.
-]]
---[[ Registers the predicate above. Pass nil to clear it. ]]
-function EnemyService.SetHiddenCheck(fn: ((Player) -> boolean)?)
-	hiddenCheck = fn
+--[[ Is there open air between a point and an enemy? ]]
+function EnemyService.Visible(from: Vector3, enemy: Enemy): boolean
+	return Workspace:Raycast(from, EnemyService.Centre(enemy) - from, worldParams) == nil
 end
 
-function EnemyService.BuildRig(definition: any): (Model, Humanoid, BasePart)
-	return buildRig(definition)
+local function speedOf(enemy: Enemy): number
+	return if os.clock() < enemy.FrostUntil then enemy.Speed * (1 - enemy.Slow) else enemy.Speed
 end
 
---[[ The record for a model, or nil. Used by CombatService to validate targets. ]]
-function EnemyService.GetRecord(model: Model): EnemyRecord?
-	return enemies[model]
-end
-
-function EnemyService.IsEnemy(model: Instance): boolean
-	return model:IsA("Model") and enemies[model :: Model] ~= nil
+--[[ Where its feet will be in a moment, if it keeps going. ]]
+function EnemyService.Ahead(enemy: Enemy, seconds: number): Vector3
+	local go = if enemy.State == "Siege" or enemy.LandAt then 0 else speedOf(enemy) * seconds
+	return Vector3.new(enemy.X - math.sin(enemy.Yaw) * go, enemy.Y, enemy.Z - math.cos(enemy.Yaw) * go)
 end
 
 function EnemyService.CountAlive(): number
-	local count = 0
-	for _ in pairs(enemies) do
-		count += 1
+	return alive
+end
+
+--[[ Removes everything with no reward. Used when a run ends. ]]
+function EnemyService.ClearAll()
+	for _, enemy in pairs(table.clone(enemies)) do
+		remove(enemy)
 	end
-	return count
+end
+
+--[[ Registers what happens when an enemy lands a blow on the ward. ]]
+function EnemyService.SetSiegeHandler(handler: ((number) -> ())?)
+	siegeHandler = handler
+end
+
+--[[ Adds to the outgoing batch. CrystalService shares it, so a kill and its
+     crystal always arrive together. ]]
+function EnemyService.PushEvent(op: number, id: number, a: number?, b: number?, c: number?, d: number?)
+	EnemyNet.Push(events, op, id, a, b, c, d)
+end
+
+--[[ Everything alive, as spawn events, for a player who has just joined. ]]
+function EnemyService.List(): { number }
+	local batch: { number } = {}
+	for _, enemy in pairs(enemies) do
+		EnemyNet.Push(batch, EnemyNet.Op.Spawn, enemy.Id, enemy.TypeNumber, enemy.X, enemy.Y, enemy.Z)
+		if enemy.Status ~= 0 then
+			EnemyNet.Push(batch, EnemyNet.Op.Status, enemy.Id, enemy.Status)
+		end
+	end
+	return batch
 end
 
 --========================================================================
--- AI
+-- Thinking and moving
 --========================================================================
 
-local function nearestPlayer(position: Vector3, range: number): (Player?, number)
-	local closest: Player? = nil
-	local closestDistance = range
+-- Out of reach above or below: someone on the wall is not worth chasing.
+local MAX_CHASE_HEIGHT = 10
 
+type Prey = { Player: Player, Root: BasePart, Humanoid: Humanoid, Position: Vector3 }
+
+local function livingPlayers(): { Prey }
+	local list = {}
 	for _, player in ipairs(Players:GetPlayers()) do
 		local character = player.Character
 		local root = character and character:FindFirstChild("HumanoidRootPart")
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-
-		-- An Assassin mid-Vanish is skipped entirely, so enemies retarget as
-		-- though they had walked out of range.
-		local hidden = hiddenCheck ~= nil and hiddenCheck(player)
-
-		if root and humanoid and humanoid.Health > 0 and not hidden then
-			local distance = (root.Position - position).Magnitude
-			if distance < closestDistance then
-				closest = player
-				closestDistance = distance
-			end
+		if root and humanoid and humanoid.Health > 0 then
+			table.insert(list, { Player = player, Root = root :: BasePart, Humanoid = humanoid, Position = (root :: BasePart).Position })
 		end
 	end
-
-	return closest, closestDistance
+	return list
 end
 
-local function stepEnemy(record: EnemyRecord, now: number)
-	local humanoid = record.Humanoid
-	if humanoid.Health <= 0 then
+local function canSee(enemy: Enemy, position: Vector3): boolean
+	local from = Vector3.new(enemy.X, enemy.Y + 2.5, enemy.Z)
+	return Workspace:Raycast(from, position - from, worldParams) == nil
+end
+
+local function giveUp(enemy: Enemy, now: number)
+	enemy.Target = nil
+	enemy.IgnoreUntil = now + WaveConfig.IgnoreSeconds
+	-- Back to the nearest stretch of road, keeping any progress past it.
+	local best, bestDistance = enemy.S, math.huge
+	for i, point in ipairs(road) do
+		local distance = (point.P - Vector2.new(enemy.X, enemy.Z)).Magnitude
+		if distance < bestDistance then
+			best, bestDistance = (i - 1) * STEP, distance
+		end
+	end
+	enemy.S = best
+	enemy.State = "Return"
+end
+
+--[[ Slow decisions, twice a second each and never all on the same tick. ]]
+local function think(enemy: Enemy, now: number, prey: { Prey })
+	enemy.ThinkAt = now + 0.45 + random:NextNumber(0, 0.1)
+	local here = Vector3.new(enemy.X, enemy.Y + 2.5, enemy.Z)
+
+	if enemy.State == "Chase" then
+		for _, p in ipairs(prey) do
+			if p.Player == enemy.Target then
+				if now < enemy.ChaseUntil
+					and math.abs(p.Position.Y - here.Y) <= MAX_CHASE_HEIGHT * 1.5
+					and canSee(enemy, p.Position)
+				then
+					return
+				end
+				break
+			end
+		end
+		giveUp(enemy, now)
 		return
 	end
 
-	local position = record.Root.Position
-	local definition = record.Definition
+	if now < enemy.IgnoreUntil then
+		return
+	end
+	local closest: Prey? = nil
+	local closestDistance = enemy.Aggro
+	for _, p in ipairs(prey) do
+		local distance = (p.Position - here).Magnitude
+		if distance < closestDistance and math.abs(p.Position.Y - here.Y) <= MAX_CHASE_HEIGHT then
+			closest, closestDistance = p, distance
+		end
+	end
+	if closest and canSee(enemy, closest.Position) then
+		enemy.State = "Chase"
+		enemy.Target = closest.Player
+		enemy.ChaseUntil = now + WaveConfig.ChaseSeconds
+	end
+end
 
-	if record.State == "Idle" then
-		local player, _ = nearestPlayer(position, definition.AggroRange)
-		if player then
-			record.Target = player
-			record.State = "Chase"
+--[[
+	Starts a swing. The delay before it lands is the animation's own duration
+	times its impact phase, both read from EnemyAnimation, so the hit cannot
+	drift away from the picture.
+]]
+local function swing(enemy: Enemy, now: number, target: Player?)
+	if now < enemy.NextSwingAt then
+		return
+	end
+	local poses = EnemyAnimation.Get(enemy.Kind)
+	enemy.NextSwingAt = now + math.max(enemy.Definition.AttackCooldown, poses.AttackDuration)
+	enemy.LandAt = now + poses.AttackDuration * poses.AttackImpactPhase
+	enemy.LandOn = target
+	EnemyNet.Push(events, EnemyNet.Op.Swing, enemy.Id)
+end
+
+local function land(enemy: Enemy, now: number, prey: { Prey })
+	enemy.LandAt = nil
+	if not enemy.LandOn then
+		if siegeHandler then
+			siegeHandler(enemy.Damage)
 		end
 		return
 	end
-
-	-- Leash: too far from home, go back and drop aggro.
-	if (position - record.HomePosition).Magnitude > definition.LeashRange then
-		record.State = "Return"
-		record.Target = nil
-	end
-
-	if record.State == "Return" then
-		humanoid:MoveTo(record.HomePosition)
-		if (position - record.HomePosition).Magnitude < 6 then
-			record.State = "Idle"
-			-- Heal on leash so a player cannot whittle enemies down by kiting.
-			humanoid.Health = humanoid.MaxHealth
-			record.DamageBy = {}
-			updateHealthBar(record)
+	for _, p in ipairs(prey) do
+		if p.Player == enemy.LandOn then
+			-- Checked again at impact, so stepping back dodges it.
+			local gap = (p.Position - Vector3.new(enemy.X, enemy.Y + 2.5, enemy.Z)).Magnitude
+			if gap <= enemy.Definition.AttackRange + 2.5 and now >= (safeUntil[p.Player] or 0) then
+				safeUntil[p.Player] = now + HIT_GRACE
+				p.Humanoid:TakeDamage(enemy.Damage)
+			end
+			return
 		end
+	end
+end
+
+local function face(enemy: Enemy, dx: number, dz: number, dt: number)
+	if dx * dx + dz * dz < 0.01 then
 		return
 	end
+	local want = math.atan2(-dx, -dz)
+	local turn = (want - enemy.Yaw + math.pi) % (2 * math.pi) - math.pi
+	enemy.Yaw += turn * math.min(1, 9 * dt)
+end
 
-	local target = record.Target
-	local character = target and target.Character
-	local targetRoot = character and character:FindFirstChild("HumanoidRootPart")
-	local targetHumanoid = character and character:FindFirstChildOfClass("Humanoid")
-
-	if not targetRoot or not targetHumanoid or targetHumanoid.Health <= 0 then
-		record.State = "Return"
-		record.Target = nil
-		return
+local function step(enemy: Enemy, now: number, dt: number, prey: { Prey })
+	if now >= enemy.ThinkAt then
+		think(enemy, now, prey)
+	end
+	if enemy.LandAt and now >= enemy.LandAt then
+		land(enemy, now, prey)
 	end
 
-	local toTarget = (targetRoot :: BasePart).Position - position
-	local distance = toTarget.Magnitude
-
-	if distance > definition.AggroRange * 1.6 then
-		record.State = "Return"
-		record.Target = nil
-		return
-	end
-
-	if distance <= definition.AttackRange then
-		-- In range: stop and swing on cooldown.
-		humanoid:MoveTo(position)
-
-		if now - record.LastAttackAt >= definition.AttackCooldown then
-			record.LastAttackAt = now
-
-			-- Face the target so the hit reads.
-			record.Root.CFrame = CFrame.lookAt(position, Vector3.new(targetRoot.Position.X, position.Y, targetRoot.Position.Z))
-
-			--[[
-				Tell the clients to play the swing: one attribute, rather than
-				replicating every joint every frame.
-
-				A COUNTER, not a string. Setting an attribute to nil and back to
-				"Attack" in the same frame nets to no change, so the second and
-				every later swing would never replicate. An incrementing number
-				always differs from the last one.
-
-				`record.Model`, not `model` — there is no `model` local in this
-				function, and indexing the nil global threw on every swing.
-			]]
-			local m = record.Model
-			local rigName = m:GetAttribute("Rig") :: string?
-			local articulated = rigName ~= nil
-			if articulated then
-				m:SetAttribute("AttackSeq", ((m:GetAttribute("AttackSeq") :: number?) or 0) + 1)
-			end
-
-			--[[
-				Damage lands when the WEAPON LANDS, not when the swing starts.
-				The delay is the animation's own duration times its impact
-				phase, both read from EnemyAnimation so the hit cannot drift
-				away from the picture.
-
-				PER RIG, because the animations differ in both length and shape:
-				the goblin's overhead chop connects halfway through a 1.05s
-				swing, the skeleton's horizontal slash at 46% of a 1.15s one.
-				Using one rig's numbers for the other lands the hit visibly
-				early or late.
-
-				A swing is now roughly half a second of real time, so
-				everything is re-checked at impact rather than trusted from
-				when it started: the enemy may have died, the player may have
-				died, respawned, or simply walked out of reach. That last one
-				is deliberate — backing off mid-swing should dodge the blow.
-
-				Welded rigs have no animation to wait for, so they hit at once
-				exactly as before.
-			]]
-			-- Non-nil here: the guard above returns early without a target.
-			local swingTarget = target :: Player
-			local function land()
-				if enemies[m] ~= record or record.Humanoid.Health <= 0 then
-					return
+	local goalX, goalZ = enemy.X, enemy.Z
+	if enemy.State == "Chase" then
+		for _, p in ipairs(prey) do
+			if p.Player == enemy.Target then
+				local dx, dz = p.Position.X - enemy.X, p.Position.Z - enemy.Z
+				if math.sqrt(dx * dx + dz * dz) <= enemy.Definition.AttackRange * 0.85 then
+					face(enemy, dx, dz, dt)
+					swing(enemy, now, p.Player)
+				else
+					goalX, goalZ = p.Position.X, p.Position.Z
 				end
-				local character = swingTarget.Character
-				local hitHumanoid = character and character:FindFirstChildOfClass("Humanoid")
-				local hitRoot = character and character:FindFirstChild("HumanoidRootPart")
-				if not hitHumanoid or not hitRoot or hitHumanoid.Health <= 0 then
-					return
-				end
-				-- A little slack so a normal step does not make every swing whiff.
-				local reach = definition.AttackRange + 2.5
-				if ((hitRoot :: BasePart).Position - record.Root.Position).Magnitude > reach then
-					return
-				end
-				hitHumanoid:TakeDamage(definition.Damage)
-			end
-
-			if articulated then
-				local poses = EnemyAnimation.Get(rigName)
-				task.delay(poses.AttackDuration * poses.AttackImpactPhase, land)
-			else
-				land()
+				break
 			end
 		end
 	else
-		humanoid:MoveTo((targetRoot :: BasePart).Position)
+		if enemy.S >= roadLength - WaveConfig.SiegeReach then
+			enemy.State = "Siege"
+			swing(enemy, now, nil)
+		end
+		goalX, goalZ = lanePoint(enemy.S + 6, enemy.Lane)
+		if enemy.State == "Siege" and enemy.S >= roadLength - 1 then
+			local out = WaveConfig.WardFacing
+			face(enemy, -out.X, -out.Z, dt)
+			goalX, goalZ = enemy.X, enemy.Z
+		end
+	end
+
+	-- Planted while a blow is in the air.
+	if not enemy.LandAt then
+		local dx, dz = goalX - enemy.X, goalZ - enemy.Z
+		local distance = math.sqrt(dx * dx + dz * dz)
+		if distance > 0.3 then
+			local move = math.min(distance, speedOf(enemy) * dt)
+			enemy.X += dx / distance * move
+			enemy.Z += dz / distance * move
+			face(enemy, dx, dz, dt)
+		end
 	end
 end
 
-local function startAI()
-	task.spawn(function()
-		while true do
-			task.wait(AI_INTERVAL)
+--[[
+	Elbow room, then keep everyone on the road. Uses a grid so each enemy only
+	looks at its neighbours.
+]]
+local GRID = 4
+local function settle(dt: number)
+	local cells: { [number]: { Enemy } } = {}
+	for _, enemy in pairs(enemies) do
+		local key = math.floor(enemy.X / GRID) * 8192 + math.floor(enemy.Z / GRID)
+		local cell = cells[key]
+		if cell then
+			table.insert(cell, enemy)
+		else
+			cells[key] = { enemy }
+		end
+	end
 
-			local now = os.clock()
-			local players = Players:GetPlayers()
-
-			if #players > 0 then
-				for model, record in pairs(enemies) do
-					if not model.Parent then
-						enemies[model] = nil
-						continue
-					end
-
-					local ok, err = pcall(stepEnemy, record, now)
-					if not ok then
-						log:Warn("AI error on %s: %s", record.Definition.Id, tostring(err))
+	for _, enemy in pairs(enemies) do
+		local cx, cz = math.floor(enemy.X / GRID), math.floor(enemy.Z / GRID)
+		local pushX, pushZ = 0, 0
+		for gx = cx - 1, cx + 1 do
+			for gz = cz - 1, cz + 1 do
+				for _, other in ipairs(cells[gx * 8192 + gz] or {}) do
+					if other ~= enemy then
+						local dx, dz = enemy.X - other.X, enemy.Z - other.Z
+						local distance = math.sqrt(dx * dx + dz * dz)
+						local want = enemy.Radius + other.Radius
+						if distance < want then
+							if distance < 0.05 then
+								dx, dz, distance = enemy.Id - other.Id, 0.5, math.abs(enemy.Id - other.Id) + 0.5
+							end
+							local push = (want - distance) / want / distance
+							pushX += dx * push
+							pushZ += dz * push
+						end
 					end
 				end
 			end
 		end
-	end)
+		local strength = math.min(1, 7 * dt)
+		enemy.X += math.clamp(pushX * 1.6, -2, 2) * strength
+		enemy.Z += math.clamp(pushZ * 1.6, -2, 2) * strength
+
+		if enemy.State ~= "Chase" then
+			local a, b, t = roadAt(enemy.S)
+			local centre = a.P:Lerp(b.P, t)
+			local dx, dz = enemy.X - centre.X, enemy.Z - centre.Y
+			enemy.S = math.clamp(enemy.S + dx * a.Along.X + dz * a.Along.Y, 0, roadLength)
+			local off = dx * a.Side.X + dz * a.Side.Y
+			local low, high = -a.Left, a.Right
+			if off >= low and off <= high then
+				if enemy.State == "Return" then
+					enemy.State = "March"
+					enemy.Lane = if off < 0 then off / a.Left else off / a.Right
+				end
+			elseif enemy.State ~= "Return" then
+				local fix = math.clamp(off, low, high) - off
+				enemy.X += a.Side.X * fix
+				enemy.Z += a.Side.Y * fix
+			end
+		end
+
+		-- Climbs and drops are eased, so steps read as steps and not teleports.
+		local ground = heightAt(enemy.X, enemy.Y, enemy.Z)
+		enemy.Y += (ground - enemy.Y) * math.min(1, 12 * dt)
+	end
+end
+
+local function send()
+	local moved = Remotes.Get("EnemyMoved") :: any
+	local happened = Remotes.Get("EnemyEvents") :: RemoteEvent
+
+	if #events > 0 then
+		local batch = events
+		events = {}
+		happened:FireAllClients(batch)
+	end
+	local list = {}
+	for _, enemy in pairs(enemies) do
+		table.insert(list, enemy)
+	end
+	for _, packet in ipairs(EnemyNet.PackMoves(list :: any)) do
+		moved:FireAllClients(packet)
+	end
+end
+
+--========================================================================
+-- Bodies
+--========================================================================
+
+--[[
+	Clients cannot see ServerStorage, so copies of the sculpted bodies are put in
+	ReplicatedStorage while the game runs. The originals are never touched.
+]]
+local function shareBodies()
+	local old = ReplicatedStorage:FindFirstChild("EnemyBodies")
+	if old then
+		old:Destroy()
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "EnemyBodies"
+
+	local models = ServerStorage:FindFirstChild("EnemyModels")
+	for _, kind in ipairs(WaveConfig.Order) do
+		local template = models and models:FindFirstChild(kind)
+		local definition = EnemyConfig.Get(kind)
+		if template and template:IsA("Model") and template.PrimaryPart and definition then
+			local body = template:Clone()
+			body:SetAttribute("Rig", kind)
+			for _, part in ipairs(body:GetDescendants()) do
+				if part:IsA("BasePart") then
+					part.Anchored = false
+					part.CanCollide = false
+					part.CanTouch = false
+					part.CanQuery = false
+					part.Massless = true
+				end
+			end
+			local root = body.PrimaryPart :: BasePart
+			root.Anchored = true
+			root.Transparency = 1
+
+			-- The one part bullets can hit; the sculpted parts are too fiddly.
+			local hitbox = Instance.new("Part")
+			hitbox.Name = "Hitbox"
+			hitbox.Size = definition.Appearance.Hitbox
+			hitbox.Transparency = 1
+			hitbox.CanCollide = false
+			hitbox.CanTouch = false
+			hitbox.CanQuery = true
+			hitbox.Massless = true
+			local weld = Instance.new("Weld")
+			weld.C0 = CFrame.new(definition.Appearance.HitboxOffset or Vector3.zero)
+			weld.Part0 = root
+			weld.Part1 = hitbox
+			weld.Parent = hitbox
+			hitbox.Parent = body
+			body.Parent = folder
+		else
+			log:Warn("ServerStorage.EnemyModels.%s is missing; it will be invisible", kind)
+		end
+	end
+	folder.Parent = ReplicatedStorage
 end
 
 --========================================================================
@@ -759,28 +692,35 @@ function EnemyService.Start()
 	end
 	started = true
 
-	local existing = Workspace:FindFirstChild("Enemies")
-	if existing then
-		existing:Destroy()
-	end
+	shareBodies()
+	surveyRoad()
 
-	local container = Instance.new("Folder")
-	container.Name = "Enemies"
-	container.Parent = Workspace
-	folder = container
+	Players.PlayerRemoving:Connect(function(player)
+		safeUntil[player] = nil
+	end)
 
-	populate()
-	startAI()
-
-	-- Top up population periodically in case a marker was added at runtime.
 	task.spawn(function()
+		local last = os.clock()
 		while true do
-			task.wait(15)
-			populate()
+			task.wait(1 / EnemyNet.Rate)
+			local now = os.clock()
+			local dt = math.min(now - last, 0.25)
+			last = now
+
+			ignoreCharacters()
+			local prey = livingPlayers()
+			for _, enemy in pairs(table.clone(enemies)) do
+				local ok, err = pcall(step, enemy, now, dt, prey)
+				if not ok then
+					log:Warn("AI error on %s: %s", enemy.Kind, tostring(err))
+				end
+			end
+			settle(dt)
+			send()
 		end
 	end)
 
-	log:Info("started (%d definitions, %d spawned)", EnemyConfig.Count(), EnemyService.CountAlive())
+	log:Info("started (road of %d studs)", roadLength)
 end
 
 return EnemyService

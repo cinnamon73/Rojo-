@@ -19,6 +19,9 @@ local Logger = require(Modules.Logger)
 local Remotes = require(Modules.Remotes)
 local Signal = require(Modules.Signal)
 
+local Config = ReplicatedStorage:WaitForChild("Config")
+local ClassConfig = require(Config.ClassConfig)
+
 local log = Logger.new("Client")
 local player = Players.LocalPlayer
 
@@ -29,6 +32,30 @@ Client.Profile = nil :: any
 
 --[[ Fires with the new profile whenever the server pushes an update. ]]
 Client.ProfileChanged = Signal.new()
+
+--[[
+	This run's class, guns, powers, upgrades and card offer, as last told by the
+	server. Class is nil and Guns empty until a class is picked.
+]]
+Client.Loadout = {
+	Run = 0,
+	Class = nil,
+	Guns = {},
+	Powers = {},
+	Upgrades = {},
+	Picks = 0,
+	Offer = nil,
+	Kills = 0,
+} :: any
+-- Is the class's F ability running? AbilityController says.
+Client.Boosted = false
+Client.Stats = ClassConfig.Stats(Client.Loadout, false)
+Client.LoadoutChanged = Signal.new()
+
+function Client.SetBoosted(on: boolean)
+	Client.Boosted = on
+	Client.Stats = ClassConfig.Stats(Client.Loadout, on)
+end
 
 local function main()
 	log:Info("starting client for %s...", player.Name)
@@ -46,6 +73,15 @@ local function main()
 		Client.ProfileChanged:Fire(profile)
 	end)
 
+	;(Remotes.Get("LoadoutUpdated") :: RemoteEvent).OnClientEvent:Connect(function(loadout)
+		if type(loadout) ~= "table" then
+			return
+		end
+		Client.Loadout = loadout
+		Client.Stats = ClassConfig.Stats(loadout, Client.Boosted)
+		Client.LoadoutChanged:Fire()
+	end)
+
 	-- Toasts and the global banner are wired to real UI in Phase 8. Logging
 	-- them now means the server side is testable before the UI exists.
 	notify.OnClientEvent:Connect(function(payload)
@@ -61,16 +97,17 @@ local function main()
 	local Controllers = script.Parent:WaitForChild("Controllers")
 
 	require(Controllers.UIController).Start(Client)
-	require(Controllers.CombatController).Start(Client)
 	require(Controllers.AtmosphereController).Start(Client)
-	require(Controllers.FXController).Start(Client)
-	require(Controllers.StanceController).Start(Client)
-	require(Controllers.SprintController).Start()
+	require(Controllers.CameraController).Start()
+	require(Controllers.ViewModelController).Start()
+	require(Controllers.MovementController).Start(Client)
+	require(Controllers.GunController).Start(Client)
 	require(Controllers.AbilityController).Start(Client)
-	require(Controllers.ClassSelectController).Start(Client)
-	-- Poses the articulated enemy rigs locally; takes no Client handle because
-	-- it reads the world rather than any remote.
-	require(Controllers.EnemyAnimationController).Start()
+	require(Controllers.FXController).Start()
+	require(Controllers.PowerController).Start(Client)
+	require(Controllers.RunHudController).Start(Client)
+	require(Controllers.MinimapController).Start()
+	require(Controllers.HordeController).Start()
 
 	log:Info("client ready")
 end

@@ -1,10 +1,11 @@
 # RNG: ARMORY
 
-**Medieval co-op wave survival / village defense**, built in Roblox.
+**A co-op, first-person gun roguelike in a medieval town**, built in Roblox.
 
-Hold a walled village against waves that come up the road from the wilds beyond
-the gate. Fight on the ground, on the wall-walk and at the choke point; recover
-between waves; go back out for the boss.
+Waves march out of the forest, up the streets and at the castle. Stop them with
+guns, a grappling hook and upgrades earned by levelling up, for as long as the
+castle stands. The brief and the controls are in
+[docs/GUN_ROGUELIKE.md](docs/GUN_ROGUELIKE.md).
 
 > ### This design is not locked
 >
@@ -24,24 +25,28 @@ between waves; go back out for the boss.
 
 The **world is built to a good standard**: a walled town you can walk through,
 climb and defend, one gate, and a hostile forest with paths running out of it.
-The **systems are the rough half**, and waves do not exist yet.
+The **run loop is new**: waves, guns, cards and the grapple all exist, and none
+of it has been balanced by real players yet.
 
 | System | State |
 |---|---|
 | World | Walled town, castle and a dark forest zone on voxel terrain. 9,333 parts, 344 light sources |
-| Combat | 7 enemy types, aggro/chase/attack/leash AI, crits, melee combos, ranged aim-zoom |
-| Enemies | **4 of the 7 remade** — Goblin, Slime, Skeleton and Wolf are sculpted models with their own idle, movement, attack and hit reaction. The other three are still blocks that cannot move |
-| Classes | 8 classes across 3 tiers plus a paid one. A class **is** the loadout |
-| Weapons | The weapon carries the combo, stance, walk and ability (`WeaponConfig`) |
-| Movement | Hold **Shift** to sprint at 1.5x class speed |
-| Abilities | One per class, implemented in `AbilityService` |
-| Minions | Necromancer and King summon squads via `MinionService` |
-| Enemy spawning | Attribute-driven — any part with an `EnemyId` becomes a spawner |
+| Waves | Hordes of up to 150 at once march to the castle gate with no break between waves; the run ends when the ward falls |
+| Levels | Enemies drop crystals; the team shares the experience; each level is a card for everyone |
+| Guns | 7 guns modelled in Blender, each with its own firing, reload and draw animation. Carry up to 8 at once, repeats allowed, all firing together |
+| Powers | Fireball, chain lightning, mortar arm and saw arm: they show on screen as extra hands and arms and fire by themselves when charged |
+| Classes | Scout, Sheriff, Gunner and Warlock, picked at the start of each run: a first gun, a passive and an F ability |
+| Elements | Guns can come with fire, frost or shock; four spell books, each a gun built round a book, take a gun slot |
+| Upgrades | 24 stacking upgrades; some appear only when they would be useful |
+| Minimap | Round, top left, turns with you: road, buildings, enemies, crystals, teammates and the castle |
+| Movement | Fast momentum-keeping run, **Shift** sprint, double jump; the Scout holds **F** to grapple |
+| Combat | 4 enemy types that march, chase and siege; crits, piercing, explosions |
+| Enemies | **4 of the 7 remade** — Goblin, Slime, Skeleton and Wolf are sculpted models with their own idle, movement, attack and hit reaction. The other three are still blocks and are not used |
 | Data & saving | DataStore with session locking, retry/backoff, autosave, shutdown flush |
 | Atmosphere | Fog and ambient blended by player position, village vs wilds |
 | Anti-exploit | Server decides every outcome; token-bucket limits on all remotes |
 
-**Not built yet:** waves themselves, the boss fight, objectives, defenses,
+**Not built yet:** boss attacks of its own, defenses, a use for coins, real
 audio, monetization.
 
 **Enemies are being redone one at a time**, each with a new body and its own
@@ -49,22 +54,19 @@ animations made from scratch. Done: Goblin, Slime, Skeleton, Wolf. Still to do:
 Goblin Warrior, Elite Goblin, Goblin King.
 
 **Enemy bodies live in the place, not in this repo**, under
-`ServerStorage.EnemyModels`. Do not delete that folder: without it every remade
-enemy falls back to a blocky placeholder.
+`ServerStorage.EnemyModels`. Do not delete that folder: without it the horde
+is invisible.
 
 **Rolling is gone.** `RNGService`, `EquipmentService`, `ItemConfig`,
 `ItemInstance`, `RarityConfig`, `ModifierConfig`, `MultiplierConfig` and the
 roll, inventory and gear controllers are deleted. Do not reintroduce them — if
 the game wants a reward economy, design one around waves.
 
-**There is no levelling.** Kills pay coins only. Tiers describe how complex a
-class is to play; every class is free except the King.
-
-**Joining is a menu.** `ClassService` sets `CharacterAutoLoads = false`, so a
-player gets no character until they pick a class. Nothing else spawns them.
+**The eight melee classes are gone too**, with their weapons, minions and join menu.
+The four gun classes in `ClassConfig` are new and share nothing with them. Levels last one run; kills pay coins.
 
 **Still open:** whether zone travel and zone gates survive at all, and what
-actually rewards holding the wall.
+coins are for.
 
 ---
 
@@ -132,12 +134,11 @@ any attack on the town.
 | Skeleton camp | A mossy crypt against the cliff |
 | Wolf den | A den on a hillside among bones and boulders |
 | Slime pool | Dark swirling slime, a giant horned skull, a slimefall and glowing mushrooms |
-| Boss arena | Built, but nothing spawns in it yet |
+| Boss arena | Built, but unused: there is no boss yet |
 | Zone 2 gate | Decorative; carries `RequiresPower = 1200`, which nothing reads |
 
-Spawn markers: **Slime x4, Wolf x5, Goblin x3, GoblinWarrior x2, Skeleton x2,
-EliteGoblin x1**, up to 51 enemies alive, plus a `BossSpawn` carrying
-`BossId = "GoblinKing"`.
+The old spawn markers are still here, but nothing reads them. Waves start on the
+road just south of the gate.
 
 ---
 
@@ -181,7 +182,7 @@ Two traps documented in that config: an `Atmosphere` object **overrides legacy
 
 **Fog density is tested, not guessed.** An early profile at
 `Density 0.72 / Offset 0.40` hid everything past about 40 studs, which made
-enemies invisible at `CombatController`'s 95-stud reach. Village now runs `0.38 / 0.02`, a little brighter than the forest, and Wilds
+enemies invisible at fighting range. Village now runs `0.38 / 0.02`, a little brighter than the forest, and Wilds
 `0.54 / 0.02`. `Offset` is the dial that pulls fog
 toward the camera, so it stays near zero and density can carry the distance.
 The test: reference blocks at 30/60/90/95 studs down the road from the gate,
@@ -215,26 +216,22 @@ it only adds missing floors and never wipes.
 
 ## Architecture in short
 
-The server decides everything that matters — class selection, currency, damage,
-abilities, rewards. The client requests and displays; it never determines an
+The server decides everything that matters — guns owned, ammo, damage, cards,
+currency, castle health. The client requests and displays; it never determines an
 outcome. Anything a designer might reasonably want to tune lives in
 `src/shared/Config/`, not in gameplay code. Full detail in [CLAUDE.md](CLAUDE.md).
 
 ```
 src/shared/   -> ReplicatedStorage      configs, shared modules, remote manifest
-src/server/   -> ServerScriptService    services (Class, Ability, Minion, Combat, Enemy, Data, …)
-src/client/   -> StarterPlayerScripts   controllers (ClassSelect, Ability, Combat, Sprint, FX, UI, …)
+src/server/   -> ServerScriptService    services (Wave, Loadout, Combat, Enemy, Character, Data, …)
+src/client/   -> StarterPlayerScripts   controllers (Movement, Camera, Gun, RunHud, FX, UI, …)
 tools/        -> not synced             one-off world scripts
 RNGArmory.rbxl                          backup snapshot of the world
 ```
 
-**The world and the combat system meet at exactly one place: attributes.**
-`EnemyService` walks every descendant of `Workspace.World` and spawns from any
-`BasePart` carrying an `EnemyId` string attribute, reading `MaxAlive` and
-`Radius` alongside it. Nothing is matched by name and no folder path is
-hardcoded — so a zone can be torn down and rebuilt freely, and **wave spawners
-are a change to *when* it spawns rather than *how***. A typo'd `EnemyId` fails
-silently. See CLAUDE.md, "The enemy spawn contract".
+**The world and the waves meet in `WaveConfig`**: the road enemies walk and the
+castle gate they attack are coordinates there. Move a street or the gate and
+those need redoing.
 
 ---
 
@@ -358,27 +355,25 @@ lock. Studio uses a stable job id and a 20-second lock timeout so this should
 clear itself within a minute; if it persists the DataStore is genuinely
 unreachable.
 
-**Enemies spawn but never move.** They only step while at least one player is in
-the server, and they leash back to their marker if pulled too far.
+**There are no enemies in Workspace on the server.** That is by design: they are
+data there and each client draws its own, in `Workspace.Horde`.
 
 **Enemies move around but never animate.** Three separate causes, in the order
 worth checking. First, only **Goblin**, **Slime**, **Skeleton** and **Wolf** can animate —
-goblin warriors, elites and the king are still welded blocks. Second, nothing
+the rest are welded blocks and are not used. Second, nothing
 animates past **220 studs** of the camera, so from the village spawn the whole
 zone looks frozen. Third, if a shared module
 failed to compile earlier in the Edit
 session, Roblox serves that cached failure to every later `require` — press
 Play, which gets a clean module cache, before believing anything is broken.
 
-**Only *some* enemies animate.** This was a real bug, fixed 21 Aug. Rigs were
-assembled once, a frame after the model appeared, and StreamingEnabled delivers
-the body over the following frames — so whether an enemy animated was a race.
-The controller now retries until the rig assembles. If it ever returns, look at
-`pending` in `EnemyAnimationController`.
-
-**Enemies are blocky again.** `ServerStorage.EnemyModels` is missing a model;
-the server output names which one. Restore it from Roblox's version history or
+**Enemies are invisible.** `ServerStorage.EnemyModels` is missing a model; the
+server output names which one. Restore it from Roblox's version history or
 `RNGArmory.rbxl`.
+
+**Guns look like plain bars.** `ServerStorage.GunBodies` is missing. With the game
+stopped, run this in the command bar to upload and rebuild it:
+`require(game.ServerScriptService.GunPublisher:Clone()).Run()`
 
 **Shift locks the camera instead of sprinting.** `EnableMouseLockOption` has
 been switched back on in `StarterPlayer`. It must be off.

@@ -27,11 +27,13 @@ local DataService = require(Services.DataService)
 local NetGuard = require(Services.NetGuard)
 local ReplicationService = require(Services.ReplicationService)
 local CharacterService = require(Services.CharacterService)
-local ClassService = require(Services.ClassService)
-local MinionService = require(Services.MinionService)
-local AbilityService = require(Services.AbilityService)
+local LoadoutService = require(Services.LoadoutService)
 local EnemyService = require(Services.EnemyService)
 local CombatService = require(Services.CombatService)
+local CrystalService = require(Services.CrystalService)
+local MapService = require(Services.MapService)
+local PowerService = require(Services.PowerService)
+local WaveService = require(Services.WaveService)
 
 local log = Logger.new("Bootstrap")
 
@@ -78,21 +80,21 @@ local function main()
 	-- 3. Replication, before any service that pushes state changes.
 	ReplicationService.Start()
 
-	-- 4. Character presentation, before equipment — equipping refreshes visuals
-	--    and needs the body already standardised.
+	-- 4. Bodies and collision groups. Everything that spawns a character or an
+	--    enemy needs both to exist already.
 	CharacterService.Start()
 
-	-- 5. Gameplay services. Classes before combat (combat reads class stats),
-	--    enemies before combat (combat subscribes to the kill signal).
-	ClassService.Start()
-	MinionService.Start()
+	-- 5. Gameplay. Loadouts before combat (combat asks them whether a shot was
+	--    legal), and waves last because they start the game.
+	LoadoutService.Start()
 	EnemyService.Start()
 	CombatService.Start()
-	-- Last of the gameplay services: it registers a hook on EnemyService and
-	-- reads class stats, so both must already be up.
-	AbilityService.Start()
+	CrystalService.Start()
+	PowerService.Start()
+	WaveService.Start()
+	MapService.Start() -- after WaveService, which makes RunState
 
-	-- 5. Answer any declared-but-unimplemented RemoteFunction so clients get a
+	-- 6. Answer any declared-but-unimplemented RemoteFunction so clients get a
 	--    clean refusal instead of an invoke that never returns. Must run last.
 	NetGuard.SealUnhandled()
 

@@ -49,6 +49,23 @@ AssetConfig.Images = {
 	PowerIcon = 0,
 }
 
+--[[
+	Sounds that ship inside Roblox itself, so they need no upload. Stand-ins:
+	the gunshot is the stock explosion played fast. { file, speed, volume }
+]]
+AssetConfig.Builtin = {
+	Shot = { "rbxasset://sounds/impact_explosion_03.mp3", 2.6, 0.32 },
+	Blast = { "rbxasset://sounds/impact_explosion_03.mp3", 1.1, 0.6 },
+	Grapple = { "rbxasset://sounds/action_jump.mp3", 1.7, 0.45 },
+	Cast = { "rbxasset://sounds/action_jump.mp3", 0.8, 0.35 },
+	Zap = { "rbxasset://sounds/impact_explosion_03.mp3", 3.6, 0.3 },
+	Ability = { "rbxasset://sounds/action_get_up.mp3", 1.25, 0.7 },
+	Reload = { "rbxasset://sounds/action_jump_land.mp3", 1.9, 0.5 },
+	Crystal = { "rbxasset://sounds/volume_slider.ogg", 1.9, 0.35 },
+	LevelUp = { "rbxasset://sounds/action_get_up.mp3", 0.9, 0.7 },
+	Pick = { "rbxasset://sounds/action_get_up.mp3", 1.6, 0.4 },
+} :: { [string]: { any } }
+
 AssetConfig.Volume = {
 	UI = 0.4,
 	Reveal = 0.6,

@@ -10,7 +10,8 @@
 	Balance intent for Verdant Fields: a level-1 player in starter gear kills a
 	Slime in a handful of hits, loses to a Goblin Warrior, and needs real
 	equipment before the Goblin King is survivable. Numbers below are tuned
-	against GameConfig.Combat baselines (5 base damage, 100 base health).
+	against the starting pistol (22 damage) and 100 player health. Waves scale
+	health and damage up from these; see WaveConfig.
 ]]
 
 export type EnemyAppearance = {
@@ -32,6 +33,13 @@ export type EnemyAppearance = {
 		its old body exactly as it was.
 	]]
 	Rig: string?,
+	--[[
+		What bullets hit, in studs, centred on the root. Required because every
+		sculpted body part has CanQuery off, so a bullet's raycast passes clean
+		through the model. EnemyService adds one invisible box this size.
+	]]
+	Hitbox: Vector3,
+	HitboxOffset: Vector3?,
 }
 
 export type EnemyDefinition = {
@@ -93,6 +101,7 @@ define({
 		-- Soft body from ServerStorage.EnemyModels, posed by SlimeMoves. Its bone
 		-- cage is measured in studs, so keep Scale at 1.
 		Rig = "Slime",
+		Hitbox = Vector3.new(4.6, 3.2, 4.6),
 		Build = "Blob",
 		BodyColor = Color3.fromRGB(120, 210, 140),
 		AccentColor = Color3.fromRGB(168, 240, 184),
@@ -122,6 +131,7 @@ define({
 		-- Articulated: sculpted body from ServerStorage.EnemyModels, posed by GoblinMoves.
 		-- `Build` is kept only as the fallback if the rig ever fails to load.
 		Rig = "Goblin",
+		Hitbox = Vector3.new(3.6, 5.4, 2.8),
 		Build = "Biped",
 		BodyColor = Color3.fromRGB(118, 158, 92),
 		AccentColor = Color3.fromRGB(84, 66, 48),
@@ -153,6 +163,7 @@ define({
 		-- Sculpted wolf: ServerStorage.EnemyModels.Wolf, posed by WolfMoves.
 		-- `Build` is kept only as the fallback if the rig ever fails to load.
 		Rig = "Wolf",
+		Hitbox = Vector3.new(3.2, 4.4, 6.2),
 		Build = "Quadruped",
 		BodyColor = Color3.fromRGB(112, 112, 122),
 		AccentColor = Color3.fromRGB(72, 72, 82),
@@ -189,6 +200,7 @@ define({
 		-- Sculpted hooded body from ServerStorage.EnemyModels, posed by SkeletonMoves.
 		-- `Build` is kept only as the fallback if the template is missing.
 		Rig = "Skeleton",
+		Hitbox = Vector3.new(3.2, 6.2, 2.6),
 		Build = "Biped",
 		BodyColor = Color3.fromRGB(226, 222, 206),
 		AccentColor = Color3.fromRGB(84, 80, 74),
@@ -217,6 +229,8 @@ define({
 	Appearance = {
 		Build = "Biped",
 		BodyColor = Color3.fromRGB(96, 134, 78),
+		Hitbox = Vector3.new(3.8, 5.8, 2.2) * 1.05,
+		HitboxOffset = Vector3.new(0, -0.25, 0) * 1.05,
 		AccentColor = Color3.fromRGB(158, 120, 60),
 		Material = Enum.Material.Metal,
 		Scale = 1.05,
@@ -243,6 +257,8 @@ define({
 	Appearance = {
 		Build = "Biped",
 		BodyColor = Color3.fromRGB(78, 112, 64),
+		Hitbox = Vector3.new(3.8, 5.8, 2.2) * 1.25,
+		HitboxOffset = Vector3.new(0, -0.25, 0) * 1.25,
 		AccentColor = Color3.fromRGB(212, 168, 76),
 		Material = Enum.Material.Metal,
 		Scale = 1.25,
@@ -273,6 +289,8 @@ define({
 	Appearance = {
 		Build = "Biped",
 		BodyColor = Color3.fromRGB(64, 104, 56),
+		Hitbox = Vector3.new(3.8, 5.8, 2.2) * 2.2,
+		HitboxOffset = Vector3.new(0, -0.25, 0) * 2.2,
 		AccentColor = Color3.fromRGB(226, 184, 84),
 		Material = Enum.Material.Metal,
 		Scale = 2.2,
@@ -301,14 +319,12 @@ end
 --[[
 	Damage an attack of `rawDamage` deals to this enemy.
 
-	Defense is a flat reduction with a floor, rather than a percentage: flat
-	reduction makes low-damage weapons feel genuinely bad against armoured
-	enemies, which is the point of upgrading. The floor keeps a badly
-	under-geared player from dealing literally nothing and being unable to
-	learn that they are under-geared.
+	A percentage, not a flat subtraction. Flat defense was fine for one sword
+	blow a second, but it would delete fast guns outright: an SMG round does 12,
+	and a Goblin Warrior's defense of 8 would eat two thirds of every one.
 ]]
 function EnemyConfig.ApplyDefense(rawDamage: number, defense: number): number
-	return math.max(rawDamage - defense, math.max(1, rawDamage * 0.1))
+	return math.max(1, rawDamage * 50 / (50 + defense))
 end
 
 return EnemyConfig

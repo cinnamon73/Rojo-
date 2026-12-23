@@ -6,8 +6,8 @@
 	a literal Color3 or UDim2 padding value; pull it from here so a visual pass
 	is one file instead of twenty.
 
-	Class colours are NOT duplicated here — they live in ClassConfig, because
-	they are game data (a class's weapon tint), not chrome.
+	Gun and card colours are NOT duplicated here — they live in GunConfig and
+	UpgradeConfig, because they are game data, not chrome.
 ]]
 
 local Theme = {}

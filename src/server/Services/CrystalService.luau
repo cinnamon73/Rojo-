@@ -1,0 +1,142 @@
+--!strict
+--[[
+	CrystalService — what enemies leave behind, and who has reached it.
+
+	Every kill drops a crystal. A player within pickup range takes it and the
+	whole team gains the experience. The server decides who reached what; clients
+	only draw them.
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Modules = ReplicatedStorage:WaitForChild("Modules")
+local Config = ReplicatedStorage:WaitForChild("Config")
+
+local EnemyNet = require(Modules.EnemyNet)
+local Logger = require(Modules.Logger)
+local Remotes = require(Modules.Remotes)
+local WaveConfig = require(Config.WaveConfig)
+
+local EnemyService = require(script.Parent.EnemyService)
+local LoadoutService = require(script.Parent.LoadoutService)
+local NetGuard = require(script.Parent.NetGuard)
+
+local log = Logger.new("CrystalService")
+
+local CrystalService = {}
+
+type Crystal = { Id: number, Position: Vector3, Value: number }
+
+local crystals: { [number]: Crystal } = {}
+local count = 0
+local nextId = 0
+
+-- Blue, green, red: worth more, looks richer.
+local function tierOf(value: number): number
+	return if value >= 10 then 3 elseif value >= 3 then 2 else 1
+end
+
+local function announce(crystal: Crystal)
+	local p = crystal.Position
+	EnemyService.PushEvent(EnemyNet.Op.Drop, crystal.Id, tierOf(crystal.Value), p.X, p.Y, p.Z)
+end
+
+local function drop(position: Vector3, value: number)
+	if count >= WaveConfig.MaxCrystals then
+		-- Nothing is lost: the nearest one already there grows instead.
+		local best: Crystal? = nil
+		local bestDistance = math.huge
+		for _, crystal in pairs(crystals) do
+			local distance = (crystal.Position - position).Magnitude
+			if distance < bestDistance then
+				best, bestDistance = crystal, distance
+			end
+		end
+		if best then
+			local before = tierOf(best.Value)
+			best.Value += value
+			if tierOf(best.Value) ~= before then
+				announce(best)
+			end
+		end
+		return
+	end
+
+	repeat
+		nextId = nextId % 65535 + 1
+	until not crystals[nextId]
+	local crystal: Crystal = { Id = nextId, Position = position, Value = value }
+	crystals[nextId] = crystal
+	count += 1
+	announce(crystal)
+end
+
+local function take(crystal: Crystal, player: Player?)
+	crystals[crystal.Id] = nil
+	count -= 1
+	EnemyService.PushEvent(EnemyNet.Op.Take, crystal.Id, if player then player.UserId else 0)
+end
+
+--[[ Clears the ground between runs. ]]
+function CrystalService.ClearAll()
+	for _, crystal in pairs(table.clone(crystals)) do
+		take(crystal, nil)
+	end
+end
+
+local function step()
+	local gained = 0
+	for _, player in ipairs(Players:GetPlayers()) do
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		local stats = LoadoutService.GetStats(player)
+		if root and humanoid and humanoid.Health > 0 and stats then
+			local reach = WaveConfig.PickupRadius * stats.PickupRange
+			local here = root.Position
+			for _, crystal in pairs(table.clone(crystals)) do
+				if (crystal.Position - here).Magnitude <= reach then
+					gained += crystal.Value
+					take(crystal, player)
+				end
+			end
+		end
+	end
+	if gained > 0 then
+		LoadoutService.AddExperience(gained)
+	end
+end
+
+local started = false
+
+function CrystalService.Start()
+	if started then
+		return
+	end
+	started = true
+
+	EnemyService.EnemyKilled:Connect(function(_, _, position: Vector3, kind: string)
+		drop(position, WaveConfig.Enemies[kind].Crystal)
+	end)
+
+	-- A client that has just joined asks once for everything already out there.
+	NetGuard.OnEvent("EnemySync", function(player)
+		local batch = EnemyService.List()
+		for _, crystal in pairs(crystals) do
+			local p = crystal.Position
+			EnemyNet.Push(batch, EnemyNet.Op.Drop, crystal.Id, tierOf(crystal.Value), p.X, p.Y, p.Z)
+		end
+		(Remotes.Get("EnemyEvents") :: RemoteEvent):FireClient(player, batch)
+	end)
+
+	task.spawn(function()
+		while true do
+			task.wait(0.1)
+			step()
+		end
+	end)
+	log:Info("started")
+end
+
+return CrystalService

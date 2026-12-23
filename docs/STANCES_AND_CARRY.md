@@ -1,3 +1,6 @@
+> **Superseded 22 December 2026.** Classes and melee weapons were removed; see
+> [GUN_ROGUELIKE.md](GUN_ROGUELIKE.md). Kept for the stance work it records.
+
 # Stances, carry and footwork — the brief
 
 ## The goal in one line

@@ -1,221 +1,202 @@
 --!strict
 --[[
-	ClassConfig — the eight defender classes.
+	ClassConfig — who you are for a run, picked before it starts.
 
-	Classes replaced rolled gear as the source of a player's power. You pick one
-	and it decides everything: stats, weapon, reach, and the one ability you
-	press. There is no equipment layer any more — a class IS the loadout.
+	A class is a starting gun, a passive that rewards building one way, and what
+	F does. Nothing is locked: any class can carry any gun. The passive and the
+	cards that turn up a little more often are what pull a run in a direction.
 
-	Tiers are a LABEL, not a gate. There is no levelling: every class is free
-	from the first join except the King, which is the one paid class. The tier
-	number describes complexity — a Tier 1 Archer is meant to stay viable next
-	to a Tier 3 Necromancer; higher tiers trade raw numbers for abilities that
-	change what the team can do.
-
-	COOLDOWN INTENT
-	---------------
-	Cooldowns were given as low/medium/high. Concrete values below, and one
-	deliberate departure worth arguing with:
-
-	Berserker's undying was specified as a MEDIUM cooldown. Ten seconds of
-	immortality on a medium timer is over 50% uptime — it stops reading as an
-	ultimate and becomes the class's resting state, which also removes every
-	reason for the team to protect the front line. It is set to 45s here. If you
-	want it back on a medium timer, cut the duration to about 4s instead.
-
-	BALANCE IS UNPROVEN. These numbers have never been played. They are a
-	starting point chosen to be internally consistent, not a tuned game.
+	ClassConfig.Stats turns a loadout into final numbers. Server and client both
+	call it, so what is on screen cannot drift from what the server enforces.
 ]]
 
-local WeaponConfig = require(script.Parent.WeaponConfig)
+local GunConfig = require(script.Parent.GunConfig)
+local UpgradeConfig = require(script.Parent.UpgradeConfig)
+
+type Stats = UpgradeConfig.Stats
+type Owned = { { Id: string } }
+type Carried = { Guns: Owned, Powers: Owned }
+
+export type Ability = {
+	Id: string,
+	Name: string,
+	Blurb: string,
+	Cooldown: number, -- 0 when something else keeps time, as the grapple does
+	Seconds: number, -- how long its effect lasts
+	Boost: ((stats: Stats) -> ())?, -- changes to the numbers while it lasts
+}
+
+export type Class = {
+	Id: string,
+	Name: string,
+	Gun: string,
+	Color: Color3,
+	Passive: string, -- for the picker
+	Apply: (stats: Stats, carried: Carried) -> (),
+	Status: (stats: Stats, carried: Carried) -> string, -- the passive right now, for the HUD
+	Ability: Ability,
+	-- How many times more often these cards turn up.
+	Favours: { [string]: number },
+}
 
 local ClassConfig = {}
 
---[[ Abilities belong to weapons now. Re-exported so older type references
-     (ClassConfig.Ability) still resolve to the one definition. ]]
-export type Ability = WeaponConfig.Ability
+ClassConfig.Default = "Scout"
+-- Anyone who has not picked by then gets their last class, or the default.
+ClassConfig.ChooseSeconds = 40
 
-export type ClassDefinition = {
-	Id: string,
-	Name: string,
-	Tier: number,
-	-- Free text, shown on the select screen: "Ranged", "Melee", "Summoner"...
-	Role: string,
-	Description: string,
+-- Scout: damage gained for every 1% of extra move speed.
+local DAMAGE_PER_SPEED = 0.01
+-- Sheriff: fire rate for every pistol carried.
+local RATE_PER_PISTOL = 0.15
+-- Gunner: rounds, over all magazines together, for each 1% of damage.
+local ROUNDS_PER_DAMAGE = 4
+-- Warlock: damage for every spell book and every power.
+local DAMAGE_PER_SPELL = 0.1
 
-	--[[ What the BODY is, not what it does. Damage, attack speed, reach, crit,
-	     the moveset and the ability all live on the weapon now
-	     (see WeaponConfig) — so picking up a different item genuinely changes
-	     how the class fights. ]]
-	Health: number,
-	MoveSpeed: number,
+ClassConfig.DashSpeed = 95
+ClassConfig.DashLift = 16
 
-	-- The item this class spawns holding. Everything offensive comes from it.
-	StartingWeapon: string,
+local function percent(share: number): string
+	return string.format("+%d%%", math.floor(share * 100 + 0.5))
+end
 
-	-- Banner and mannequin outfit colour on the class select screen.
-	ThemeColor: Color3,
-
-	-- King only. Everything else is free: there is no levelling and no unlock
-	-- ladder — tiers are a label describing complexity, not a gate.
-	RequiresGamepass: string?,
-}
-
---========================================================================
--- The roster
---========================================================================
-
-local definitions: { [string]: ClassDefinition } = {
-	--------------------------------------------------------------- tier 1
-	Archer = {
-		Id = "Archer",
-		Name = "Archer",
-		Tier = 1,
-		Role = "Ranged",
-		Description = "Steady damage from the wall. Rapidfire removes the reload entirely.",
-		Health = 100,
-		StartingWeapon = "Bow",
-		MoveSpeed = 16,
-		ThemeColor = Color3.fromRGB(96, 164, 96)
-	},
-
-	Swordsman = {
-		Id = "Swordsman",
-		Name = "Swordsman",
-		Tier = 1,
-		Role = "Melee",
-		Description = "Holds the line. The spin clears everything pressed against you.",
-		Health = 145,
-		StartingWeapon = "Sword",
-		MoveSpeed = 16,
-		ThemeColor = Color3.fromRGB(108, 132, 172)
-	},
-
-	--------------------------------------------------------------- tier 2
-	Berserker = {
-		Id = "Berserker",
-		Name = "Berserker",
-		Tier = 2,
-		Role = "Melee",
-		Description = "Walks into the middle of it. For ten seconds, nothing can put him down.",
-		Health = 170,
-		StartingWeapon = "Greataxe",
-		MoveSpeed = 17,
-		ThemeColor = Color3.fromRGB(178, 84, 64)
-	},
-
-	Musketeer = {
-		Id = "Musketeer",
-		Name = "Musketeer",
-		Tier = 2,
-		Role = "Ranged",
-		Description = "Trades fire rate for reach and a grenade that is almost always ready.",
-		Health = 110,
-		StartingWeapon = "Musket",
-		MoveSpeed = 16,
-		ThemeColor = Color3.fromRGB(140, 108, 72)
-	},
-
-	Assassin = {
-		Id = "Assassin",
-		Name = "Assassin",
-		Tier = 2,
-		Role = "Boss killer",
-		Description = "Poor against crowds, brutal against anything large. Vanishes to reposition.",
-		Health = 95,
-		StartingWeapon = "Dagger",
-		MoveSpeed = 19,
-		ThemeColor = Color3.fromRGB(84, 88, 108)
-	},
-
-	--------------------------------------------------------------- tier 3
-	Paladin = {
-		Id = "Paladin",
-		Name = "Paladin",
-		Tier = 3,
-		Role = "Spellcaster / Melee",
-		Description = "Plants a shield the horde has to break. Allies pass through it freely.",
-		Health = 190,
-		StartingWeapon = "PaladinBlade",
-		MoveSpeed = 15,
-		ThemeColor = Color3.fromRGB(214, 184, 100)
-	},
-
-	Necromancer = {
-		Id = "Necromancer",
-		Name = "Necromancer",
-		Tier = 3,
-		Role = "Summoner",
-		Description = "Weak alone. Raises six skeletons to hold a second front.",
-		Health = 105,
-		StartingWeapon = "NecroStaff",
-		MoveSpeed = 15,
-		ThemeColor = Color3.fromRGB(122, 86, 168)
-	},
-
-	--------------------------------------------------------------- paid
-	King = {
-		Id = "King",
-		Name = "King",
-		Tier = 4,
-		Role = "Summoner / Melee",
-		Description = "Fights, and brings a household guard with him.",
-		Health = 175,
-		StartingWeapon = "RoyalBlade",
-		MoveSpeed = 16,
-		ThemeColor = Color3.fromRGB(196, 156, 60),
-		RequiresGamepass = "King",
-	},
-}
-
---========================================================================
--- Lookups
---========================================================================
-
-ClassConfig.Definitions = definitions
-
---[[ Display order on the select screen: by tier, then by name. ]]
-ClassConfig.Order = {
-	"Archer",
-	"Swordsman",
-	"Berserker",
-	"Musketeer",
-	"Assassin",
-	"Paladin",
-	"Necromancer",
-	"King",
-}
-
---[[ What a player starts as, and what they fall back to if a save is broken. ]]
-ClassConfig.Default = "Swordsman"
-
-function ClassConfig.Get(classId: any): ClassDefinition?
-	if type(classId) ~= "string" then
-		return nil
+local function pistols(guns: Owned): number
+	local count = 0
+	for _, owned in ipairs(guns) do
+		local gun = GunConfig.Get(owned.Id)
+		if gun and gun.Pistol then
+			count += 1
+		end
 	end
-	return definitions[classId]
+	return count
+end
+
+local function spells(carried: Carried): number
+	local count = #carried.Powers
+	for _, owned in ipairs(carried.Guns) do
+		local gun = GunConfig.Get(owned.Id)
+		if gun and gun.Book then
+			count += 1
+		end
+	end
+	return count
+end
+
+local function rounds(stats: Stats, guns: Owned): number
+	local total = 0
+	for _, owned in ipairs(guns) do
+		local gun = GunConfig.Get(owned.Id)
+		if gun then
+			total += math.floor(gun.Magazine * stats.Magazine + 0.5)
+		end
+	end
+	return total
+end
+
+local classes: { [string]: Class } = {
+	Scout = {
+		Id = "Scout", Name = "Scout", Gun = "Pistol", Color = Color3.fromRGB(96, 190, 255),
+		Passive = "15% faster, with an extra jump in the air. Every 1% of extra speed is 1% more damage.",
+		Apply = function(stats)
+			stats.MoveSpeed += 0.15
+			stats.AirJumps += 1
+			stats.Damage += (stats.MoveSpeed - 1) * 100 * DAMAGE_PER_SPEED
+		end,
+		Status = function(stats)
+			local speed = stats.MoveSpeed - 1
+			return string.format("%s speed: %s damage", percent(speed), percent(speed * 100 * DAMAGE_PER_SPEED))
+		end,
+		Ability = {
+			Id = "Grapple", Name = "Grapple", Cooldown = 0, Seconds = 0,
+			Blurb = "Hold to reel yourself in. Let go to fly on with the speed.",
+		},
+		Favours = { MoveSpeed = 2.5, AirJump = 1.5, Grapple = 2 },
+	},
+
+	Sheriff = {
+		Id = "Sheriff", Name = "Sheriff", Gun = "Revolver", Color = Color3.fromRGB(255, 186, 84),
+		Passive = "Every pistol you carry makes all your guns fire 15% faster.",
+		Apply = function(stats, carried)
+			stats.FireRate += pistols(carried.Guns) * RATE_PER_PISTOL
+		end,
+		Status = function(_, carried)
+			local count = pistols(carried.Guns)
+			return string.format("%d pistol%s: %s fire rate", count, if count == 1 then "" else "s", percent(count * RATE_PER_PISTOL))
+		end,
+		Ability = {
+			Id = "QuickDraw", Name = "Quick Draw", Cooldown = 6, Seconds = 2,
+			Blurb = "Dash, reload everything at once, and every shot is a critical hit for 2 seconds.",
+			Boost = function(stats)
+				stats.CritChance = 100
+			end,
+		},
+		Favours = { Pistol = 3, Revolver = 3, CritDamage = 2, FireRate = 1.5 },
+	},
+
+	Gunner = {
+		Id = "Gunner", Name = "Gunner", Gun = "SMG", Color = Color3.fromRGB(140, 230, 120),
+		Passive = "30% bigger magazines. Every 4 rounds you can hold, over all your guns, is 1% more damage.",
+		Apply = function(stats, carried)
+			stats.Magazine += 0.3
+			stats.Damage += rounds(stats, carried.Guns) / ROUNDS_PER_DAMAGE / 100
+		end,
+		Status = function(stats, carried)
+			local total = rounds(stats, carried.Guns)
+			return string.format("%d rounds: %s damage", total, percent(total / ROUNDS_PER_DAMAGE / 100))
+		end,
+		Ability = {
+			Id = "Overdrive", Name = "Overdrive", Cooldown = 16, Seconds = 5,
+			Blurb = "Reload everything, then fire 50% faster without using ammo for 5 seconds.",
+			Boost = function(stats)
+				stats.FireRate *= 1.5
+				stats.FreeAmmo = true
+			end,
+		},
+		Favours = { SMG = 2.5, Rifle = 1.8, Embers = 1.8, Magazine = 2.5 },
+	},
+
+	Warlock = {
+		Id = "Warlock", Name = "Warlock", Gun = "Seekers", Color = Color3.fromRGB(205, 120, 255),
+		Passive = "Every spell book and every power you carry is 10% more damage.",
+		Apply = function(stats, carried)
+			stats.Damage += spells(carried) * DAMAGE_PER_SPELL
+		end,
+		Status = function(_, carried)
+			local count = spells(carried)
+			return string.format("%d spell%s: %s damage", count, if count == 1 then "" else "s", percent(count * DAMAGE_PER_SPELL))
+		end,
+		Ability = {
+			Id = "AllSeeing", Name = "All-Seeing", Cooldown = 14, Seconds = 5,
+			Blurb = "Reload everything, then every shot from every gun finds an enemy by itself for 5 seconds.",
+			Boost = function(stats)
+				stats.Seek = 28
+			end,
+		},
+		Favours = { Embers = 2.5, Winter = 2.5, Storms = 2.5, Seekers = 2, Recharge = 2, Echo = 2 },
+	},
+}
+
+ClassConfig.Order = { "Scout", "Sheriff", "Gunner", "Warlock" }
+
+function ClassConfig.Get(id: any): Class?
+	return if type(id) == "string" then classes[id] else nil
 end
 
 --[[
-	Whether this class may be played. Only the King has a gate: the gamepass.
-
-	Returns (allowed, reason). The reason is a machine-readable string the UI
-	turns into text — the server never writes player-facing copy.
+	Everything a loadout adds up to. `boosted` is while the class's ability is
+	running.
 ]]
-function ClassConfig.IsUnlocked(definition: ClassDefinition, ownsGamepass: boolean?): (boolean, string?)
-	if definition.RequiresGamepass and not ownsGamepass then
-		return false, "GamepassRequired"
+function ClassConfig.Stats(loadout: { Class: string?, Guns: Owned, Powers: Owned, Upgrades: { [string]: number } }, boosted: boolean): Stats
+	local stats = UpgradeConfig.Compute(loadout.Upgrades)
+	local class = ClassConfig.Get(loadout.Class)
+	if class then
+		class.Apply(stats, loadout)
+		if boosted and class.Ability.Boost then
+			class.Ability.Boost(stats)
+		end
 	end
-
-	return true, nil
-end
-
-function ClassConfig.Count(): number
-	local count = 0
-	for _ in pairs(definitions) do
-		count += 1
-	end
-	return count
+	return stats
 end
 
 return ClassConfig
