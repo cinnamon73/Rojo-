@@ -40,8 +40,8 @@ of it has been balanced by real players yet.
 | Upgrades | 24 stacking upgrades; some appear only when they would be useful |
 | Minimap | Round, top left, turns with you: road, buildings, enemies, crystals, teammates and the castle |
 | Movement | Fast momentum-keeping run, **Shift** sprint, double jump; the Scout holds **F** to grapple |
-| Combat | 4 enemy types that march, chase and siege; crits, piercing, explosions |
-| Enemies | **4 of the 7 remade** — Goblin, Slime, Skeleton and Wolf are sculpted models with their own idle, movement, attack and hit reaction. The other three are still blocks and are not used |
+| Combat | 4 enemy types that march, chase and siege, each with its own attack; crits, piercing, explosions |
+| Enemies | **4 of the 7 remade** — Goblin (shoots), Slime (spits goo that slows you), Skeleton (a mage whose skull hunts you until you shoot it) and Wolf (leaps at you; shoot it out of the air). Each has its own idle, movement, attack, hit reaction and death. The other three are still blocks and are not used |
 | Data & saving | DataStore with session locking, retry/backoff, autosave, shutdown flush |
 | Atmosphere | Fog and ambient blended by player position, village vs wilds |
 | Anti-exploit | Server decides every outcome; token-bucket limits on all remotes |

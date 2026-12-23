@@ -146,6 +146,7 @@ never saved.
 | Your own guns, hands and arms on screen | `ViewModelController` |
 | Minimap | `MinimapController`, with the town outline measured by `MapService` |
 | Drawing enemies and crystals | `HordeController` |
+| Slime balls and splats; homing skulls, on the client | `GooController`; `SkullController` |
 
 - **`GunConfig.Resolve` is the only place a gun's final numbers are worked out.**
   Both sides call it, so the ammo on screen matches the ammo that counts.
@@ -210,18 +211,38 @@ the ward's position, the enemy mix, the scaling and the crystals.
 ## Articulated enemies
 
 **Four of the seven are done: `Goblin`, `Slime`, `Skeleton`, `Wolf`.** They are
-sculpted, textured models. `GoblinWarrior`, `EliteGoblin` and `GoblinKing` are
+chunky low-poly bodies, all remade in December 2026 to one style, and that is the
+style for the rest. `GoblinWarrior`, `EliteGoblin` and `GoblinKing` are
 still blocks welded to the root, **cannot move at all**, and are not spawned.
 
 | Piece | Where |
 |---|---|
 | Body | `ServerStorage.EnemyModels.<Name>` — **in the place, NOT in this repo** |
-| Poses | `Modules/<Name>Moves.luau` — Idle, Walk, Attack, Flinch and two timing numbers |
+| Poses | `GunGoblinMoves`, `SpitSlimeMoves`, `MageMoves`, `WarWolfMoves` in `Modules/`: Idle, Walk, Attack, Flinch, Death and their timing numbers |
+| How a body was made | `tools/blender_goblin.py` (also the shared toolkit), `blender_slime.py`, `blender_skeleton.py`, `blender_wolf.py` |
 | Lookup | `EnemyAnimation.Sets`, read through `EnemyAnimation.Get(rigName)` |
 | Sharing | `EnemyService.shareBodies` copies each one in `WaveConfig.Order` to `ReplicatedStorage.EnemyBodies` when the server starts |
 | Playback | `EnemyAnimationController`, told what to play by `HordeController` |
 
-`EnemyRigs.luau`, which built bodies out of parts, is **deleted**.
+What each one does. Numbers are in `EnemyConfig`:
+
+| | Attack | The answer to it |
+|---|---|---|
+| Goblin | Fires a gun; aim locks just before the shot | Move |
+| Slime | Lobs a goo ball (`Ranged.Lob`) that slows you | Change direction |
+| Skeleton | A mage. Throws a skull that homes in (`Ranged.Chase`) | Shoot the skull: one bullet breaks it |
+| Wolf | Crouches, then leaps from up to 36 studs (`Pounce`). Bites up close | Change direction, or shoot it mid-leap: it crashes and lies stunned |
+
+- **A skull shares the enemies' id numbers** and travels in `EnemyMoved`, so a
+  bullet can name either. `EnemyService.freeId` keeps them apart.
+- **A leap is server state** (`enemy.Leap`): Ready, Fly, Land or Knocked, sent as
+  one `Leap` event each. While in the air an enemy is skipped by `settle`, which
+  would otherwise pull it to the ground.
+- **`Standoff` keeps a long body out of the player's face.** In first person the
+  wolf filled the whole screen without it.
+
+`GoblinMoves`, `SlimeMoves`, `SkeletonMoves` and `WolfMoves` belong to the old
+bodies and nothing plays them. `EnemyRigs.luau`, which built bodies out of parts, is **deleted**.
 
 **Because bodies live in the place, the repo alone cannot build an enemy.** A
 missing template warns `ServerStorage.EnemyModels.X is missing` and that enemy
@@ -231,31 +252,31 @@ is invisible. Recover it from Roblox's version history or from
 What a template needs:
 
 - A `PrimaryPart` root, and a `RestC0` attribute on every joint. A joint is a
-  `Motor6D` or a `Bone`; the slime and wolf are skinned meshes on Bones.
+  `Motor6D` or a `Bone`.
 - A `HipHeight` attribute: how far the root sits above the ground.
-- `Textured = true` if it has a texture. Part colour does nothing to those, so
-  the hit flash uses a Highlight instead.
+- `Textured = true`. Colour is baked into the mesh, so part colour is no use and
+  the hit flash uses a Highlight.
 - **`Scale = 1` in `EnemyConfig`.** Poses are in studs and nothing rescales
   them, so any other scale breaks a rig.
 
 **Poses say where things GO, not what angle a joint is at.** A pose places the
 hands, feet, paws or slime shape in studs and `Apply` solves the limbs, so a
 planted foot stays planted. Everything is rebuilt from `RestC0` each frame and
-never compounded onto the live value. `SkeletonMoves` borrows `GoblinMoves`'
-limb solver but no poses. Each enemy gets its own animations, made from scratch.
+never compounded onto the live value. `GunGoblinMoves.Tools` is the shared limb
+solver; no poses are shared. Each enemy gets its own animations, made from scratch.
 
-**Damage lands when the blow does**, at `AttackDuration * AttackImpactPhase`,
+**The blow or the shot goes at the right frame**, at `AttackDuration * AttackImpactPhase`,
 read from the same set by server and client:
 
-| | Duration | Lands at |
+| | Duration | Goes at |
 |---|---|---|
-| Goblin | 1.05s | 0.50s |
-| Slime | 1.2s | 0.60s |
-| Skeleton | 1.2s | 0.60s |
-| Wolf | 1.1s | 0.55s |
+| Goblin | 1.25s | 0.55s |
+| Slime | 1.45s | 0.81s |
+| Skeleton | 1.6s | 0.96s |
+| Wolf's bite | 0.95s | 0.40s |
 
-The server re-checks alive and in range at impact, so backing off mid-swing
-dodges it. A player who has just been hit cannot be hit again for 0.3 seconds, or
+A bite is checked again at impact, so backing off dodges it. A leap hits
+whoever its claws pass close to on the way. A player who has just been hit cannot be hit again for 0.3 seconds, or
 a crowd would kill in one frame.
 
 **Nothing animates beyond 220 studs** (`DETAIL` in `EnemyAnimationController`), so from the village
@@ -271,7 +292,7 @@ would never animate.
 into a hillside.
 
 **Working on the next one:** show the body, then every animation including the
-hit reaction, on a preview in Studio, and wait for the user's yes before it goes
+hit reaction and the death, on a preview in Studio, and wait for the user's yes before it goes
 in the game.
 
 ## Terrain, geometry and testing lessons
@@ -501,8 +522,8 @@ src/
 │   └── Services/    12: Character, Combat, Crystal, Data, Element, Enemy, Loadout, Map,
 │                       NetGuard, Power, Replication, Wave
 └── client/          → StarterPlayerScripts
-    └── Controllers/ 13: Ability, Atmosphere, Camera, EnemyAnimation, FX, Gun, Horde,
-                        Minimap, Movement, Power, RunHud, UI, ViewModel
+    └── Controllers/ 15: Ability, Atmosphere, Camera, EnemyAnimation, FX, Goo, Gun, Horde,
+                        Minimap, Movement, Power, RunHud, Skull, UI, ViewModel
 ```
 
 Rojo suffix conventions: `.server.luau` → `Script`, `.client.luau` →

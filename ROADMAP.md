@@ -76,21 +76,21 @@ the original build; the README has the current ones.
 
 ### Enemy rework — in progress
 
-Enemies are being rebuilt one at a time as sculpted models with animations made
+Enemies are being rebuilt one at a time in one chunky low-poly style, with animations made
 from scratch. **4 of 7 done.**
 
 | Enemy | State |
 |---|---|
-| Goblin | Done. Cleaver slash |
-| Slime | Done. Soft body that hops, with a leaping slam |
-| Skeleton | Done. Hooded, sword slash |
-| Wolf | Done. Two tails, gallops, lunging bite |
-| GoblinWarrior | Blocks. Design picked out: hooded raider |
-| EliteGoblin | Blocks. Design picked out: the stocky one |
+| Goblin | Done. Carries a gun |
+| Slime | Done. See-through; spits goo balls that slow you, and bursts when it dies |
+| Skeleton | Done. A mage; its skull homes in on you, and one bullet breaks it |
+| Wolf | Done. One tail, scarred; leaps from range, and a hit in the air stuns it |
+| GoblinWarrior | Blocks. Next. Not designed in the new style yet |
+| EliteGoblin | Blocks. Not designed in the new style yet |
 | GoblinKing | Blocks. No design yet |
 
-Each has idle, movement, attack and hit reaction, with damage timed to the frame
-the blow connects. See CLAUDE.md, "Articulated enemies".
+Each has idle, movement, attack, hit reaction and death, with the shot or the
+blow timed to its frame. See CLAUDE.md, "Articulated enemies".
 
 ---
 

@@ -26,7 +26,13 @@ four classes below are new and much smaller.
    while you keep fighting.
 6. The ward reaches zero: the run ends, everything resets, a new run starts.
 
-Only the four sculpted enemies are used: Goblin, Slime, Skeleton and Wolf.
+Only the four remade enemies are used, and each asks something different of you:
+
+- **Goblin** shoots. Keep moving.
+- **Slime** lobs goo where you are heading, and it slows you. Change direction.
+- **Skeleton** throws a skull that hunts you. Shoot it: one bullet breaks it.
+- **Wolf** crouches, then leaps from up to 36 studs away. Change direction, or
+  shoot it in the air and it crashes down stunned.
 
 Nothing in a run is saved except coins, kill counts and the best wave.
 
