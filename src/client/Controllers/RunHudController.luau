@@ -102,6 +102,21 @@ local function build()
 	ui.status = text("Status", top, UDim2.new(1, 0, 0, 20), UDim2.fromOffset(0, 56), 15,
 		{ TextXAlignment = CENTRE, TextColor3 = Theme.Color.TextMuted })
 
+	-- Under it: the boss, while there is one.
+	local boss = Create.new("Frame", {
+		Name = "Boss", AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.new(0.44, 0, 0, 50), Position = UDim2.new(0.5, 0, 0, 98),
+		BackgroundTransparency = 1, Visible = false, Parent = gui,
+	}, { Create.new("UISizeConstraint", { MaxSize = Vector2.new(720, 50) }) })
+	ui.boss = boss
+	ui.bossName = text("Name", boss, UDim2.new(1, 0, 0, 24), UDim2.new(), 22,
+		{ TextXAlignment = CENTRE, Font = Theme.Font.Display, TextColor3 = Color3.fromRGB(255, 205, 90) })
+	ui.bossFill = bar("Bar", boss, UDim2.new(1, 0, 0, 18), UDim2.fromOffset(0, 27), Color3.fromRGB(214, 52, 44))
+	-- Where he loses his temper.
+	ui.bossMark = Create.new("Frame", {
+		Name = "Half", AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromOffset(2, 18), Position = UDim2.new(0.5, 0, 0, 27),
+		BackgroundColor3 = Color3.fromRGB(255, 205, 90), BackgroundTransparency = 0.35, BorderSizePixel = 0, ZIndex = 3, Parent = boss,
+	})
+
 	-- Bottom left: health.
 	local left = Create.new("Frame", {
 		Name = "Health", Size = UDim2.fromOffset(260, 44), Position = UDim2.new(0, 20, 1, -64),
@@ -443,8 +458,15 @@ local function drawRun()
 	ui.castle.Text = string.format("CASTLE WARD  %d / %d", math.ceil(health), max)
 	ui.castleFill.Size = UDim2.fromScale(math.clamp(health / max, 0, 1), 1)
 	ui.castleFill.BackgroundColor3 = Theme.Color.Negative:Lerp(Color3.fromRGB(90, 190, 255), math.clamp(health / max, 0, 1))
-	ui.wave.Text = if runState:GetAttribute("Horde") then string.format("WAVE %d  GOBLIN HORDE", wave) else "WAVE " .. wave
+	ui.wave.Text = if runState:GetAttribute("Horde") then string.format("WAVE %d  THE GOBLIN KING", wave) else "WAVE " .. wave
 	ui.wave.TextColor3 = if runState:GetAttribute("Horde") then Theme.Color.Warning else Theme.Color.Text
+
+	local boss, angry = runState:GetAttribute("Boss") or "", runState:GetAttribute("BossAngry") == true
+	ui.boss.Visible = boss ~= "" and phase == "Wave"
+	ui.bossName.Text = string.upper(boss) .. (if angry then "  ENRAGED" else "")
+	ui.bossFill.Size = UDim2.fromScale(math.clamp(runState:GetAttribute("BossHealth") or 0, 0, 1), 1)
+	ui.bossFill.BackgroundColor3 = if angry then Color3.fromRGB(255, 96, 30) else Color3.fromRGB(214, 52, 44)
+	ui.bossMark.Visible = not angry
 
 	local level = runState:GetAttribute("Level") or 1
 	local experience = runState:GetAttribute("Experience") or 0
@@ -631,10 +653,12 @@ local function onRunChanged(name: string)
 		-- Written last when a wave begins, so the wave number is already right.
 		local wave = runState:GetAttribute("Wave") or 1
 		if runState:GetAttribute("Horde") then
-			banner("GOBLIN HORDE", Theme.Color.Warning)
+			banner("THE GOBLIN KING IS COMING", Theme.Color.Warning)
 		else
 			banner("WAVE " .. wave, Theme.Color.Text)
 		end
+	elseif name == "BossAngry" and runState:GetAttribute("BossAngry") then
+		banner("THE GOBLIN KING IS ENRAGED", Theme.Color.Negative)
 	elseif name == "Level" then
 		local level = runState:GetAttribute("Level") or 1
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?

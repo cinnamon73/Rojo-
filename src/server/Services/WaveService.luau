@@ -12,6 +12,9 @@
 	  Phase         "Waiting" | "Choosing" | "Starting" | "Wave" | "Ended"
 	  Wave          current wave
 	  Horde         true on a goblins-only wave
+	  Boss          name of the boss on the field, or ""
+	  BossHealth    what it has left, 0 to 1
+	  BossAngry     true once it has lost its temper
 	  Remaining     enemies left, including those still to arrive
 	  CastleHealth / CastleMax
 	  PhaseEndsAt   when the next wave comes regardless, in server time
@@ -120,6 +123,11 @@ local function schedule(wave: number)
 	for i, kind in ipairs(ids) do
 		table.insert(queue, { Kind = kind, At = now + (i - 1) * gap, Options = options })
 	end
+	-- Straight in, ahead of the queue, or a full field could hold him back. If the
+	-- last one is still standing, he is trouble enough.
+	if WaveConfig.IsHorde(wave) and not EnemyService.GetBoss() then
+		EnemyService.Spawn(WaveConfig.Boss, options)
+	end
 	log:Info("wave %d: %d enemies", wave, #ids)
 end
 
@@ -130,6 +138,13 @@ local function arrive()
 		EnemyService.Spawn(arrival.Kind, arrival.Options)
 	end
 	set("Remaining", #queue + EnemyService.CountAlive())
+end
+
+local function showBoss()
+	local boss = EnemyService.GetBoss()
+	set("BossHealth", if boss then math.max(boss.Health / boss.MaxHealth, 0) else 0)
+	set("BossAngry", boss ~= nil and boss.Boss ~= nil and boss.Boss.Angry)
+	set("Boss", if boss then boss.Definition.Name else "")
 end
 
 local function recordBest(wave: number)
@@ -144,6 +159,7 @@ end
 --[[ One run, start to finish. ]]
 local function runOnce()
 	table.clear(queue)
+	showBoss()
 	set("Wave", 1)
 	set("Horde", false)
 	set("Remaining", 0)
@@ -182,6 +198,7 @@ local function runOnce()
 			schedule(wave)
 		end
 		arrive()
+		showBoss()
 		task.wait(0.1)
 	end
 	if not anyoneHere() then
@@ -191,6 +208,7 @@ local function runOnce()
 	log:Info("castle fell on wave %d", wave)
 	set("Phase", "Ended")
 	EnemyService.ClearAll()
+	showBoss()
 	CrystalService.ClearAll()
 	wait(WaveConfig.EndScreen)
 end

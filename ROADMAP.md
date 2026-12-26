@@ -71,13 +71,15 @@ afternoon**, and the **enemy rework** begun — see below.
 Since Phase 5b the town was rebuilt from scratch (uneven street layout, 24
 furnished buildings you can enter, climbable walls, towers and castle, a farm)
 and Zone 1 became a dark mystic forest with new trees, camps, paths, river and
-slime pool. The battlefield was removed. The counts in the table above describe
+slime pool. The old battlefield was removed, and in December 2026 a new one was built
+in front of the walls: barricades along the road, a ruined watchtower, siege
+wrecks, an army camp and a graveyard. The counts in the table above describe
 the original build; the README has the current ones.
 
-### Enemy rework — in progress
+### Enemy rework — done
 
-Enemies are being rebuilt one at a time in one chunky low-poly style, with animations made
-from scratch. **4 of 7 done.**
+Every enemy was rebuilt in one chunky low-poly style, with animations made
+from scratch.
 
 | Enemy | State |
 |---|---|
@@ -85,9 +87,14 @@ from scratch. **4 of 7 done.**
 | Slime | Done. See-through; spits goo balls that slow you, and bursts when it dies |
 | Skeleton | Done. A mage; its skull homes in on you, and one bullet breaks it |
 | Wolf | Done. One tail, scarred; leaps from range, and a hit in the air stuns it |
-| GoblinWarrior | Blocks. Next. Not designed in the new style yet |
-| EliteGoblin | Blocks. Not designed in the new style yet |
-| GoblinKing | Blocks. No design yet |
+| Goblin Warrior | Done. Six-round SMG bursts |
+| Goblin King | Done. The boss: a rifle in one hand, a grenade launcher in the other |
+| Bone Warlock | Done, new. Three skulls at once, raises Bonelings, teleports when hurt |
+| Boneling | Done, new. Small, runs in and clubs you. Falls apart when its warlock dies |
+| Elite Goblin | Scrapped |
+
+**Wanted next**, names not final: a skeleton grim reaper boss, a mega slime, an
+alpha wolf and a bomber.
 
 Each has idle, movement, attack, hit reaction and death, with the shot or the
 blow timed to its frame. See CLAUDE.md, "Articulated enemies".
@@ -114,12 +121,12 @@ all need people.
 
 ### Phase 8 — the Goblin King
 
-He is out of the game until he has a sculpted body. This brings him back as a fight.
+He is in the game and comes every fifth wave.
 
-- Multiple attacks with **visible telegraphs**, so the fight is readable
-- Phase transitions at health thresholds
-- Large on-screen boss health bar
-- Rare loot table, server-wide announcement on an exceptional drop
+- ~~Multiple attacks with visible telegraphs~~ **Done**
+- ~~A change at a health threshold~~ **Done**: he gets angry below half
+- ~~On-screen boss health bar~~ **Done**
+- Still open: a rare loot table, server-wide announcement on an exceptional drop
 
 ### Phase 9 — something to keep between runs
 
@@ -152,10 +159,6 @@ Everything here **works**. It is placeholder quality. None of it is blocking.
   nobody tending them.
 - Zone 2 exists only as a gate.
 
-### Models
-
-- **Still blocks, so not used:** GoblinWarrior, EliteGoblin, GoblinKing.
-
 ### Animation
 
 Your own guns have a firing, reload and draw animation each. Other players still
@@ -173,13 +176,13 @@ for but never tested on hardware.
 
 ## Known gaps
 
-- **3 of the 7 enemies cannot animate and are not used** — GoblinWarrior,
-  EliteGoblin and GoblinKing.
+- **The newest enemies and the battlefield have not been balanced or tested by two real
+  players together.**
 - **Nothing animates beyond 220 studs**, so the zone looks frozen from the
   village spawn. Deliberate, but it reads as broken.
 - **Both zone gates are decorative** — the attribute exists, nothing reads it.
 - **Nothing spends coins.** Kills pay them, there is no sink.
-- **Mobile is untested on hardware**, and the world is now 9,333 parts with 344 light sources.
+- **Mobile is untested on hardware**, and the world is now 9,600 parts with 351 light sources.
 - **Only stock sounds**, and only for guns, the hook and cards.
 
 ---

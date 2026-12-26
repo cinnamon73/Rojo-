@@ -17,6 +17,7 @@ local Workspace = game:GetService("Workspace")
 local Modules = ReplicatedStorage:WaitForChild("Modules")
 local Config = ReplicatedStorage:WaitForChild("Config")
 
+local EnemyAnimation = require(Modules.EnemyAnimation)
 local ElementConfig = require(Config.ElementConfig)
 local EnemyConfig = require(Config.EnemyConfig)
 local EnemyNet = require(Modules.EnemyNet)
@@ -26,6 +27,8 @@ local VFX = require(Modules.VFX)
 local WaveConfig = require(Config.WaveConfig)
 
 local Animation = require(script.Parent.EnemyAnimationController)
+local Boss = require(script.Parent.BossController)
+local Circles = require(script.Parent.CircleController)
 local Goo = require(script.Parent.GooController)
 local Skulls = require(script.Parent.SkullController)
 
@@ -62,6 +65,10 @@ type Body = {
 	Ground: number?, -- set if it died in the air: how high the ground below is
 	DiedAt: number,
 	Spin: number,
+	Boss: EnemyConfig.Boss?,
+	Rate: number, -- how fast a boss is doing its move
+	Quiet: number, -- a boss does not flash or flinch again until then
+	Steady: number,
 	Fire: ParticleEmitter?, Frost: ParticleEmitter?, -- made the first time it burns or freezes
 }
 
@@ -108,6 +115,7 @@ local function makeBody(kind: string): Body?
 		Position = Vector3.zero,
 		Leaping = false,
 		Fling = nil, DiedAt = 0, Spin = 0,
+		Boss = Boss.ConfigOf(kind), Rate = 1, Quiet = 0, Steady = 0,
 		Muzzle = model:FindFirstChild("Muzzle", true) :: Attachment?,
 	}
 end
@@ -132,6 +140,10 @@ local function spawn(id: number, typeNumber: number, position: Vector3)
 	body.Ground = nil
 	body.Rigged.OneShot = nil
 	body.Rigged.Speed = 0
+	if body.Boss then
+		body.Rate, body.Quiet, body.Steady = 1, 0, 0
+		Boss.SetAngry(body.Hitbox, false)
+	end
 	body.Hitbox.CanQuery = true
 	body.Root.CFrame = CFrame.new(position + Vector3.new(0, body.Lift, 0))
 	body.Model:SetAttribute("EnemyId", id)
@@ -256,6 +268,10 @@ local function die(id: number)
 	end
 	bodies[id] = nil
 	showStatus(body, 0)
+	if body.Boss then
+		Boss.SetAngry(body.Hitbox, false)
+		VFX.Sound("Roar", body.Root)
+	end
 	-- Stops soaking up bullets meant for the living.
 	body.Hitbox.CanQuery = false
 
@@ -273,7 +289,8 @@ local function die(id: number)
 		body.BurstAt = if burst then burst * (body.Rigged.Set.DeathDuration or 1) else nil
 		-- Swings round to face you, so the shot always throws it backwards.
 		body.FromYaw = body.ToYaw
-		if away.Magnitude > 1 then
+		-- Too big to spin on the spot.
+		if away.Magnitude > 1 and not body.Boss then
 			body.ToYaw = math.atan2(away.X, away.Z)
 		end
 		return
@@ -301,18 +318,141 @@ local function shoot(body: Body, finish: Vector3)
 		Goo.Throw(from, finish, EnemyConfig.FlightSeconds(lob, (finish - from).Magnitude))
 		return
 	end
-	VFX.MuzzleFlash(from, SHOT_COLOR, 1.3)
-	VFX.Tracer(from, finish, SHOT_COLOR, 0.28)
+	-- Bursts are lighter and sharper than a goblin's one big shot.
+	local burst = body.Rigged.Set.Burst ~= nil
+	VFX.MuzzleFlash(from, SHOT_COLOR, if burst then 1 else 1.3)
+	VFX.Tracer(from, finish, SHOT_COLOR, if burst then 0.13 else 0.28)
 	VFX.Spark(finish, SHOT_COLOR)
 	-- A whole crowd firing at once would only be noise.
 	local now = os.clock()
 	if distance < 160 and now - lastBang > 0.07 then
 		lastBang = now
-		VFX.Sound("Shot", body.Root, { 1.7, 0.3 })
+		VFX.Sound("Shot", body.Root, if burst then { 2.5, 0.22 } else { 1.7, 0.3 })
 	end
 end
 
+--[[ One shot of a burst. The server tells us a moment early, so each one can wait
+     for its own kick of the gun. ]]
+local function shootOnKick(id: number, finish: Vector3, shot: number)
+	local body = bodies[id]
+	local set = body.Rigged.Set
+	local wait = 0
+	if set.Burst and (body.Rigged.OneShot == "Attack" or body.Boss and body.Rigged.OneShot == "Move") then
+		local due = (set.AttackDuration * set.AttackImpactPhase + shot * set.Burst.Gap) / body.Rate
+		wait = math.clamp(due - body.Rigged.OneShotT, 0, 0.25)
+	end
+	if wait < 0.01 then
+		shoot(body, finish)
+		return
+	end
+	task.delay(wait, function()
+		-- It may have died, and its body may be someone else's by now.
+		if bodies[id] == body then
+			shoot(body, finish)
+		end
+	end)
+end
+
+--[[ A boss starts a move. ]]
+local function act(id: number, number: number, rate: number, angry: boolean)
+	local body = bodies[id]
+	local config = body.Boss
+	local set = body.Rigged.Set
+	local name = EnemyAnimation.MoveOrder[number]
+	local move = set.Moves and set.Moves[name]
+	if not config or not move then
+		return
+	end
+	body.Rate = rate
+	Animation.Play(body.Rigged, move.Play, move.Seconds / rate)
+	Boss.SetAngry(body.Hitbox, angry)
+	if name == "Roar" then
+		task.delay(move.Seconds * 0.3 / rate, function()
+			if bodies[id] == body then
+				VFX.Sound("Roar", body.Root)
+			end
+		end)
+	elseif name == "Slam" then
+		task.delay((set.SlamAt or 0) / rate, function()
+			if bodies[id] == body then
+				Boss.Slam(body.Position, config.Slam.Speed, config.Slam.Reach)
+			end
+		end)
+	end
+end
+
+--[[ A warlock casts a spell, or something climbs out of the ground. ]]
+local function cast(id: number, number: number, position: Vector3)
+	local body = bodies[id]
+	local name = EnemyAnimation.MoveOrder[number]
+	local set = body.Rigged.Set
+	local move = set.Moves and set.Moves[name]
+	if not move then
+		return
+	end
+	local camera = Workspace.CurrentCamera
+	local near = camera ~= nil and (position - camera.CFrame.Position).Magnitude < 200
+	if name == "Rise" then
+		-- Under the ground before anyone sees it standing there.
+		move.Play(body.Rigged.Joints, 0)
+		if near then
+			Circles.Open(position, move.Seconds)
+		end
+	elseif name == "Appear" then
+		-- It is somewhere else now. Never glides there.
+		body.From, body.To, body.Position = position, position, position
+		body.At = os.clock()
+		move.Play(body.Rigged.Joints, 0)
+	end
+	Animation.Play(body.Rigged, move.Play, move.Seconds)
+	if not near then
+		return
+	end
+	if name == "Raise" then
+		task.delay(set.RaiseAt or 0, function()
+			if bodies[id] == body then
+				VFX.Sound("Slam", body.Root, { 0.9, 0.7 })
+				Skulls.Shatter(body.Position + Vector3.new(0, 0.6, 0), 11, Skulls.Warlock)
+			end
+		end)
+	elseif name ~= "Rise" then
+		task.delay(if name == "Vanish" then move.Seconds * 0.5 else move.Seconds * 0.25, function()
+			if bodies[id] == body then
+				VFX.Sound("SkullCast", body.Root)
+				Skulls.Shatter(body.Position + Vector3.new(0, 1.2, 0), 15, Skulls.Warlock)
+			end
+		end)
+	end
+end
+
+--[[ A boss's grenade. Leaves on the kick of the launcher, like shootOnKick. ]]
+local function lobShell(id: number, to: Vector3, shot: number)
+	local body = bodies[id]
+	local config = body.Boss
+	local lobs = body.Rigged.Set.Lobs
+	if not config or not lobs then
+		return
+	end
+	local atWard = shot >= 100
+	local wait = 0
+	if body.Rigged.OneShot == "Move" then
+		wait = math.clamp((lobs.First + (shot % 100) * lobs.Gap) / body.Rate - body.Rigged.OneShotT, 0, 0.25)
+	end
+	local muzzle = body.Model:FindFirstChild("LauncherMuzzle", true) :: Attachment?
+	Boss.Shell(function()
+		return if muzzle then muzzle.WorldPosition else body.Position + Vector3.new(0, 7, 0)
+	end, to, wait, config.Grenades.Flight, config.Grenades.Radius, not atWard)
+end
+
 local function flash(body: Body)
+	-- Eight guns would keep a boss solid white and twitching.
+	if body.Boss then
+		local now = os.clock()
+		if now < body.Quiet then
+			return
+		end
+		body.Quiet = now + 0.22
+	end
 	local highlight = flashes[nextFlash]
 	nextFlash = nextFlash % #flashes + 1
 	highlight.Adornee = body.Model
@@ -417,14 +557,15 @@ local function step(dt: number)
 		if distance < 130 or (body.Rigged.Slot + frame) % 2 == 0 then
 			body.Root.CFrame = CFrame.new(body.Position + Vector3.new(0, body.Lift, 0)) * CFrame.Angles(0, yaw, 0)
 		end
-		Animation.Pose(body.Rigged, distance, dt)
+		-- A boss is big enough to see from further off.
+		Animation.Pose(body.Rigged, if body.Boss then distance * 0.5 else distance, dt)
 	end
 
 	for i = #corpses, 1, -1 do
 		local body = corpses[i]
 		local age = now - body.DiedAt
 		local lying = body.Lying
-		if lying and #corpses - i >= MAX_CORPSES then
+		if lying and #corpses - i >= MAX_CORPSES and not body.Boss then
 			age = lying + 1
 		end
 		if age > (lying or CORPSE_SECONDS) then
@@ -450,7 +591,7 @@ local function step(dt: number)
 			if body.Ground then
 				fallen = Vector3.new(fallen.X, math.max(math.min(body.Ground, fallen.Y), fallen.Y - 40 * age * age), fallen.Z)
 			end
-			body.Root.CFrame = CFrame.new(fallen + Vector3.new(0, body.Lift - sink * sink * 2.4, 0))
+			body.Root.CFrame = CFrame.new(fallen + Vector3.new(0, body.Lift - sink * sink * (if body.Boss then 6 else math.max(2.4, body.Hitbox.Size.Y * 0.5)), 0))
 				* CFrame.Angles(0, yaw, 0)
 			Animation.Pose(body.Rigged, (body.Position - eye).Magnitude, dt)
 		else
@@ -627,20 +768,39 @@ function HordeController.Start()
 				end
 			elseif op == Op.Shot then
 				if bodies[id] then
-					shoot(bodies[id], Vector3.new(a, list[i + 3], list[i + 4]))
+					shootOnKick(id, Vector3.new(a, list[i + 3], list[i + 4]), list[i + 5])
+				end
+			elseif op == Op.Act then
+				if bodies[id] then
+					act(id, a, list[i + 3], list[i + 4] == 1)
+				end
+			elseif op == Op.Cast then
+				if bodies[id] then
+					cast(id, a, Vector3.new(list[i + 3], list[i + 4], list[i + 5]))
+				end
+			elseif op == Op.Shell then
+				if bodies[id] then
+					lobShell(id, Vector3.new(a, list[i + 3], list[i + 4]), list[i + 5])
 				end
 			elseif op == Op.Leap then
 				if bodies[id] then
 					leap(bodies[id], a, list[i + 3])
 				end
 			elseif op == Op.Skull then
-				Skulls.Spawn(id, Vector3.new(a, list[i + 3], list[i + 4]))
+				Skulls.Spawn(id, Vector3.new(a, list[i + 3], list[i + 4]), WaveConfig.Order[list[i + 5]])
 			elseif op == Op.Pop then
 				Skulls.Pop(id, Vector3.new(a, list[i + 3], list[i + 4]))
 			elseif op == Op.Hurt then
 				if bodies[id] then
-					flash(bodies[id])
-					Animation.Flinch(bodies[id].Rigged)
+					local body = bodies[id]
+					flash(body)
+					local now = os.clock()
+					if not body.Boss then
+						Animation.Flinch(body.Rigged)
+					elseif now >= body.Steady then
+						body.Steady = now + 5
+						Animation.Flinch(body.Rigged)
+					end
 				end
 			elseif op == Op.Status then
 				if bodies[id] then

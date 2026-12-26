@@ -23,9 +23,10 @@ WaveConfig.PerExtraPlayer = 0.6 -- more enemies per extra player
 -- The most alive at once. Later arrivals queue. This is the performance dial.
 WaveConfig.MaxAlive = 150
 
--- Every fifth wave is goblins only, and a lot more of them.
+-- Every fifth wave is goblins only, a lot more of them, and their king.
 WaveConfig.HordeEvery = 5
 WaveConfig.HordeSize = 1.5
+WaveConfig.Boss = "GoblinKing"
 
 -- A horde enemy is weaker than the EnemyConfig numbers, which were set for camps.
 WaveConfig.HealthBase = 0.4
@@ -48,12 +49,18 @@ type Entry = {
 
 -- Only enemies with sculpted, animated bodies. Order is the wire format's type
 -- number (see Modules/EnemyNet), so add to the end.
-WaveConfig.Order = { "Goblin", "Slime", "Skeleton", "Wolf" }
+WaveConfig.Order = { "Goblin", "Slime", "Skeleton", "Wolf", "GoblinWarrior", "GoblinKing", "BoneWarlock", "Boneling" }
 WaveConfig.Enemies = {
 	Goblin = { FromWave = 1, Weight = 14, Aggro = 42, Radius = 1.4, Crystal = 1 },
 	Slime = { FromWave = 1, Weight = 3, Aggro = 34, Radius = 2.0, Crystal = 1 },
 	Wolf = { FromWave = 2, Weight = 2.5, Aggro = 80, Radius = 1.9, Crystal = 2 },
 	Skeleton = { FromWave = 3, Weight = 3.5, Aggro = 48, Radius = 1.4, Crystal = 3 },
+	GoblinWarrior = { FromWave = 4, Weight = 2.5, Aggro = 52, Radius = 1.7, Crystal = 3 },
+	BoneWarlock = { FromWave = 6, Weight = 0.6, Aggro = 64, Radius = 2.1, Crystal = 10 },
+	-- Only ever raised by a warlock. No crystal, or standing by one would be a farm.
+	Boneling = { FromWave = math.huge, Weight = 0, Aggro = 60, Radius = 1.1, Crystal = 0 },
+	-- Never in the ordinary mix. WaveService sends him.
+	GoblinKing = { FromWave = math.huge, Weight = 0, Aggro = 0, Radius = 3.6, Crystal = 40 },
 } :: { [string]: Entry }
 
 -- How long an enemy chases before going back to the castle, and how long it

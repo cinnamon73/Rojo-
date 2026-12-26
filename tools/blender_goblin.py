@@ -38,6 +38,7 @@ J = {  # joint: (parent bone, bone, position)
     "AnkleL": ("LeftLowerLeg", "LeftFoot", (-0.72, -0.06, 0.52)),
 }
 GLOWS = {"GunGlow"}; PLAIN = {"GunGlow", "Gun"}  # painted by the game; not split up
+BRIGHT = {AMBER, WHITE, TUSK}  # colours that shadows barely darken
 EDGE = {}; LENS = 62; CENTRE = 2.75  # how bright a bone's bevels are (1.14 if not listed); where the camera looks
 pieces = []; bone = ""; place = Matrix.Identity(4)
 
@@ -276,7 +277,7 @@ def finish():
                     tot += k; r = tree.ray_cast(p, d, .95)
                     if r[0]: hit += k * (1 - (r[3] / .95) ** 1.2 * .8)
                 ao = 1 - hit / tot; base = V(col)
-                if col in (AMBER, WHITE, TUSK): ao = max(ao, .9)
+                if col in BRIGHT: ao = max(ao, .9)
                 if top: base = base.lerp(V(top), max(0, (v.co.z - lo) / (hi - lo + 1e-6) - .35) / .65 * (.55 + .45 * max(0, n.z)))
                 k = (.42 + .58 * ao ** .9) * (1.0 + .10 * n.z) * (EDGE.get(b, 1.14) if f[lay] else 1)
                 cols.append(tuple(max(0, min(1, x * k)) for x in base))

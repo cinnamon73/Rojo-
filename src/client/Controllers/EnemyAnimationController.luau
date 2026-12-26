@@ -74,7 +74,7 @@ function EnemyAnimationController.Flinch(rigged: Rigged)
 	if rigged.OneShot == nil then
 		rigged.OneShot = "Flinch"
 		rigged.OneShotT = 0
-		rigged.OneShotLength = FLINCH_SECONDS
+		rigged.OneShotLength = rigged.Set.FlinchSeconds or FLINCH_SECONDS
 	end
 end
 
@@ -124,7 +124,7 @@ function EnemyAnimationController.Pose(rigged: Rigged, distance: number, dt: num
 	local passed = rigged.Owed
 	rigged.Owed = 0
 	-- Marching is faster than the walks were authored for, so step quicker.
-	rigged.Phase += passed * (if rigged.Speed > WALK_THRESHOLD then 1.3 else 1)
+	rigged.Phase += passed * (if rigged.Speed > WALK_THRESHOLD then rigged.Set.WalkRate or 1.3 else 1)
 
 	if rigged.OneShot then
 		rigged.OneShotT += passed

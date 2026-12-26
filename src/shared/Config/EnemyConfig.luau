@@ -71,6 +71,37 @@ export type Pounce = {
 	Reach: number, DamageScale: number, MaxPerPlayer: number,
 }
 
+--[[
+	For a boss, run by BossBrain. Damage here is for one hit, before the wave's
+	scaling. Rifle: Dodge and Track work as they do in Ranged. Grenades: Flight is
+	how long the warning circle gives you, Lead how much of your running it allows
+	for. Slam: Range is how close someone must be to set it off, and the shockwave
+	runs out to Reach at Speed. Siege is what one whole move does to the ward.
+	Anger starts Below a share of health: everything Rate times faster.
+]]
+export type Boss = {
+	Rifle: { Range: number, Cooldown: number, Damage: number, AimLock: number, Dodge: number, Track: number },
+	Grenades: {
+		MinRange: number, Range: number, Cooldown: number, Damage: number,
+		Radius: number, Flight: number, Lead: number, Scatter: number,
+	},
+	Slam: { Range: number, Cooldown: number, Damage: number, Speed: number, Reach: number },
+	Rest: number, -- seconds of walking between moves
+	Siege: number, SiegeReach: number,
+	Anger: { Below: number, Rate: number, Rest: number, Call: string, Count: number, PerExtraPlayer: number },
+}
+
+--[[
+	For spellcasters, run by SpellBrain. Raise is which enemy it pulls out of the
+	ground, RaiseCount at a time, up to RaiseMost of its own and RaiseMostOfAll on
+	the field. It teleports each time it loses BlinkEvery of its health, to
+	somewhere between BlinkNear and BlinkFar studs off.
+]]
+export type Spells = {
+	Raise: string, RaiseCount: number, RaiseMost: number, RaiseMostOfAll: number, RaiseCooldown: number,
+	BlinkEvery: number, BlinkCooldown: number, BlinkNear: number, BlinkFar: number,
+}
+
 export type EnemyDefinition = {
 	Id: string,
 	Name: string,
@@ -90,9 +121,13 @@ export type EnemyDefinition = {
 		Set for enemies that shoot. Cooldown is between shots at a player; the
 		ward still uses AttackCooldown. The aim locks AimLock seconds before the
 		shot leaves, and anyone Dodge studs clear of that line by then is missed.
+		Track is for bursts: how many studs a second the aim still creeps after you
+		once it is firing. Anyone faster than that runs out of the line.
 	]]
-	Ranged: { Cooldown: number, AimLock: number, Dodge: number, Lob: Lob?, Chase: Chase? }?,
+	Ranged: { Cooldown: number, AimLock: number, Dodge: number, Track: number?, Lob: Lob?, Chase: Chase? }?,
 	Pounce: Pounce?,
+	Boss: Boss?,
+	Spells: Spells?,
 	-- How far its middle stays from a player, so a long body is not in your face.
 	Standoff: number?,
 
@@ -268,53 +303,103 @@ define({
 	Name = "Goblin Warrior",
 	Level = 8,
 	Health = 240,
-	Damage = 22,
+	Damage = 5, -- for each bullet, and a burst is six
 	Defense = 8,
 	WalkSpeed = 13,
 	AggroRange = 38,
 	LeashRange = 100,
-	AttackRange = 7.5,
-	AttackCooldown = 1.8,
+	AttackRange = 46,
+	AttackCooldown = 2.6,
+	Ranged = { Cooldown = 4.4, AimLock = 0.12, Dodge = 2.4, Track = 12 },
 	XPReward = 90,
 	CoinReward = 65,
 	LootChance = 0.22,
 	RespawnSeconds = 25,
 	Appearance = {
+		-- Sculpted body from ServerStorage.EnemyModels, posed by SmgWarriorMoves.
+		-- `Build` is kept only as the fallback if the template is missing.
+		Rig = "GoblinWarrior",
 		Build = "Biped",
 		BodyColor = Color3.fromRGB(96, 134, 78),
-		Hitbox = Vector3.new(3.8, 5.8, 2.2) * 1.05,
-		HitboxOffset = Vector3.new(0, -0.25, 0) * 1.05,
+		Hitbox = Vector3.new(4, 6.2, 3.2),
+		HitboxOffset = Vector3.new(0, 0.1, 0),
 		AccentColor = Color3.fromRGB(158, 120, 60),
-		Material = Enum.Material.Metal,
-		Scale = 1.05,
+		Material = Enum.Material.SmoothPlastic,
+		Scale = 1,
 	},
 	IsBoss = false,
 })
 
+--[[
+	Bone Warlock — the skeleton's master. Skulls three at a time, helpers out of
+	the ground, and gone in a puff of green when you hurt him. Kill him first:
+	everything he raised falls apart with him.
+]]
 define({
-	Id = "EliteGoblin",
-	Name = "Elite Goblin",
-	Level = 12,
-	Health = 480,
-	Damage = 34,
-	Defense = 14,
-	WalkSpeed = 14,
-	AggroRange = 44,
+	Id = "BoneWarlock",
+	Name = "Bone Warlock",
+	Level = 11,
+	Health = 620,
+	Damage = 16, -- for each skull
+	Defense = 3,
+	WalkSpeed = 7,
+	AggroRange = 60,
 	LeashRange = 120,
-	AttackRange = 8,
-	AttackCooldown = 1.5,
-	XPReward = 180,
-	CoinReward = 140,
-	LootChance = 0.35,
-	RespawnSeconds = 45,
+	AttackRange = 62,
+	AttackCooldown = 5,
+	Ranged = {
+		Cooldown = 5.5, AimLock = 0, Dodge = 2.6,
+		Chase = { Speed = 28, Turn = 1.6, Seconds = 4.5, MaxPerPlayer = 6 },
+	},
+	Spells = {
+		Raise = "Boneling", RaiseCount = 3, RaiseMost = 6, RaiseMostOfAll = 18, RaiseCooldown = 12,
+		BlinkEvery = 0.3, BlinkCooldown = 4, BlinkNear = 14, BlinkFar = 24,
+	},
+	XPReward = 220,
+	CoinReward = 160,
+	LootChance = 0.4,
+	RespawnSeconds = 40,
 	Appearance = {
+		-- Sculpted body from ServerStorage.EnemyModels, posed by WarlockMoves.
+		Rig = "BoneWarlock",
+		Hitbox = Vector3.new(4.4, 7.4, 3.8),
+		HitboxOffset = Vector3.new(0, 0.7, 0),
 		Build = "Biped",
-		BodyColor = Color3.fromRGB(78, 112, 64),
-		Hitbox = Vector3.new(3.8, 5.8, 2.2) * 1.25,
-		HitboxOffset = Vector3.new(0, -0.25, 0) * 1.25,
-		AccentColor = Color3.fromRGB(212, 168, 76),
-		Material = Enum.Material.Metal,
-		Scale = 1.25,
+		BodyColor = Color3.fromRGB(226, 222, 206),
+		AccentColor = Color3.fromRGB(70, 235, 90),
+		Material = Enum.Material.SmoothPlastic,
+		Scale = 1,
+	},
+	IsBoss = false,
+})
+
+--[[ Boneling — what he raises. Runs straight at you and swings. ]]
+define({
+	Id = "Boneling",
+	Name = "Boneling",
+	Level = 5,
+	Health = 26,
+	Damage = 9,
+	Defense = 0,
+	WalkSpeed = 13,
+	AggroRange = 60,
+	LeashRange = 120,
+	AttackRange = 6,
+	AttackCooldown = 1.4,
+	Standoff = 4.6,
+	XPReward = 4,
+	CoinReward = 1,
+	LootChance = 0,
+	RespawnSeconds = 10,
+	Appearance = {
+		-- Sculpted body from ServerStorage.EnemyModels, posed by BonelingMoves.
+		Rig = "Boneling",
+		Hitbox = Vector3.new(2.8, 4, 2.6),
+		Build = "Biped",
+		BodyColor = Color3.fromRGB(226, 222, 206),
+		AccentColor = Color3.fromRGB(70, 235, 90),
+		Material = Enum.Material.SmoothPlastic,
+		Scale = 1,
 	},
 	IsBoss = false,
 })
@@ -327,26 +412,39 @@ define({
 	Id = "GoblinKing",
 	Name = "Goblin King",
 	Level = 15,
-	Health = 3200,
-	Damage = 48,
-	Defense = 22,
-	WalkSpeed = 12,
+	Health = 8000,
+	Damage = 1, -- multiplies the damage of each move below
+	Defense = 8,
+	WalkSpeed = 6, -- exactly this: the wave's speed-up is not for him
 	AggroRange = 60,
 	LeashRange = 200,
 	AttackRange = 10,
 	AttackCooldown = 2.2,
+	Boss = {
+		Rifle = { Range = 100, Cooldown = 6, Damage = 5, AimLock = 0.15, Dodge = 2.2, Track = 11 },
+		Grenades = {
+			MinRange = 12, Range = 120, Cooldown = 9, Damage = 34,
+			Radius = 9, Flight = 1.6, Lead = 0.5, Scatter = 13,
+		},
+		Slam = { Range = 15, Cooldown = 5, Damage = 38, Speed = 26, Reach = 32 },
+		Rest = 1.8,
+		Siege = 500, SiegeReach = 16,
+		Anger = { Below = 0.5, Rate = 1.25, Rest = 0.8, Call = "GoblinWarrior", Count = 4, PerExtraPlayer = 2 },
+	},
 	XPReward = 1400,
 	CoinReward = 1200,
 	LootChance = 1.0,
 	RespawnSeconds = 120,
 	Appearance = {
+		-- Sculpted body from ServerStorage.EnemyModels, posed by KingMoves.
+		Rig = "GoblinKing",
 		Build = "Biped",
 		BodyColor = Color3.fromRGB(64, 104, 56),
-		Hitbox = Vector3.new(3.8, 5.8, 2.2) * 2.2,
-		HitboxOffset = Vector3.new(0, -0.25, 0) * 2.2,
+		Hitbox = Vector3.new(7.6, 11.4, 7),
+		HitboxOffset = Vector3.new(0, 0.7, 0),
 		AccentColor = Color3.fromRGB(226, 184, 84),
 		Material = Enum.Material.Metal,
-		Scale = 2.2,
+		Scale = 1,
 	},
 	IsBoss = true,
 })

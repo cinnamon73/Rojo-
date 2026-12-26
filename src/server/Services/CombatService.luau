@@ -64,7 +64,7 @@ end
 
 -- Eight guns land a hundred hits a second. Numbers are added up per enemy and
 -- sent as one list, twenty times a second.
-type Tally = { Pos: Vector3, Amount: number, Crit: boolean, Killed: boolean }
+type Tally = { Id: number, Pos: Vector3, Amount: number, Crit: boolean, Killed: boolean }
 local tallies: { [Player]: { [any]: Tally } } = {}
 
 local function dealt(player: Player, enemy: any, position: Vector3, amount: number, crit: boolean, killed: boolean)
@@ -75,11 +75,12 @@ local function dealt(player: Player, enemy: any, position: Vector3, amount: numb
 	end
 	local tally = list[enemy]
 	if tally then
+		tally.Pos = position
 		tally.Amount += amount
 		tally.Crit = tally.Crit or crit
 		tally.Killed = tally.Killed or killed
 	else
-		list[enemy] = { Pos = position, Amount = amount, Crit = crit, Killed = killed }
+		list[enemy] = { Id = enemy.Id, Pos = position, Amount = amount, Crit = crit, Killed = killed }
 	end
 end
 

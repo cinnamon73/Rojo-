@@ -117,7 +117,10 @@ function CrystalService.Start()
 	started = true
 
 	EnemyService.EnemyKilled:Connect(function(_, _, position: Vector3, kind: string)
-		drop(position, WaveConfig.Enemies[kind].Crystal)
+		local worth = WaveConfig.Enemies[kind].Crystal
+		if worth > 0 then
+			drop(position, worth)
+		end
 	end)
 
 	-- A client that has just joined asks once for everything already out there.

@@ -32,6 +32,9 @@ local Remotes = require(Modules.Remotes)
 local Signal = require(Modules.Signal)
 local WaveConfig = require(Config.WaveConfig)
 
+local BossBrain = require(script.Parent.BossBrain)
+local SpellBrain = require(script.Parent.SpellBrain)
+
 local log = Logger.new("EnemyService")
 local random = Random.new()
 
@@ -72,13 +75,21 @@ export type Enemy = {
 	Leap: Leap?, -- see "Leaping"
 	NextLeapAt: number,
 	Aim: Vector3?, -- where a shot will go, following the target until it locks
+	Fired: number, -- shots gone from the burst in progress
 	DamageBy: { [Player]: number },
 	-- See ElementService.
 	Burn: number, BurnBy: Player?, NextBurnAt: number,
 	FrostUntil: number, Slow: number, Status: number,
+	Boss: BossBrain.State?, -- see BossBrain
+	Magic: SpellBrain.State?, -- see SpellBrain
+	Owner: Enemy?, -- the warlock who raised it. When they go, so does it
+	Options: SpawnOptions,
+	Way: number?, WayAt: number?, -- the turn it is taking round something, and when to look again
 }
 
-export type SpawnOptions = { Health: number, Damage: number, Speed: number }
+-- S is how far along the road; the start, if not said. Something climbing out of
+-- the ground has an Owner, and comes up At a place instead.
+export type SpawnOptions = { Health: number, Damage: number, Speed: number, S: number?, Owner: Enemy?, At: Vector3? }
 
 local enemies: { [number]: Enemy } = {}
 local alive = 0
@@ -88,6 +99,8 @@ local siegeHandler: ((number) -> ())? = nil
 -- One hit a player cannot take again this soon, or a crowd kills in one frame.
 local HIT_GRACE = 0.3
 local safeUntil: { [Player]: number } = {}
+-- Whose hit that was. The rest of its own burst still counts.
+local safeFrom: { [Player]: number } = {}
 
 -- Lobbed shots still in the air.
 type Ball = { LandAt: number, Position: Vector3, Damage: number, Reach: number, Lob: EnemyConfig.Lob }
@@ -99,6 +112,7 @@ type Skull = {
 	Id: number, X: number, Y: number, Z: number, Yaw: number,
 	Direction: Vector3, Target: Player?, Goal: Vector3?, -- Goal is the ward
 	Damage: number, Reach: number, EndsAt: number, Chase: EnemyConfig.Chase,
+	Style: number, -- how it looks: the type number of whoever threw it
 }
 local skulls: { [number]: Skull } = {}
 
@@ -255,22 +269,39 @@ function EnemyService.Spawn(kind: string, options: SpawnOptions): Enemy?
 		return nil
 	end
 
-	local s = random:NextNumber(0, 10)
-	local lane = random:NextNumber(-1, 1)
+	local isBoss = definition.Boss ~= nil
+	local s = options.S or random:NextNumber(0, 10)
+	local lane = if isBoss then 0 else random:NextNumber(-1, 1)
 	local x, z = lanePoint(s, lane)
+	local y = (roadAt(s)).Y
+	if options.At then
+		x, y, z = options.At.X, options.At.Y, options.At.Z
+	end
+	local owner = options.Owner
 	local health = math.max(1, math.floor(definition.Health * options.Health + 0.5))
 	local enemy: Enemy = {
 		Id = freeId(), Kind = kind, TypeNumber = typeNumber, Definition = definition,
-		X = x, Y = heightAt(x, road[1].Y, z), Z = z, Yaw = 0,
+		X = x, Y = heightAt(x, y, z), Z = z, Yaw = if owner then owner.Yaw else 0,
 		-- A little variety, or a wave marches like one block.
-		Speed = definition.WalkSpeed * options.Speed * random:NextNumber(0.88, 1.12),
+		Speed = if isBoss then definition.WalkSpeed
+			else definition.WalkSpeed * options.Speed * random:NextNumber(0.88, 1.12),
 		Radius = entry.Radius, Aggro = entry.Aggro,
 		Health = health, MaxHealth = health, Damage = definition.Damage * options.Damage,
 		State = "March", S = s, Lane = lane,
 		Target = nil, ChaseUntil = 0, IgnoreUntil = 0, ThinkAt = os.clock() + random:NextNumber(0, 0.5),
-		NextSwingAt = 0, LandAt = nil, LandOn = nil, Leap = nil, NextLeapAt = 0, Aim = nil, DamageBy = {},
+		NextSwingAt = 0, LandAt = nil, LandOn = nil, Leap = nil, NextLeapAt = 0, Aim = nil, Fired = 0, DamageBy = {},
 		Burn = 0, BurnBy = nil, NextBurnAt = 0, FrostUntil = 0, Slow = 0, Status = 0,
+		Boss = if isBoss then BossBrain.New() else nil, Options = options,
+		Magic = if definition.Spells or owner then SpellBrain.New(if owner then "Rise" else nil, os.clock()) else nil,
+		Owner = owner,
 	}
+	if owner then
+		-- Up and after whoever its master is after.
+		enemy.State = if owner.Target then "Chase" else "Return"
+		enemy.Target = owner.Target
+		enemy.ChaseUntil = os.clock() + WaveConfig.ChaseSeconds
+		enemy.ThinkAt = os.clock() + 2
+	end
 	enemies[enemy.Id] = enemy
 	alive += 1
 	EnemyNet.Push(events, EnemyNet.Op.Spawn, enemy.Id, typeNumber, enemy.X, enemy.Y, enemy.Z)
@@ -282,6 +313,14 @@ local function remove(enemy: Enemy)
 		enemies[enemy.Id] = nil
 		alive -= 1
 		EnemyNet.Push(events, EnemyNet.Op.Die, enemy.Id)
+		-- Nothing is holding these together any more.
+		if enemy.Definition.Spells then
+			for _, other in pairs(table.clone(enemies)) do
+				if other.Owner == enemy then
+					remove(other)
+				end
+			end
+		end
 	end
 end
 
@@ -347,7 +386,8 @@ end
 
 --[[ Where its feet will be in a moment, if it keeps going. ]]
 function EnemyService.Ahead(enemy: Enemy, seconds: number): Vector3
-	local go = if enemy.State == "Siege" or enemy.LandAt or enemy.Leap then 0 else speedOf(enemy) * seconds
+	local go = if enemy.State == "Siege" or enemy.LandAt or enemy.Leap
+		or enemy.Boss and enemy.Boss.Move or enemy.Magic and enemy.Magic.Cast then 0 else speedOf(enemy) * seconds
 	return Vector3.new(enemy.X - math.sin(enemy.Yaw) * go, enemy.Y, enemy.Z - math.cos(enemy.Yaw) * go)
 end
 
@@ -377,6 +417,16 @@ function EnemyService.BlastSkulls(position: Vector3, radius: number)
 	end
 end
 
+--[[ The boss on the field, if there is one. ]]
+function EnemyService.GetBoss(): Enemy?
+	for _, enemy in pairs(enemies) do
+		if enemy.Boss then
+			return enemy
+		end
+	end
+	return nil
+end
+
 function EnemyService.CountAlive(): number
 	return alive
 end
@@ -384,6 +434,8 @@ end
 --[[ Removes everything with no reward. Used when a run ends. ]]
 function EnemyService.ClearAll()
 	table.clear(balls)
+	BossBrain.Clear()
+	SpellBrain.Clear()
 	for _, skull in pairs(table.clone(skulls)) do
 		popSkull(skull)
 	end
@@ -413,7 +465,7 @@ function EnemyService.List(): { number }
 		end
 	end
 	for _, skull in pairs(skulls) do
-		EnemyNet.Push(batch, EnemyNet.Op.Skull, skull.Id, skull.X, skull.Y, skull.Z)
+		EnemyNet.Push(batch, EnemyNet.Op.Skull, skull.Id, skull.X, skull.Y, skull.Z, skull.Style)
 	end
 	return batch
 end
@@ -499,6 +551,49 @@ local function think(enemy: Enemy, now: number, prey: { Prey })
 	end
 end
 
+-- Tried in this order, on the side it last turned to first.
+local TURNS = { 0.6, 1.2, 1.8 }
+local LOOK_EVERY = 0.2
+
+--[[
+	Turns a step aside when something solid is in the way, so off the road an
+	enemy goes round walls and barricades and not through them. If every way is
+	shut it walks straight on: better that than one stuck for good.
+]]
+local function wayRound(enemy: Enemy, dx: number, dz: number, distance: number, now: number): (number, number)
+	local x, z = dx / distance, dz / distance
+	if now >= (enemy.WayAt or 0) then
+		enemy.WayAt = now + LOOK_EVERY
+		local from = Vector3.new(enemy.X, enemy.Y + 1.7, enemy.Z)
+		local reach = math.min(distance, enemy.Radius + 2.6)
+		local function shut(turn: number): boolean
+			local c, s = math.cos(turn), math.sin(turn)
+			local hit = Workspace:Raycast(from, Vector3.new(x * c - z * s, 0, x * s + z * c) * reach, worldParams)
+			return hit ~= nil and hit.Normal.Y < 0.6 -- a slope is not a wall
+		end
+		local last = if (enemy.Way or 0) == 0 then (if enemy.Id % 2 == 0 then 1 else -1) else math.sign(enemy.Way :: number)
+		local way = 0
+		if shut(0) then
+			for _, turn in ipairs(TURNS) do
+				if not shut(turn * last) then
+					way = turn * last
+					break
+				elseif not shut(-turn * last) then
+					way = -turn * last
+					break
+				end
+			end
+		end
+		enemy.Way = way
+	end
+	local way = enemy.Way or 0
+	if way == 0 then
+		return dx, dz
+	end
+	local c, s = math.cos(way), math.sin(way)
+	return (x * c - z * s) * distance, (x * s + z * c) * distance
+end
+
 --[[
 	Starts a swing. The delay before it lands is the animation's own duration
 	times its impact phase, both read from EnemyAnimation, so the hit cannot
@@ -515,6 +610,7 @@ local function swing(enemy: Enemy, now: number, target: Player?)
 		else enemy.Definition.AttackCooldown
 	enemy.NextSwingAt = now + math.max(wait, poses.AttackDuration)
 	enemy.Aim = nil
+	enemy.Fired = 0
 	enemy.LandAt = now + poses.AttackDuration * poses.AttackImpactPhase
 	enemy.LandOn = target
 	EnemyNet.Push(events, EnemyNet.Op.Swing, enemy.Id)
@@ -602,19 +698,22 @@ local function huntedBy(player: Player): number
 	for _, enemy in pairs(enemies) do
 		local ranged = enemy.Definition.Ranged
 		if enemy.LandAt and enemy.LandOn == player and ranged and ranged.Chase then
-			count += 1
+			count += #(EnemyAnimation.Get(enemy.Kind).SkullsFrom or { 1 })
 		end
 	end
 	return count
 end
 
---[[ A skull leaves the magic circle in front of a mage. ]]
-local function castSkull(enemy: Enemy, now: number, prey: { Prey }, chase: EnemyConfig.Chase)
+--[[ A skull leaves the magic circle in front of a mage. `place` is where from, if
+     not there: across, up and forward of its feet, in studs. ]]
+local function castSkull(enemy: Enemy, now: number, prey: { Prey }, chase: EnemyConfig.Chase, place: Vector3?)
 	local forward = Vector3.new(-math.sin(enemy.Yaw), 0, -math.cos(enemy.Yaw))
 	local right = Vector3.new(-forward.Z, 0, forward.X)
 	local chest = Vector3.new(enemy.X, enemy.Y + 3.1, enemy.Z)
 	-- Matches where MageMoves draws it. Not through a wall it is hugging.
-	local out = forward * 2.6 + right * 0.5
+	local out = if place
+		then forward * place.Z + right * place.X + Vector3.new(0, place.Y - 3.1, 0)
+		else forward * 2.6 + right * 0.5
 	local from = if Workspace:Raycast(chest, out, worldParams) then chest else chest + out
 
 	local goal: Vector3? = nil
@@ -623,6 +722,10 @@ local function castSkull(enemy: Enemy, now: number, prey: { Prey }, chase: Enemy
 		for _, p in ipairs(prey) do
 			if p.Player == enemy.LandOn then
 				direction = (p.Position - from).Unit
+				-- Several fan out first, then close in.
+				if place then
+					direction = CFrame.Angles(0, -place.X * 0.22, 0) * direction
+				end
 			end
 		end
 	else
@@ -635,9 +738,10 @@ local function castSkull(enemy: Enemy, now: number, prey: { Prey }, chase: Enemy
 		Id = freeId(), X = from.X, Y = from.Y, Z = from.Z, Yaw = enemy.Yaw,
 		Direction = direction, Target = enemy.LandOn, Goal = goal, Damage = enemy.Damage,
 		Reach = (enemy.Definition.Ranged :: any).Dodge, EndsAt = now + chase.Seconds, Chase = chase,
+		Style = enemy.TypeNumber,
 	}
 	skulls[skull.Id] = skull
-	EnemyNet.Push(events, EnemyNet.Op.Skull, skull.Id, from.X, from.Y, from.Z)
+	EnemyNet.Push(events, EnemyNet.Op.Skull, skull.Id, from.X, from.Y, from.Z, skull.Style)
 end
 
 local function flySkull(skull: Skull, now: number, dt: number, prey: { Prey })
@@ -721,9 +825,10 @@ local function fire(enemy: Enemy, now: number, prey: { Prey })
 					local ranged = enemy.Definition.Ranged :: any
 					if beside <= ranged.Dodge
 						and gap.Magnitude <= enemy.Definition.AttackRange + 8
-						and now >= (safeUntil[p.Player] or 0)
+						and (now >= (safeUntil[p.Player] or 0) or enemy.Fired > 0 and safeFrom[p.Player] == enemy.Id)
 					then
 						safeUntil[p.Player] = now + HIT_GRACE
+						safeFrom[p.Player] = enemy.Id
 						p.Humanoid:TakeDamage(enemy.Damage)
 					end
 					break
@@ -732,18 +837,35 @@ local function fire(enemy: Enemy, now: number, prey: { Prey })
 		end
 	end
 	if aim then
-		EnemyNet.Push(events, EnemyNet.Op.Shot, enemy.Id, aim.X, aim.Y, aim.Z)
+		EnemyNet.Push(events, EnemyNet.Op.Shot, enemy.Id, aim.X, aim.Y, aim.Z, enemy.Fired)
 	end
 end
 
 local function land(enemy: Enemy, now: number, prey: { Prey })
+	local due = enemy.LandAt
 	enemy.LandAt = nil
 	local ranged = enemy.Definition.Ranged
+	local burst = EnemyAnimation.Get(enemy.Kind).Burst
+	if ranged and burst and due then
+		fire(enemy, now, prey)
+		enemy.Fired += 1
+		if enemy.Fired < burst.Shots then
+			enemy.LandAt = due + burst.Gap
+		end
+		return
+	end
 	if ranged and ranged.Lob then
 		lobShot(enemy, now, ranged.Lob)
 		return
 	elseif ranged and ranged.Chase then
-		castSkull(enemy, now, prey, ranged.Chase)
+		local places = EnemyAnimation.Get(enemy.Kind).SkullsFrom
+		if places then
+			for _, place in ipairs(places) do
+				castSkull(enemy, now, prey, ranged.Chase, place)
+			end
+		else
+			castSkull(enemy, now, prey, ranged.Chase)
+		end
 		return
 	elseif ranged then
 		fire(enemy, now, prey)
@@ -939,24 +1061,95 @@ function EnemyService.KnockDown(enemy: Enemy)
 	leapPhase(enemy, leap, EnemyNet.Leap.Knocked, poses.KnockedSeconds, now)
 end
 
+-- What BossBrain may use of this module.
+local bossTools: BossBrain.Tools = {
+	Push = function(op, id, a, b, c, d)
+		EnemyNet.Push(events, op, id, a, b, c, d)
+	end,
+	Hurt = function(p, amount, now, burstOf)
+		-- A grenade or a slam always counts, or a goblin's shot just before would
+		-- save you from it.
+		if not burstOf or now >= (safeUntil[p.Player] or 0) or safeFrom[p.Player] == burstOf then
+			safeUntil[p.Player] = now + HIT_GRACE
+			safeFrom[p.Player] = burstOf or 0
+			p.Humanoid:TakeDamage(amount)
+		end
+	end,
+	Siege = function(amount)
+		if siegeHandler then
+			siegeHandler(amount)
+		end
+	end,
+	Face = face,
+	Speed = speedOf,
+	Lane = lanePoint,
+	Ground = groundBelow,
+	RoadLength = function()
+		return roadLength
+	end,
+	World = worldParams,
+}
+
+-- What SpellBrain may use of this module.
+local spellTools: SpellBrain.Tools = {
+	Push = bossTools.Push,
+	Face = face,
+	Lane = lanePoint,
+	Ground = groundBelow,
+	RoadLength = bossTools.RoadLength,
+	Count = function(owner)
+		local own, all = 0, 0
+		for _, enemy in pairs(enemies) do
+			if enemy.Owner then
+				all += 1
+				if enemy.Owner == owner then
+					own += 1
+				end
+			end
+		end
+		return own, all
+	end,
+	World = worldParams,
+}
+
 local function step(enemy: Enemy, now: number, dt: number, prey: { Prey })
+	if enemy.Boss then
+		BossBrain.Step(enemy, now, dt, prey, bossTools)
+		return
+	end
 	local leap = enemy.Leap
 	if leap then
 		stepLeap(enemy, leap, now, dt, prey)
+		return
+	end
+	if enemy.Magic and SpellBrain.Step(enemy, now, dt, prey, spellTools) then
 		return
 	end
 	if now >= enemy.ThinkAt then
 		think(enemy, now, prey)
 	end
 	local ranged = enemy.Definition.Ranged
-	if ranged and enemy.LandAt and enemy.LandOn and now < enemy.LandAt - ranged.AimLock then
+	local burst = ranged and EnemyAnimation.Get(enemy.Kind).Burst
+	if ranged and enemy.LandAt and enemy.LandOn and enemy.Fired > 0 then
+		-- Mid-burst the aim only creeps after them.
+		for _, p in ipairs(prey) do
+			if p.Player == enemy.LandOn and enemy.Aim then
+				local gap = p.Position - enemy.Aim
+				local most = (ranged.Track or 0) * dt
+				enemy.Aim = if gap.Magnitude <= most then p.Position else enemy.Aim + gap.Unit * most
+			end
+		end
+	elseif ranged and enemy.LandAt and enemy.LandOn and now < enemy.LandAt - ranged.AimLock then
 		for _, p in ipairs(prey) do
 			if p.Player == enemy.LandOn then
 				enemy.Aim = if ranged.Lob then lobAim(enemy, p, ranged.Lob) else p.Position
 			end
 		end
 	end
-	if enemy.LandAt and now >= enemy.LandAt then
+	-- Bursts go up to a tick early. The client holds each shot back until the gun
+	-- kicks, and it can only do that if it hears in time.
+	local early = if burst then 1 / EnemyNet.Rate else 0
+	while enemy.LandAt and now + early >= enemy.LandAt do
 		land(enemy, now, prey)
 	end
 
@@ -1003,6 +1196,9 @@ local function step(enemy: Enemy, now: number, dt: number, prey: { Prey })
 		local dx, dz = goalX - enemy.X, goalZ - enemy.Z
 		local distance = math.sqrt(dx * dx + dz * dz)
 		if distance > 0.3 then
+			if enemy.State == "Chase" or enemy.State == "Return" then
+				dx, dz = wayRound(enemy, dx, dz, distance, now)
+			end
 			local move = math.min(distance, speedOf(enemy) * dt)
 			enemy.X += dx / distance * move
 			enemy.Z += dz / distance * move
@@ -1040,7 +1236,8 @@ local function settle(dt: number, prey: { Prey })
 		for gx = cx - 1, cx + 1 do
 			for gz = cz - 1, cz + 1 do
 				for _, other in ipairs(cells[gx * 8192 + gz] or {}) do
-					if other ~= enemy then
+					-- A crowd parts round a boss and never shoves him.
+					if other ~= enemy and not enemy.Boss then
 						local dx, dz = enemy.X - other.X, enemy.Z - other.Z
 						local distance = math.sqrt(dx * dx + dz * dz)
 						local want = enemy.Radius + other.Radius
@@ -1199,6 +1396,7 @@ function EnemyService.Start()
 
 	Players.PlayerRemoving:Connect(function(player)
 		safeUntil[player] = nil
+		safeFrom[player] = nil
 	end)
 
 	task.spawn(function()
@@ -1219,6 +1417,25 @@ function EnemyService.Start()
 				local ok, err = pcall(step, enemy, now, dt, prey)
 				if not ok then
 					log:Warn("AI error on %s: %s", enemy.Kind, tostring(err))
+				end
+			end
+			-- After the loop above, which may not have enemies added under it.
+			BossBrain.Tick(now, prey, bossTools)
+			for _, call in ipairs(BossBrain.TakeCalls()) do
+				local options = table.clone(call.Options)
+				options.S = call.S
+				EnemyService.Spawn(call.Kind, options)
+			end
+			for _, call in ipairs(SpellBrain.TakeCalls(now)) do
+				local owner = call.Owner
+				-- He may have been killed in the middle of it.
+				if enemies[owner.Id] == owner then
+					local options = table.clone(owner.Options)
+					options.S, options.Owner, options.At = owner.S, owner, call.Position
+					local risen = EnemyService.Spawn(call.Kind, options)
+					if risen then
+						SpellBrain.Announce(risen, "Rise", spellTools)
+					end
 				end
 			end
 			settle(dt, prey)

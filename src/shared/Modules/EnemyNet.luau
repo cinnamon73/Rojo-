@@ -23,7 +23,7 @@ local MOVE_BYTES = 9
 -- Unreliable events are dropped if they go much over 900 bytes.
 local MOVES_PER_PACKET = 95
 
-EnemyNet.Op = { Spawn = 1, Die = 2, Swing = 3, Hurt = 4, Drop = 5, Take = 6, Status = 7, Shot = 8, Skull = 9, Pop = 10, Leap = 11 }
+EnemyNet.Op = { Spawn = 1, Die = 2, Swing = 3, Hurt = 4, Drop = 5, Take = 6, Status = 7, Shot = 8, Skull = 9, Pop = 10, Leap = 11, Act = 12, Shell = 13, Cast = 14 }
 -- What a Leap event says it is doing now.
 EnemyNet.Leap = { Ready = 1, Fly = 2, Land = 3, Knocked = 4 }
 
@@ -70,7 +70,16 @@ end
 	  Status bits, from ElementConfig      Shot   x, y, z of where it ends
 	  Skull  x, y, z of where it starts    Pop    x, y, z of where it broke
 
+	  Shot also says which shot of a burst it is, from 0
+
 	  Leap   which part of it, from EnemyNet.Leap, and how many seconds it takes
+
+	  Act    a boss's move, from EnemyAnimation.MoveOrder, how fast, and 1 if angry
+	  Shell  x, y, z a grenade will land, and which of the volley, plus 100 at the ward
+
+	  Cast   a spell, from EnemyAnimation.MoveOrder, and x, y, z of the caster
+
+	  Skull also says who threw it, as a type number, because they look different
 
 	A haunted skull shares the enemies' numbers and travels in EnemyMoved too.
 ]]

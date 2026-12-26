@@ -16,7 +16,7 @@ four classes below are new and much smaller.
 2. **A horde** comes out of the forest, through the south gate, up the streets
    and attacks the **ward**: the wall of light across the castle gate. About 40
    in wave 1, 14 more each wave, up to 150 alive at once. Every fifth wave is
-   goblins only and half as big again.
+   goblins only, half as big again, and led by the Goblin King.
 3. **There is no break.** The next wave comes when this one is dead, or after 45
    seconds if it is not. Wiping one out in time heals the ward 8%.
 4. Everything that dies drops a **crystal**. Walking near one takes it, and the
@@ -26,13 +26,26 @@ four classes below are new and much smaller.
    while you keep fighting.
 6. The ward reaches zero: the run ends, everything resets, a new run starts.
 
-Only the four remade enemies are used, and each asks something different of you:
+Each enemy asks something different of you:
 
 - **Goblin** shoots. Keep moving.
 - **Slime** lobs goo where you are heading, and it slows you. Change direction.
 - **Skeleton** throws a skull that hunts you. Shoot it: one bullet breaks it.
 - **Wolf** crouches, then leaps from up to 36 studs away. Change direction, or
   shoot it in the air and it crashes down stunned.
+- **Goblin Warrior**, from wave 4, fires six-round SMG bursts. Keep moving, or use cover.
+- **Bone Warlock**, from wave 6, throws three hunting skulls, raises **Bonelings** that
+  run in and club you, and teleports when hurt. Kill him first: they all fall apart
+  with him.
+- **Goblin King**, every fifth wave, never leaves the road. Step out of the red circles,
+  jump over the shockwave from his slam. Below half health he gets angry and calls
+  Goblin Warriors.
+
+An enemy chasing you walks round walls and props, so there is cover to use on the
+battlefield in front of the gate.
+
+**Damage numbers** are whole numbers. Quick hits on one enemy add up in a single
+number: white is a hit, gold a critical, red the kill.
 
 Nothing in a run is saved except coins, kill counts and the best wave.
 
@@ -122,5 +135,5 @@ Expect to retune it.
 - Other players do not see your arm tilt up and down with your aim.
 - Sounds are stock Roblox ones.
 - The server does not check walls between shooter and target.
-- There is no boss. The Goblin King waits for a sculpted body.
+- The later enemies have not been balanced with real players.
 - Nothing spends coins.

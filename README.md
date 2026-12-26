@@ -30,7 +30,7 @@ of it has been balanced by real players yet.
 
 | System | State |
 |---|---|
-| World | Walled town, castle and a dark forest zone on voxel terrain. 9,333 parts, 344 light sources |
+| World | Walled town, castle and a dark forest zone on voxel terrain. 9,600 parts, 351 light sources |
 | Waves | Hordes of up to 150 at once march to the castle gate with no break between waves; the run ends when the ward falls |
 | Levels | Enemies drop crystals; the team shares the experience; each level is a card for everyone |
 | Guns | 7 guns modelled in Blender, each with its own firing, reload and draw animation. Carry up to 8 at once, repeats allowed, all firing together |
@@ -40,18 +40,18 @@ of it has been balanced by real players yet.
 | Upgrades | 24 stacking upgrades; some appear only when they would be useful |
 | Minimap | Round, top left, turns with you: road, buildings, enemies, crystals, teammates and the castle |
 | Movement | Fast momentum-keeping run, **Shift** sprint, double jump; the Scout holds **F** to grapple |
-| Combat | 4 enemy types that march, chase and siege, each with its own attack; crits, piercing, explosions |
-| Enemies | **4 of the 7 remade** — Goblin (shoots), Slime (spits goo that slows you), Skeleton (a mage whose skull hunts you until you shoot it) and Wolf (leaps at you; shoot it out of the air). Each has its own idle, movement, attack, hit reaction and death. The other three are still blocks and are not used |
+| Combat | 8 enemy types that march, chase and siege, each with its own attack; crits, piercing, explosions; quick hits on one enemy add up in one damage number |
+| Enemies | **All 8 sculpted and animated**: Goblin (shoots), Slime (spits goo that slows you), Skeleton (a mage whose skull hunts you until you shoot it), Wolf (leaps at you; shoot it out of the air), Goblin Warrior (SMG bursts), Bone Warlock (three skulls at once, raises helpers, teleports), Boneling (his helpers: they run in and club you) and the Goblin King. Chasing enemies walk round walls and props |
+| Boss | The **Goblin King** comes every fifth wave: rifle, grenades with warning circles, a ground slam to jump over, and a temper below half health |
 | Data & saving | DataStore with session locking, retry/backoff, autosave, shutdown flush |
 | Atmosphere | Fog and ambient blended by player position, village vs wilds |
 | Anti-exploit | Server decides every outcome; token-bucket limits on all remotes |
 
-**Not built yet:** boss attacks of its own, defenses, a use for coins, real
+**Not built yet:** defenses, a use for coins, real
 audio, monetization.
 
-**Enemies are being redone one at a time**, each with a new body and its own
-animations made from scratch. Done: Goblin, Slime, Skeleton, Wolf. Still to do:
-Goblin Warrior, Elite Goblin, Goblin King.
+**The enemy remake is finished.** The Elite Goblin was scrapped. Wanted next, names
+not final: a skeleton grim reaper boss, a mega slime, an alpha wolf and a bomber.
 
 **Enemy bodies live in the place, not in this repo**, under
 `ServerStorage.EnemyModels`. Do not delete that folder: without it the horde
@@ -89,17 +89,18 @@ Village/                        6,981 parts   <- the thing you defend
   _WallLine  _WallTowers  _WallGate    the wall geometry - do not delete
   _PathRoutes  _PathMask  _LampSpots   roads and lanterns - do not delete
 
-StarterZone/                    2,352 parts   <- where they come from
+StarterZone/                    2,619 parts   <- where they come from
   Vegetation/      1,336  the forest
-  Structures/        466  camps, watchtowers, river, slime pool, wolf den,
-                          boss arena, the gate to Zone 2
+  Structures/        733  camps, watchtowers, river, slime pool, wolf den,
+                          boss arena, the gate to Zone 2, and the
+                          battlefield in front of the walls (267)
   Props/             409  boulders, fallen logs, stumps
   Lights/            127  hanging lanterns, shrines, glowing fungus
   EnemySpawns/        14  spawn markers (three more sit in the camps)
   _ZonePaths  _ForestPaths             the forest paths - do not delete
 ```
 
-Counted 22 December 2026.
+Counted 26 December 2026.
 
 ---
 
@@ -130,11 +131,12 @@ any attack on the town.
 |---|---|
 | Edges | Misty cliffs and ridges all round, with a river and waterfall in the ravine |
 | Paths | Sunken cobble paths, lit by hanging lanterns, to every camp and the arena |
+| Battlefield | The field in front of the walls. Spikes, plank walls and sandbags line the road; a ruined watchtower you can climb, wrecked siege gear and an army camp on one side, a fenced graveyard on the other. The road itself is kept clear |
 | Goblin camp and outpost | Spiked log walls, hide tents, a skull gate; three watchtowers |
 | Skeleton camp | A mossy crypt against the cliff |
 | Wolf den | A den on a hillside among bones and boulders |
 | Slime pool | Dark swirling slime, a giant horned skull, a slimefall and glowing mushrooms |
-| Boss arena | Built, but unused: there is no boss yet |
+| Boss arena | Built, but unused: the Goblin King marches down the road with his wave |
 | Zone 2 gate | Decorative; carries `RequiresPower = 1200`, which nothing reads |
 
 The old spawn markers are still here, but nothing reads them. Waves start on the
@@ -160,8 +162,8 @@ painted with something else on purpose.
 shadows and a desaturated grade. The sun stays high enough that it cannot read
 as evening; the gloom comes from ambient, atmosphere and colour grading.
 
-There are 344 light sources: 255 in the village (room lights, street and door
-lanterns, torches) and 89 in the zone (hanging lanterns, shrines, glowing
+There are 351 light sources: 255 in the village (room lights, street and door
+lanterns, torches) and 96 in the zone (hanging lanterns, shrines, glowing
 fungus, camp fires). **Only 5 cast shadows**, on purpose, because shadow-casting
 lights are expensive.
 
@@ -359,8 +361,8 @@ unreachable.
 data there and each client draws its own, in `Workspace.Horde`.
 
 **Enemies move around but never animate.** Three separate causes, in the order
-worth checking. First, only **Goblin**, **Slime**, **Skeleton** and **Wolf** can animate —
-the rest are welded blocks and are not used. Second, nothing
+worth checking. First, the body must be in `ServerStorage.EnemyModels`, and its moves
+listed in `EnemyAnimation.Sets`. Second, nothing
 animates past **220 studs** of the camera, so from the village spawn the whole
 zone looks frozen. Third, if a shared module
 failed to compile earlier in the Edit

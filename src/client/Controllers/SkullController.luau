@@ -1,6 +1,6 @@
 --!strict
 --[[
-	SkullController — the haunted skulls a skeleton mage throws.
+	SkullController — the haunted skulls a skeleton mage and a bone warlock throw.
 
 	The server steers them (EnemyService) and says where they are ten times a
 	second. This glides them between those points, lets bullets find them, and
@@ -26,9 +26,23 @@ local RADIUS = 1.1
 local DOUBT_SECONDS = 0.7
 local MAX_SHARDS = 110
 
-local GLOW, PALE = Color3.fromRGB(184, 72, 255), Color3.fromRGB(255, 205, 255)
+-- How each thrower's skulls look. Parts are which pieces of its body to copy.
+type Style = {
+	Kind: string, Parts: { string }, Size: number, Glow: Color3, Pale: Color3, Trail: ColorSequence,
+}
+local MAGE: Style = {
+	Kind = "Skeleton", Parts = { "Bolt" }, Size = 1,
+	Glow = Color3.fromRGB(184, 72, 255), Pale = Color3.fromRGB(255, 205, 255),
+	Trail = ColorSequence.new(Color3.fromRGB(230, 130, 255), Color3.fromRGB(90, 20, 170)),
+}
+local WARLOCK: Style = {
+	Kind = "BoneWarlock", Parts = { "SkullA", "SkullB", "SkullC" }, Size = 1.15,
+	Glow = Color3.fromRGB(70, 235, 90), Pale = Color3.fromRGB(205, 255, 205),
+	Trail = ColorSequence.new(Color3.fromRGB(130, 255, 130), Color3.fromRGB(10, 110, 50)),
+}
+SkullController.Warlock = WARLOCK
 
-type Look = { Part: BasePart, Trail: Trail, Light: PointLight }
+type Look = { Part: BasePart, Trail: Trail, Light: PointLight, Style: Style }
 type Skull = {
 	Look: Look, From: Vector3, To: Vector3, At: number, Born: number,
 	Position: Vector3, Facing: CFrame, HiddenUntil: number,
@@ -36,7 +50,7 @@ type Skull = {
 type Shard = { Part: BasePart, From: Vector3, Velocity: Vector3, At: number, Size: number }
 
 local skulls: { [number]: Skull } = {}
-local spare: { Look } = {}
+local spare: { [Style]: { Look } } = { [MAGE] = {}, [WARLOCK] = {} }
 local shards: { Shard } = {}
 local spareShards: { BasePart } = {}
 
@@ -46,24 +60,30 @@ local function ghost(part: BasePart)
 	part.CanQuery = false
 	part.CanTouch = false
 	part.CastShadow = false
-	part.Material = Enum.Material.Neon
 	part.CFrame = STORAGE
 	part.Parent = Workspace
 end
 
-local function makeLook(): Look
-	-- The same skull that forms in the magic circle.
+local function makeLook(style: Style): Look
+	-- The same skull that forms in the magic circle, or floats round the warlock.
 	local bodies = ReplicatedStorage:FindFirstChild("EnemyBodies")
-	local mage = bodies and bodies:FindFirstChild("Skeleton")
-	local bolt = mage and mage:FindFirstChild("Bolt")
+	local mage = bodies and bodies:FindFirstChild(style.Kind)
+	local bolt = mage and mage:FindFirstChild(style.Parts[math.random(#style.Parts)])
 	local part: BasePart
 	if bolt and bolt:IsA("BasePart") then
 		part = bolt:Clone()
-		part:ClearAllChildren()
+		-- Its paint stays; joints and the like go.
+		for _, child in ipairs(part:GetChildren()) do
+			if not child:IsA("SurfaceAppearance") then
+				child:Destroy()
+			end
+		end
+		part.Size = bolt.Size * style.Size
 	else
 		part = Instance.new("Part")
 		part.Size = Vector3.new(1, 1, 1.4)
-		part.Color = GLOW
+		part.Color = style.Glow
+		part.Material = Enum.Material.Neon
 	end
 	part.Name = "HauntedSkull"
 	part.Transparency = 0
@@ -77,18 +97,18 @@ local function makeLook(): Look
 	trail.Lifetime = 0.45
 	trail.LightEmission = 1
 	trail.FaceCamera = true
-	trail.Color = ColorSequence.new(Color3.fromRGB(230, 130, 255), Color3.fromRGB(90, 20, 170))
+	trail.Color = style.Trail
 	trail.Transparency = NumberSequence.new(0.2, 1)
 	trail.WidthScale = NumberSequence.new(1, 0.1)
 	trail.Enabled = false
 	trail.Parent = part
 	local light = Instance.new("PointLight")
-	light.Color = Color3.fromRGB(190, 80, 255)
+	light.Color = style.Glow
 	light.Range = 9
 	light.Brightness = 1
 	light.Shadows = false
 	light.Parent = part
-	return { Part = part, Trail = trail, Light = light }
+	return { Part = part, Trail = trail, Light = light, Style = style }
 end
 
 local function show(look: Look, on: boolean)
@@ -101,7 +121,7 @@ local function show(look: Look, on: boolean)
 end
 
 --[[ Breaks into glowing splinters. ]]
-local function shatter(position: Vector3, power: number)
+local function shatter(position: Vector3, power: number, style: Style)
 	local loudest: BasePart? = nil
 	-- One that breaks on your face must not blind you.
 	local camera = Workspace.CurrentCamera
@@ -118,13 +138,14 @@ local function shatter(position: Vector3, power: number)
 		if not part then
 			part = Instance.new("Part")
 			part.Name = "SkullShard"
+			part.Material = Enum.Material.Neon
 			ghost(part)
 		end
 		local out = Vector3.new(math.random() - 0.5, math.random() - 0.3, math.random() - 0.5)
 		if close and camera then
 			out += camera.CFrame.LookVector * 0.6
 		end
-		part.Color = if i % 3 == 0 then PALE else GLOW
+		part.Color = if i % 3 == 0 then style.Pale else style.Glow
 		part.CFrame = CFrame.new(position)
 		part.Transparency = 0
 		loudest = part
@@ -134,18 +155,23 @@ local function shatter(position: Vector3, power: number)
 		})
 	end
 	if not close then
-		VFX.MuzzleFlash(position, GLOW, 2)
+		VFX.MuzzleFlash(position, style.Glow, 2)
 	end
 	if loudest then
 		VFX.Sound("SkullBreak", loudest)
 	end
 end
 
-function SkullController.Spawn(id: number, position: Vector3)
+--[[ A burst of splinters in some thrower's colours, for a teleport. ]]
+SkullController.Shatter = shatter
+
+--[[ `kind` is who threw it. ]]
+function SkullController.Spawn(id: number, position: Vector3, kind: string?)
 	if skulls[id] then
 		return
 	end
-	local look = table.remove(spare) or makeLook()
+	local style = if kind == WARLOCK.Kind then WARLOCK else MAGE
+	local look = table.remove(spare[style]) or makeLook(style)
 	local now = os.clock()
 	look.Part.CFrame = CFrame.new(position)
 	show(look, true)
@@ -176,11 +202,11 @@ function SkullController.Pop(id: number, position: Vector3)
 	skulls[id] = nil
 	-- Already in pieces if it was us who shot it.
 	if skull.HiddenUntil == 0 then
-		shatter(position, 13)
+		shatter(position, 13, skull.Look.Style)
 	end
 	show(skull.Look, false)
 	skull.Look.Part.CFrame = STORAGE
-	table.insert(spare, skull.Look)
+	table.insert(spare[skull.Look.Style], skull.Look)
 end
 
 --[[ One of our bullets reached it. False if that number is not a skull. ]]
@@ -192,7 +218,7 @@ function SkullController.Strike(id: number): boolean
 	if skull.HiddenUntil == 0 then
 		skull.HiddenUntil = os.clock() + DOUBT_SECONDS
 		show(skull.Look, false)
-		shatter(skull.Position, 13)
+		shatter(skull.Position, 13, skull.Look.Style)
 	end
 	return true
 end

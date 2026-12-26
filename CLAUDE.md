@@ -77,8 +77,8 @@ missing floors and never wipes.
 
 ## The world as it stands
 
-Censused 22 Dec 2026: `Workspace.World` holds `Village` (6,981 parts) and
-`StarterZone` (2,352) — 9,333 parts, over half of them MeshParts, and 344 light
+Censused 26 Dec 2026: `Workspace.World` holds `Village` (6,981 parts) and
+`StarterZone` (2,619) — 9,600 parts, over half of them MeshParts, and 351 light
 sources, 5 of which cast shadows.
 
 **The town was rebuilt from scratch, on purpose, with an uneven layout.** 24
@@ -112,7 +112,13 @@ it predates the town rebuild and runs through two buildings. Enemies follow
 **Zone 1** is a dark, mystic forest: rebuilt trees, rocks and logs, glowing
 fungus, hanging lanterns, shrines, a river, the goblin camp and outpost, three
 watchtowers, the skeleton crypt, the wolf den, the slime pool, the boss arena
-and the Zone 2 gate. The old battlefield is gone.
+and the Zone 2 gate.
+
+**The battlefield** is `StarterZone.Structures.Battlefield`, the field between the
+forest and the front walls: `Barricades` along the road, `Ruin` (a watchtower
+with stairs inside), `SiegeCamp` and `Graveyard`. **Keep the road clear:** nothing
+solid within 15 studs of `x = 0`, because the horde fills it. Things you should
+not trip on (arrows, ropes, cloth, grave mounds) have `CanCollide` off.
 
 **`ServerStorage.EnemyModels` is live game content — never delete it.** The
 `temphawk_*` items beside it are hawkwonder's session's kits and backups; leave
@@ -147,6 +153,9 @@ never saved.
 | Minimap | `MinimapController`, with the town outline measured by `MapService` |
 | Drawing enemies and crystals | `HordeController` |
 | Slime balls and splats; homing skulls, on the client | `GooController`; `SkullController` |
+| How the Goblin King fights; what he leaves in the world | `BossBrain`; `BossController` |
+| The Bone Warlock's raising and teleporting; his magic circles | `SpellBrain`; `CircleController` |
+| Damage numbers | `DamageNumbers` |
 
 - **`GunConfig.Resolve` is the only place a gun's final numbers are worked out.**
   Both sides call it, so the ammo on screen matches the ammo that counts.
@@ -203,6 +212,12 @@ the ward's position, the enemy mix, the scaling and the crystals.
   kinds in `WaveConfig.Order`. That order is the wire format: add to the end.
 - **Every enemy needs a `Hitbox` in `EnemyConfig.Appearance`.** The sculpted
   bodies are all `CanQuery = false`, so without it bullets pass through.
+- **The Goblin King comes every fifth wave**, sent by `WaveService`, never by the mix. He
+  stays on the road and his walk speed ignores the wave's speed-up.
+- **Chasing enemies steer round solid things** (`wayRound` in `EnemyService`): a short
+  ray ahead at knee height, then a turn to whichever side is open. If every
+  way is shut they go straight on rather than get stuck. On the road they do
+  not check, which is why it must stay clear.
 - **The road's width is measured at start** with raycasts to both sides, so the
   horde fills the street. If the streets or the castle gate move, redo
   `WaveConfig.Route` and `WardPosition`: they are coordinates, not references.
@@ -210,16 +225,17 @@ the ward's position, the enemy mix, the scaling and the crystals.
 
 ## Articulated enemies
 
-**Four of the seven are done: `Goblin`, `Slime`, `Skeleton`, `Wolf`.** They are
-chunky low-poly bodies, all remade in December 2026 to one style, and that is the
-style for the rest. `GoblinWarrior`, `EliteGoblin` and `GoblinKing` are
-still blocks welded to the root, **cannot move at all**, and are not spawned.
+**All eight are done: `Goblin`, `Slime`, `Skeleton`, `Wolf`, `GoblinWarrior`,
+`GoblinKing`, `BoneWarlock`, `Boneling`.** They are chunky low-poly bodies made in
+December 2026 to one style, and that is the style for any new one. The Elite
+Goblin was scrapped. The user wants these next, names not final: a skeleton grim
+reaper boss, a mega slime, an alpha wolf, a bomber. **Do not start one unasked.**
 
 | Piece | Where |
 |---|---|
 | Body | `ServerStorage.EnemyModels.<Name>` — **in the place, NOT in this repo** |
-| Poses | `GunGoblinMoves`, `SpitSlimeMoves`, `MageMoves`, `WarWolfMoves` in `Modules/`: Idle, Walk, Attack, Flinch, Death and their timing numbers |
-| How a body was made | `tools/blender_goblin.py` (also the shared toolkit), `blender_slime.py`, `blender_skeleton.py`, `blender_wolf.py` |
+| Poses | `GunGoblinMoves`, `SpitSlimeMoves`, `MageMoves`, `WarWolfMoves`, `SmgWarriorMoves`, `KingMoves`, `WarlockMoves`, `BonelingMoves` in `Modules/`: Idle, Walk, Attack, Flinch, Death and their timing numbers |
+| How a body was made | `tools/blender_goblin.py` (also the shared toolkit), `blender_slime.py`, `blender_skeleton.py`, `blender_wolf.py`, `blender_warrior.py`, `blender_king.py`, `blender_warlock.py` |
 | Lookup | `EnemyAnimation.Sets`, read through `EnemyAnimation.Get(rigName)` |
 | Sharing | `EnemyService.shareBodies` copies each one in `WaveConfig.Order` to `ReplicatedStorage.EnemyBodies` when the server starts |
 | Playback | `EnemyAnimationController`, told what to play by `HordeController` |
@@ -232,6 +248,10 @@ What each one does. Numbers are in `EnemyConfig`:
 | Slime | Lobs a goo ball (`Ranged.Lob`) that slows you | Change direction |
 | Skeleton | A mage. Throws a skull that homes in (`Ranged.Chase`) | Shoot the skull: one bullet breaks it |
 | Wolf | Crouches, then leaps from up to 36 studs (`Pounce`). Bites up close | Change direction, or shoot it mid-leap: it crashes and lies stunned |
+| Goblin Warrior | Six-round SMG burst whose aim creeps after you | Keep moving, or use cover |
+| Bone Warlock | Three homing skulls; raises Bonelings; teleports when hurt | Shoot the skulls, kill him first: his Bonelings die with him |
+| Boneling | Runs in and swings a club | Shoot it, it is weak |
+| Goblin King | Rifle, grenades, slam, roar (`Boss` in `EnemyConfig`) | Leave the red circles, jump the shockwave |
 
 - **A skull shares the enemies' id numbers** and travels in `EnemyMoved`, so a
   bullet can name either. `EnemyService.freeId` keeps them apart.
@@ -274,6 +294,10 @@ read from the same set by server and client:
 | Slime | 1.45s | 0.81s |
 | Skeleton | 1.6s | 0.96s |
 | Wolf's bite | 0.95s | 0.40s |
+| Goblin Warrior, first of six | 2.0s | 0.60s |
+| Bone Warlock's skulls | 2.3s | 1.29s |
+| Boneling | 0.95s | 0.47s |
+| Goblin King's rifle, first shot | 2.7s | 0.75s |
 
 A bite is checked again at impact, so backing off dodges it. A leap hits
 whoever its claws pass close to on the way. A player who has just been hit cannot be hit again for 0.3 seconds, or
@@ -519,10 +543,10 @@ src/
 │   ├── Config/      Designer-tunable values. No magic numbers in services.
 │   └── Modules/     Shared utilities, types, the remote manifest
 ├── server/          → ServerScriptService
-│   └── Services/    12: Character, Combat, Crystal, Data, Element, Enemy, Loadout, Map,
-│                       NetGuard, Power, Replication, Wave
+│   └── Services/    14: BossBrain, Character, Combat, Crystal, Data, Element, Enemy, Loadout, Map,
+│                       NetGuard, Power, Replication, SpellBrain, Wave
 └── client/          → StarterPlayerScripts
-    └── Controllers/ 15: Ability, Atmosphere, Camera, EnemyAnimation, FX, Goo, Gun, Horde,
+    └── Controllers/ 18: Ability, Atmosphere, Boss, Camera, Circle, DamageNumbers, EnemyAnimation, FX, Goo, Gun, Horde,
                         Minimap, Movement, Power, RunHud, Skull, UI, ViewModel
 ```
 
@@ -551,8 +575,7 @@ Rojo suffix conventions: `.server.luau` → `Script`, `.client.luau` →
 - **Both zone gates are decorative.** The village gate and the Zone 2 gate carry
   `RequiresPower = 1200`; nothing reads it, so players walk through.
 - **Nothing spends coins.** Kills pay them; there is no sink.
-- **Three of the seven enemies still do not animate**: `GoblinWarrior`,
-  `EliteGoblin` and `GoblinKing` are blocks welded to the root. None is used.
+- **The boss arena is unused.** The Goblin King marches down the road instead.
 - **Audio is only stock Roblox gun, hook and card sounds.** Every uploaded id in
   `AssetConfig` is `0`.
 - **Other players do not see your arm tilt with your aim.** Bullets go where you look.

@@ -109,6 +109,8 @@ local function main()
 	require(Controllers.MinimapController).Start()
 	require(Controllers.GooController).Start()
 	require(Controllers.SkullController).Start()
+	require(Controllers.CircleController).Start()
+	require(Controllers.BossController).Start()
 	require(Controllers.HordeController).Start()
 
 	log:Info("client ready")

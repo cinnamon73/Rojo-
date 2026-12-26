@@ -13,12 +13,10 @@
 ]]
 
 local ContextActionService = game:GetService("ContextActionService")
-local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local StarterGui = game:GetService("StarterGui")
-local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
@@ -27,10 +25,10 @@ local Config = ReplicatedStorage:WaitForChild("Config")
 local GunConfig = require(Config.GunConfig)
 local Remotes = require(Modules.Remotes)
 local Signal = require(Modules.Signal)
-local Theme = require(Modules.UI.Theme)
 local VFX = require(Modules.VFX)
 
 local CameraController = require(script.Parent.CameraController)
+local DamageNumbers = require(script.Parent.DamageNumbers)
 local HordeController = require(script.Parent.HordeController)
 local SkullController = require(script.Parent.SkullController)
 local ViewModelController = require(script.Parent.ViewModelController)
@@ -57,7 +55,6 @@ local run = -1
 local triggerHeld = false
 local automatic = false
 local wasFiring = false
-local numbersOnScreen = 0
 
 -- Shots waiting to be sent, as { slot, hits, ends }.
 local pending: { any } = {}
@@ -312,56 +309,6 @@ local function step(dt: number)
 end
 
 --========================================================================
--- Feedback
---========================================================================
-
---[[ Floating damage number that rises and fades. ]]
-local function showDamage(position: Vector3, amount: number, crit: boolean)
-	local settings = (client.Profile and client.Profile.Settings) or {}
-	-- One rocket into a crowd can hit forty at once.
-	if settings.DamageNumbers == false or numbersOnScreen >= 36 then
-		return
-	end
-	numbersOnScreen += 1
-	task.delay(0.8, function()
-		numbersOnScreen -= 1
-	end)
-
-	local anchor = Instance.new("Part")
-	anchor.Size = Vector3.one * 0.1
-	anchor.Transparency = 1
-	anchor.CanCollide = false
-	anchor.CanQuery = false
-	anchor.CanTouch = false
-	anchor.Anchored = true
-	anchor.Position = position + Vector3.new(random:NextNumber(-1.5, 1.5), 2.5, random:NextNumber(-1.5, 1.5))
-	anchor.Parent = Workspace
-
-	local billboard = Instance.new("BillboardGui")
-	billboard.Size = UDim2.fromOffset(120, 40)
-	billboard.AlwaysOnTop = true
-	billboard.Adornee = anchor
-	billboard.Parent = anchor
-
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundTransparency = 1
-	label.Font = if crit then Theme.Font.Display else Theme.Font.Bold
-	label.TextSize = if crit then 30 else 21
-	label.TextColor3 = if crit then Theme.Color.Warning else Theme.Color.Text
-	label.TextStrokeTransparency = 0.35
-	label.Text = if crit then string.format("%d!", amount) else tostring(amount)
-	label.Parent = billboard
-
-	local fade = TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-	TweenService:Create(anchor, TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Position = anchor.Position + Vector3.new(0, 5, 0),
-	}):Play()
-	TweenService:Create(label, fade, { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
-	Debris:AddItem(anchor, 0.8)
-end
-
---========================================================================
 -- Start
 --========================================================================
 
@@ -416,6 +363,8 @@ function GunController.Start(clientState: any)
 		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Health, false)
 	end)
 
+	DamageNumbers.Start()
+
 	client.LoadoutChanged:Connect(onLoadout)
 	onLoadout()
 
@@ -457,8 +406,11 @@ function GunController.Start(clientState: any)
 			return
 		end
 		local killed = false
+		local settings = (client.Profile and client.Profile.Settings) or {}
 		for _, hit in ipairs(payload.Hits) do
-			showDamage(hit.Pos, hit.Amount, hit.Crit)
+			if settings.DamageNumbers ~= false then
+				DamageNumbers.Show(hit.Id, hit.Pos, hit.Amount, hit.Crit, hit.Killed)
+			end
 			if hit.Killed then
 				killed = true
 			end
