@@ -4,12 +4,13 @@
 
 	There is no break between waves. The next one starts when this one is dead,
 	or when its time is up and it is not, in which case both are on the field.
+	While someone fights in a lair the clock runs slow; see LairConfig.Relief.
 
 	Owns the castle ward and its health. Everything the HUD shows about the run
 	is an attribute on ReplicatedStorage.RunState, so a player joining halfway
 	sees the right thing with no extra message.
 
-	  Phase         "Waiting" | "Choosing" | "Starting" | "Wave" | "Ended"
+	  Phase         "Waiting" | "Lobby" (see LobbyService) | "Starting" | "Wave" | "Ended"
 	  Wave          current wave
 	  Horde         true on a goblins-only wave
 	  Boss          name of the boss on the field, or ""
@@ -32,9 +33,13 @@ local Logger = require(Modules.Logger)
 local WaveConfig = require(Config.WaveConfig)
 
 local CrystalService = require(script.Parent.CrystalService)
-local DataService = require(script.Parent.DataService)
 local EnemyService = require(script.Parent.EnemyService)
+local InsightService = require(script.Parent.InsightService)
+local LairService = require(script.Parent.LairService)
+local LeaderboardService = require(script.Parent.LeaderboardService)
 local LoadoutService = require(script.Parent.LoadoutService)
+local LobbyService = require(script.Parent.LobbyService)
+local StatsService = require(script.Parent.StatsService)
 
 local log = Logger.new("WaveService")
 local random = Random.new()
@@ -140,6 +145,18 @@ local function arrive()
 	set("Remaining", #queue + EnemyService.CountAlive())
 end
 
+--[[ Holds back what is still to come by the share of `passed` that Relief takes.
+     Returns by how much. ]]
+local function falter(passed: number): number
+	local held = passed * LairService.Relief()
+	if held > 0 then
+		for _, arrival in ipairs(queue) do
+			arrival.At += held
+		end
+	end
+	return held
+end
+
 local function showBoss()
 	local boss = EnemyService.GetBoss()
 	set("BossHealth", if boss then math.max(boss.Health / boss.MaxHealth, 0) else 0)
@@ -147,31 +164,19 @@ local function showBoss()
 	set("Boss", if boss then boss.Definition.Name else "")
 end
 
-local function recordBest(wave: number)
-	for _, player in ipairs(Players:GetPlayers()) do
-		local profile = DataService.Get(player)
-		if profile then
-			profile.Stats.BestWave = math.max(profile.Stats.BestWave or 0, wave)
-		end
-	end
-end
-
 --[[ One run, start to finish. ]]
 local function runOnce()
 	table.clear(queue)
+	InsightService.SetWave(0)
 	showBoss()
 	set("Wave", 1)
 	set("Horde", false)
 	set("Remaining", 0)
 	setCastle(WaveConfig.CastleHealth)
-	-- Everyone picks a class. LoadoutService picks for anyone who takes too long.
-	set("Phase", "Choosing")
-	while not LoadoutService.EveryoneReady() do
-		if not anyoneHere() then
-			return
-		end
-		task.wait(0.1)
+	if not LobbyService.Wait(set) then
+		return
 	end
+	StatsService.StartRun()
 	set("Phase", "Starting")
 	if not wait(WaveConfig.FirstDelay) then
 		return
@@ -179,19 +184,28 @@ local function runOnce()
 
 	local wave = 0
 	local endsAt = 0
+	local last, toldAt = os.clock(), 0
 	set("Phase", "Wave")
 	while castleHealth > 0 and anyoneHere() do
+		local now = os.clock()
+		local held = falter(now - last)
+		last = now
+		endsAt += held
+		if held > 0 and now >= toldAt then
+			toldAt = now + 1
+			set("PhaseEndsAt", Workspace:GetServerTimeNow() + endsAt - now)
+		end
 		local wiped = wave > 0 and #queue == 0 and EnemyService.CountAlive() == 0
 		if wave == 0 or wiped or os.clock() >= endsAt then
 			if wiped then
 				setCastle(castleHealth + WaveConfig.CastleHealth * WaveConfig.CastleRepair)
 			end
-			if wave > 0 then
-				recordBest(wave)
-			end
 			wave += 1
 			endsAt = os.clock() + WaveConfig.WaveSeconds
 			LoadoutService.SetWave(wave)
+			StatsService.SetWave(wave)
+			InsightService.SetWave(wave)
+			LairService.SetWave(wave)
 			set("Horde", WaveConfig.IsHorde(wave))
 			set("Wave", wave)
 			set("PhaseEndsAt", Workspace:GetServerTimeNow() + WaveConfig.WaveSeconds)
@@ -206,7 +220,11 @@ local function runOnce()
 	end
 
 	log:Info("castle fell on wave %d", wave)
+	StatsService.EndRun()
+	InsightService.EndRun()
+	LeaderboardService.EndRun()
 	set("Phase", "Ended")
+	LairService.Reset()
 	EnemyService.ClearAll()
 	showBoss()
 	CrystalService.ClearAll()
@@ -241,7 +259,7 @@ function WaveService.Start()
 
 	EnemyService.SetSiegeHandler(function(damage)
 		if runState:GetAttribute("Phase") == "Wave" then
-			setCastle(castleHealth - damage * WaveConfig.SiegeDamage)
+			setCastle(castleHealth - damage * WaveConfig.SiegeDamage * (1 - LairService.Relief()))
 		end
 	end)
 
@@ -263,6 +281,7 @@ function WaveService.Start()
 				log:Error("run stopped: %s", tostring(err))
 				task.wait(2)
 			end
+			LairService.Reset()
 			EnemyService.ClearAll()
 			CrystalService.ClearAll()
 		end

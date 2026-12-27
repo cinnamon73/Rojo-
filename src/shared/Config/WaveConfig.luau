@@ -6,7 +6,7 @@
 local WaveConfig = {}
 
 WaveConfig.FirstDelay = 6 -- seconds before wave 1
-WaveConfig.EndScreen = 10 -- seconds the "castle has fallen" screen stays up
+WaveConfig.EndScreen = 12 -- seconds the "castle has fallen" screen stays up
 
 -- There is no break. The next wave comes when this one is dead or when this
 -- many seconds are up, whichever is first. Survivors stay on the field.
@@ -19,6 +19,10 @@ WaveConfig.CastleRepair = 0.08 -- share restored when a wave is wiped out in tim
 
 WaveConfig.EnemiesBase = 40
 WaveConfig.EnemiesPerWave = 14
+-- No two runs alike: each wave's size, and how common each enemy is in it, vary
+-- by up to this much either way.
+WaveConfig.CountVaries = 0.12
+WaveConfig.MixVaries = 2.4 -- times as many, or as few
 WaveConfig.PerExtraPlayer = 0.6 -- more enemies per extra player
 -- The most alive at once. Later arrivals queue. This is the performance dial.
 WaveConfig.MaxAlive = 150
@@ -32,7 +36,10 @@ WaveConfig.Boss = "GoblinKing"
 WaveConfig.HealthBase = 0.4
 WaveConfig.HealthPerWave = 0.15
 WaveConfig.HealthCurve = 0.13 -- upgrades multiply, so health has to curve
-WaveConfig.HealthPerExtraPlayer = 0.6 -- the alive cap stops numbers alone keeping up
+-- Guns start to evolve around here, so each wave past it is this much tougher again.
+WaveConfig.LateFrom = 9
+WaveConfig.HealthLate = 0.12
+WaveConfig.HealthPerExtraPlayer = 0.7 -- the alive cap stops numbers alone keeping up
 WaveConfig.DamageBase = 0.6
 -- A hundred goblins can reach the gate at once, so each blow on it counts for less.
 WaveConfig.SiegeDamage = 0.4
@@ -110,7 +117,8 @@ end
 function WaveConfig.HealthMultiplier(wave: number, players: number): number
 	local past = wave - 1
 	local team = 1 + math.max(players - 1, 0) * WaveConfig.HealthPerExtraPlayer
-	return WaveConfig.HealthBase * team * (1 + past * WaveConfig.HealthPerWave + past * past * WaveConfig.HealthCurve)
+	local late = 1 + math.max(wave - WaveConfig.LateFrom, 0) * WaveConfig.HealthLate
+	return WaveConfig.HealthBase * team * late * (1 + past * WaveConfig.HealthPerWave + past * past * WaveConfig.HealthCurve)
 end
 
 function WaveConfig.DamageMultiplier(wave: number): number
@@ -126,12 +134,14 @@ function WaveConfig.Compose(wave: number, players: number, random: Random): { st
 	local horde = WaveConfig.IsHorde(wave)
 	local count = (WaveConfig.EnemiesBase + (wave - 1) * WaveConfig.EnemiesPerWave)
 		* (1 + math.max(players - 1, 0) * WaveConfig.PerExtraPlayer)
-		* (if horde then WaveConfig.HordeSize else 1)
+		* (if horde then WaveConfig.HordeSize else random:NextNumber(1 - WaveConfig.CountVaries, 1 + WaveConfig.CountVaries))
 
 	local total = 0
+	local weights: { [string]: number } = {}
 	for _, id in ipairs(WaveConfig.Order) do
 		if wave >= WaveConfig.Enemies[id].FromWave then
-			total += WaveConfig.Enemies[id].Weight
+			weights[id] = WaveConfig.Enemies[id].Weight * WaveConfig.MixVaries ^ random:NextNumber(-1, 1)
+			total += weights[id]
 		end
 	end
 
@@ -141,9 +151,8 @@ function WaveConfig.Compose(wave: number, players: number, random: Random): { st
 		if not horde then
 			local roll = random:NextNumber() * total
 			for _, id in ipairs(WaveConfig.Order) do
-				local entry = WaveConfig.Enemies[id]
-				if wave >= entry.FromWave then
-					roll -= entry.Weight
+				if weights[id] then
+					roll -= weights[id]
 					if roll <= 0 then
 						chosen = id
 						break

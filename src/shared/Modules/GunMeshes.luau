@@ -14,7 +14,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = script.Parent.Parent.Config
 local GunConfig = require(Config.GunConfig)
+local CharmConfig = require(Config.CharmConfig)
 local PowerConfig = require(Config.PowerConfig)
+local UpgradeConfig = require(Config.UpgradeConfig)
 local Signal = require(script.Parent.Signal)
 
 local GunMeshes = {}
@@ -36,6 +38,8 @@ local MATERIALS: { [string]: { Color: Color3, Material: Enum.Material, Reflectan
 	Rime = { Color = Color3.fromRGB(146, 182, 206), Material = Enum.Material.Leather, Reflectance = 0 },
 	Navy = { Color = Color3.fromRGB(58, 80, 146), Material = Enum.Material.Leather, Reflectance = 0 },
 	Violet = { Color = Color3.fromRGB(128, 66, 158), Material = Enum.Material.Leather, Reflectance = 0 },
+	-- Relics: every colour is baked into the mesh.
+	Paint = { Color = Color3.new(1, 1, 1), Material = Enum.Material.SmoothPlastic, Reflectance = 0 },
 	Glow = { Color = Color3.new(1, 1, 1), Material = Enum.Material.Neon, Reflectance = 0 },
 }
 GunMeshes.Materials = MATERIALS
@@ -49,6 +53,9 @@ for _, id in ipairs(PowerConfig.Order) do
 	local power = PowerConfig.Get(id) :: PowerConfig.Power
 	glow[power.Holder] = power.Color
 	glow[power.Thrown] = power.Color
+end
+for _, upgrade in ipairs(UpgradeConfig.List) do
+	glow[CharmConfig.MeshOf(upgrade.Id)] = upgrade.Color
 end
 
 --[[ "Slide_Steel" is the steel of the slide; plain "Steel" is the body's. ]]
@@ -101,16 +108,20 @@ function GunMeshes.Preload()
 end
 
 function GunMeshes.Has(name: string): boolean
-	return templates[name] ~= nil
+	return templates[GunConfig.BodyOf(name)] ~= nil
 end
 
 --[[
 	Loose copies of a mesh's parts at `size`, placed around `origin`. `tint`
-	recolours the glowing pieces, for an element.
+	recolours the glowing pieces, for an element. An evolved gun is its old mesh in
+	new colours.
 ]]
 function GunMeshes.Copy(name: string, size: number, origin: CFrame, tint: Color3?): { MeshPart }
 	local copies = {}
-	local template = templates[name]
+	local gun = GunConfig.Get(name)
+	local skin: { [string]: Color3 } = gun and gun.Skin or {}
+	local shine = tint or (gun and gun.Base and gun.Color)
+	local template = templates[GunConfig.BodyOf(name)]
 	if template then
 		for _, part in ipairs(template:GetChildren()) do
 			local copy = part:Clone() :: MeshPart
@@ -118,8 +129,10 @@ function GunMeshes.Copy(name: string, size: number, origin: CFrame, tint: Color3
 			copy.CFrame = origin * CFrame.new((part:GetAttribute("Offset") :: Vector3) * size)
 			copy:SetAttribute("Mesh", name)
 			local _, material = GunMeshes.Split(part.Name)
-			if tint and material == "Glow" then
-				copy.Color = tint
+			if shine and material == "Glow" then
+				copy.Color = shine
+			elseif skin[material] then
+				copy.Color = skin[material]
 			end
 			table.insert(copies, copy)
 		end
@@ -132,7 +145,7 @@ function GunMeshes.Dress(tool: Tool)
 	local gunId = tool:GetAttribute("GunId") :: string?
 	local gun = GunConfig.Get(gunId)
 	local handle = tool:FindFirstChild("Handle") :: BasePart?
-	if not gun or not handle or not templates[gun.Id] or tool:GetAttribute("Dressed") then
+	if not gun or not handle or not GunMeshes.Has(gun.Id) or tool:GetAttribute("Dressed") then
 		return
 	end
 	tool:SetAttribute("Dressed", true)

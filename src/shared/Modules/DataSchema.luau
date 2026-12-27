@@ -58,6 +58,9 @@ DataSchema.Default = {
 		EnemiesKilled = 0,
 		BossesDefeated = 0,
 		BestWave = 0,
+		BestRunKills = 0,
+		Revives = 0,
+		RunsPlayed = 0,
 		CoinsEarned = 0,
 		-- Rank rather than name, so comparisons stay cheap and ordering is
 		-- safe if rarity names are ever reworded.

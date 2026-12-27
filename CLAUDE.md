@@ -136,7 +136,10 @@ never saved.
 | Guns, spell books, powers, upgrades | `GunConfig`, `PowerConfig`, `UpgradeConfig` |
 | Scout, Sheriff, Gunner, Warlock; **every final player stat** | `ClassConfig` (`ClassConfig.Stats`, called by both sides) |
 | Fire, frost, shock numbers | `ElementConfig` |
-| Burning and freezing enemies | `ElementService`. Shock is in `CombatService` |
+| Burning and freezing enemies, burning ground | `ElementService`. Shock and team combos are in `CombatService` |
+| **Counting what players do**, results, leaderboards | `StatsService.Count` for a run and for good, `LeaderboardService` for the global lists, `StatsController` draws all of it, `StatsConfig` lists the rows and boards. Studio uses its own `_Studio` lists |
+| **Anything that hurts a player**, being down, being picked up | `HurtService.Hurt`. Never call `TakeDamage` on a player: it would skip the hit marker and the downed state |
+| What a gun evolves into | `EvolutionConfig`. `GunConfig` makes each a gun of its own; use `GunConfig.BodyOf(id)` for its mesh, moves and `GunInfo` |
 | F on the client | `AbilityController`; the grapple and dash themselves are in `MovementController` |
 | How each gun moves when fired, reloaded and drawn | `GunMoves`, plain keyframe data |
 | Gun bodies | Modelled by `tools/blender_guns.py`, uploaded by `GunPublisher`, copied by `GunMeshes`. `GunModels` makes the server's Tool: Handle is the grip, barrel along -Z, `Muzzle` and `LeftGrip` attachments |
@@ -149,6 +152,11 @@ never saved.
 | Running, air control, grapple | `MovementController`, with the rules in `MoveMath` |
 | Mouse lock, aiming, recoil, field of view | `CameraController`, and nothing else touches the camera |
 | Run HUD, cards, end screen | `RunHudController` |
+| The charms on your guns, one per upgrade | `CharmConfig` for the places and sizes, `CharmRack` decides which gun, `ViewModelController` draws and swings them. Models: `tools/blender_trinkets.py`, in the guns' own materials, then `GunPublisher`. (Relics: `tools/blender_charms.py`.) A new upgrade needs a `T_<Id>` function there |
+| **Pacts** | `PactConfig` (what each gives and costs), offered by `LoadoutService`. `Apply` changes numbers through `ClassConfig.Stats`, so both sides agree; `Rules` change what cards do, read with `PactConfig.Rule`. It must never require `GunConfig`: that is a loop |
+| **How far beta players get** | `InsightService`, to Roblox analytics. Never renumber its funnel steps |
+| **The lobby** | `LobbyConfig` (where), `LobbyService` holds the run back, `LobbyController` draws the stands and ring on each client |
+| **Lairs in the forest and their relics** | `LairConfig` (where, when, who guards it), `RelicConfig`, `LairService` runs them, `LairController` draws the beam, ring and relic. `Relief` makes the horde falter meanwhile, or a lone player loses the castle: measured, do not remove it |
 | Your own guns, hands and arms on screen | `ViewModelController` |
 | Minimap | `MinimapController`, with the town outline measured by `MapService` |
 | Drawing enemies and crystals | `HordeController` |
@@ -212,6 +220,10 @@ the ward's position, the enemy mix, the scaling and the crystals.
   kinds in `WaveConfig.Order`. That order is the wire format: add to the end.
 - **Every enemy needs a `Hitbox` in `EnemyConfig.Appearance`.** The sculpted
   bodies are all `CanQuery = false`, so without it bullets pass through.
+- **An enemy spawned with a `Lair` option has nothing to do with the road.** It has a
+  `Post`, state `Guard`, does not count in `CountAlive` or `GetBoss`, and can only be
+  hurt from inside the ring (`EnemyService.CanHurt`). A new lair boss needs `Prowl`,
+  not the road, for walking.
 - **The Goblin King comes every fifth wave**, sent by `WaveService`, never by the mix. He
   stays on the road and his walk speed ignores the wave's speed-up.
 - **Chasing enemies steer round solid things** (`wayRound` in `EnemyService`): a short

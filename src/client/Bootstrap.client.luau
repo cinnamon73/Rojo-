@@ -43,9 +43,11 @@ Client.Loadout = {
 	Guns = {},
 	Powers = {},
 	Upgrades = {},
+	Pacts = {},
 	Picks = 0,
 	Offer = nil,
 	Kills = 0,
+	Relics = {},
 } :: any
 -- Is the class's F ability running? AbilityController says.
 Client.Boosted = false
@@ -105,7 +107,12 @@ local function main()
 	require(Controllers.AbilityController).Start(Client)
 	require(Controllers.FXController).Start()
 	require(Controllers.PowerController).Start(Client)
+	require(Controllers.LairController).Start(Client)
+	require(Controllers.LobbyController).Start(Client)
 	require(Controllers.RunHudController).Start(Client)
+	require(Controllers.StatsController).Start(Client)
+	require(Controllers.HurtController).Start()
+	require(Controllers.DownController).Start()
 	require(Controllers.MinimapController).Start()
 	require(Controllers.GooController).Start()
 	require(Controllers.SkullController).Start()

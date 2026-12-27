@@ -17,6 +17,7 @@ local Modules = ReplicatedStorage:WaitForChild("Modules")
 local Remotes = require(Modules.Remotes)
 local VFX = require(Modules.VFX)
 
+local DownController = require(script.Parent.DownController)
 local GunController = require(script.Parent.GunController)
 local MovementController = require(script.Parent.MovementController)
 
@@ -58,7 +59,7 @@ local function use(ability: ClassConfig.Ability)
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local now = os.clock()
-	if now < readyAt or not root or not humanoid or humanoid.Health <= 0 then
+	if now < readyAt or not root or not humanoid or humanoid.Health <= 0 or DownController.IsDown(character) then
 		return
 	end
 	cooldown = ability.Cooldown / client.Stats.AbilityRecharge

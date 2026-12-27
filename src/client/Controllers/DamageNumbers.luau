@@ -144,6 +144,22 @@ function DamageNumbers.Show(id: number?, position: Vector3, amount: number, crit
 	end
 end
 
+--[[ A word in place of a number, for a team combo. ]]
+function DamageNumbers.Say(position: Vector3, word: string, color: Color3)
+	if #pool == 0 then
+		return
+	end
+	local now = os.clock()
+	local number = take()
+	number.Live, number.Id, number.Amount = true, nil, 0
+	number.Born, number.HitAt = now, now + 0.35 -- stays up longer than a number
+	number.Side, number.Pop = 0, 0.8
+	wear(number, "Crit")
+	number.Gradient.Color = ColorSequence.new(Color3.new(1, 1, 1), color)
+	number.Pos = position + Vector3.new(0, LIFT + 2, 0)
+	number.Label.Text = word
+end
+
 local function step()
 	local camera = Workspace.CurrentCamera
 	if not camera then
@@ -152,7 +168,7 @@ local function step()
 	local now = os.clock()
 	for _, number in ipairs(pool) do
 		if number.Live then
-			local quiet = now - number.HitAt
+			local quiet = math.max(now - number.HitAt, 0)
 			if quiet >= HOLD + FADE then
 				retire(number)
 				continue

@@ -21,6 +21,7 @@ local Remotes = require(Modules.Remotes)
 
 local CombatService = require(script.Parent.CombatService)
 local EnemyService = require(script.Parent.EnemyService)
+local HurtService = require(script.Parent.HurtService)
 local LoadoutService = require(script.Parent.LoadoutService)
 
 local log = Logger.new("PowerService")
@@ -42,7 +43,7 @@ local function aimOf(player: Player): Aim?
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	if not root or not humanoid or humanoid.Health <= 0 then
+	if not root or not humanoid or humanoid.Health <= 0 or HurtService.IsDown(player) then
 		return nil
 	end
 	return { Root = root, Eye = root.Position + Vector3.new(0, 2, 0), Look = root.CFrame.LookVector }
@@ -52,13 +53,13 @@ end
 	Up to `count` enemies worth hitting, best first. In front of you beats
 	behind, near beats far, and it must be in plain sight unless `lobbed`.
 ]]
-local function targets(aim: Aim, range: number, count: number, lobbed: boolean): { any }
+local function targets(player: Player, aim: Aim, range: number, count: number, lobbed: boolean): { any }
 	local scored = {}
 	for _, enemy in ipairs(EnemyService.InRadius(aim.Eye, range)) do
 		local away = EnemyService.Centre(enemy) - aim.Eye
 		local distance = math.max(away.Magnitude, 0.1)
 		local ahead = away:Dot(aim.Look) / distance
-		if ahead > 0.35 or distance < CLOSE then
+		if (ahead > 0.35 or distance < CLOSE) and EnemyService.CanHurt(enemy, player) then
 			table.insert(scored, { Enemy = enemy, Score = distance * (if ahead > 0.35 then 1 else 1.8) })
 		end
 	end
@@ -92,7 +93,7 @@ end
 local casts: { [string]: (Player, Aim, any, any) -> boolean } = {}
 
 casts.Fireball = function(player, aim, power, stats)
-	local found = targets(aim, power.Range, power.Count, false)
+	local found = targets(player, aim, power.Range, power.Count, false)
 	if #found == 0 then
 		return false
 	end
@@ -114,7 +115,7 @@ casts.Fireball = function(player, aim, power, stats)
 end
 
 casts.Lightning = function(player, aim, power, stats)
-	local first = targets(aim, power.Range, 1, false)[1]
+	local first = targets(player, aim, power.Range, 1, false)[1]
 	if not first then
 		return false
 	end
@@ -147,7 +148,7 @@ end
 
 casts.Grenade = function(player, aim, power, stats)
 	local seconds = PowerConfig.GrenadeSeconds
-	local crowd = targets(aim, power.Range, 14, true)
+	local crowd = targets(player, aim, power.Range, 14, true)
 	if #crowd == 0 then
 		return false
 	end
@@ -178,7 +179,7 @@ casts.Grenade = function(player, aim, power, stats)
 end
 
 casts.Saw = function(player, aim, power, stats)
-	local first = targets(aim, power.Range, 1, false)[1]
+	local first = targets(player, aim, power.Range, 1, false)[1]
 	if not first then
 		return false
 	end

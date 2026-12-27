@@ -39,9 +39,23 @@ export type Gun = {
 	Element: string?, -- always has this element; ordinary guns roll for one
 	Look: string?, -- "Flame", "Bolt" or "Seeker" instead of a streak; see VFX.Shot
 	Seek: number?, -- finds an enemy within this many degrees of the crosshair
+
+	-- Evolved guns only; see EvolutionConfig.
+	Base: string?, -- the gun it was, whose body and moves it still uses
+	Skin: { [string]: Color3 }?, -- colours over that body
+	Endless: boolean?, -- never reloads
+	Fan: boolean?, -- each pellet seeks its own enemy
+	Volatile: boolean?, -- everything it hits explodes
+	CritShock: boolean?, -- critical hits jump, as shock does
+	CritBonus: number?, -- added to the chance of one, in percent
+	Execute: number?, -- kills what it leaves under this share of its health
+	Chill: number?, -- slows by this much instead
+	Scorch: number?, -- leaves burning ground this wide
+	Chain: { Count: number, Radius: number, Share: number }?, -- more blasts around the first
 }
 
 local ElementConfig = require(script.Parent.ElementConfig)
+local EvolutionConfig = require(script.Parent.EvolutionConfig)
 
 local GunConfig = {}
 
@@ -129,7 +143,19 @@ local guns: { [string]: Gun } = {
 	},
 }
 
+for _, evolution in ipairs(EvolutionConfig.List) do
+	local gun: any = table.clone(guns[evolution.From])
+	for key, value in pairs(evolution.Changes) do
+		gun[key] = value
+	end
+	gun.Id, gun.Base = evolution.Id, evolution.From
+	gun.Name, gun.Blurb = evolution.Name, evolution.Blurb
+	gun.Color, gun.Skin = evolution.Color, evolution.Skin
+	guns[evolution.Id] = gun
+end
+
 GunConfig.Guns = guns
+-- The ones that turn up on cards by themselves.
 GunConfig.Order = {
 	"Pistol", "SMG", "Shotgun", "Rifle", "Revolver", "Marksman", "Launcher",
 	"Embers", "Winter", "Storms", "Seekers",
@@ -137,6 +163,12 @@ GunConfig.Order = {
 
 function GunConfig.Get(gunId: any): Gun?
 	return if type(gunId) == "string" then guns[gunId] else nil
+end
+
+--[[ Whose body and moves a gun uses: its own, unless it has evolved. ]]
+function GunConfig.BodyOf(id: string): string
+	local gun = guns[id]
+	return gun and gun.Base or id
 end
 
 --[[ What a gun is called and coloured with an element on it. ]]
@@ -160,7 +192,7 @@ end
 ]]
 function GunConfig.Resolve(gun: Gun, mark: number, stats: any)
 	return {
-		Damage = gun.Damage * (1 + (mark - 1) * GunConfig.DamagePerMark) * stats.Damage,
+		Damage = gun.Damage * (1 + (mark - 1) * GunConfig.DamagePerMark) * stats.Damage * (stats.GunDamage or 1),
 		Interval = 1 / (gun.FireRate * stats.FireRate),
 		Magazine = math.max(1, math.floor(gun.Magazine * stats.Magazine + 0.5)),
 		ReloadTime = gun.ReloadTime / stats.ReloadSpeed,

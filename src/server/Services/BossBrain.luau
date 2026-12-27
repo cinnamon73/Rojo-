@@ -3,7 +3,8 @@
 	BossBrain — how a boss fights. EnemyService runs it in place of the ordinary
 	enemy's thinking, for any enemy with a Boss section in EnemyConfig.
 
-	A boss never leaves the road, so nobody can lead it away. It walks at the
+	A boss never leaves the road, so nobody can lead it away. One in a lair stays near
+	his post there instead, asleep until someone steps inside the ring. It walks at the
 	castle and does one thing at a time, standing still while it does it:
 	  Rifle   a long burst whose aim creeps after you
 	  Lob     grenades, each with a warning circle where it will land
@@ -35,13 +36,14 @@ export type Prey = { Player: Player, Root: BasePart, Humanoid: Humanoid, Positio
 --[[ What EnemyService lends it. ]]
 export type Tools = {
 	Push: (op: number, id: number, a: number?, b: number?, c: number?, d: number?) -> (),
-	Hurt: (p: Prey, amount: number, now: number, burstOf: number?) -> (),
+	Hurt: (p: Prey, amount: number, now: number, from: Vector3, burstOf: number?) -> (),
 	Siege: (amount: number) -> (),
 	Face: (enemy: any, dx: number, dz: number, dt: number) -> (),
 	Speed: (enemy: any) -> number,
 	Lane: (s: number, lane: number) -> (number, number),
 	Ground: (x: number, y: number, z: number) -> number?,
 	RoadLength: () -> number,
+	Prowl: (enemy: any, now: number, dt: number, prey: { Prey }) -> (),
 	World: RaycastParams,
 }
 
@@ -61,7 +63,7 @@ type Wave = {
 local shells: { Shell } = {}
 local waves: { Wave } = {}
 
-export type Call = { Kind: string, S: number, Options: any }
+export type Call = { Kind: string, S: number, At: Vector3?, Options: any }
 local calls: { Call } = {}
 
 -- Events go this much early, so the client can wait for the right frame.
@@ -147,7 +149,7 @@ local function rifle(enemy: any, boss: State, config: EnemyConfig.Boss, t: numbe
 				local gap = p.Position - from
 				local along = gap:Dot(line)
 				if along > 0 and along < reach + 1 and (gap - line * along).Magnitude <= gun.Dodge then
-					tools.Hurt(p, gun.Damage * enemy.Damage, now, enemy.Id)
+					tools.Hurt(p, gun.Damage * enemy.Damage, now, from, enemy.Id)
 				end
 			end
 		else
@@ -278,6 +280,10 @@ end
 function BossBrain.Step(enemy: any, now: number, dt: number, prey: { Prey }, tools: Tools)
 	local boss = enemy.Boss :: State
 	local config = enemy.Definition.Boss :: EnemyConfig.Boss
+	if enemy.Lair and #prey == 0 and not boss.Move then
+		tools.Prowl(enemy, now, dt, prey)
+		return
+	end
 	if not boss.Arrived then
 		boss.Arrived = true
 		begin(enemy, boss, "Roar", nil, now, tools)
@@ -307,11 +313,22 @@ function BossBrain.Step(enemy: any, now: number, dt: number, prey: { Prey }, too
 		begin(enemy, boss, "Roar", nil, now, tools)
 		local count = config.Anger.Count + math.max(#prey - 1, 0) * config.Anger.PerExtraPlayer
 		for i = 1, count do
-			table.insert(calls, { Kind = config.Anger.Call, S = math.max(enemy.S - 4 - i * 2, 0), Options = enemy.Options })
+			local at: Vector3? = nil
+			if enemy.Lair then
+				-- Out of the dark all round him.
+				local angle = 2 * math.pi * i / count
+				at = here(enemy) + Vector3.new(math.cos(angle), 0, math.sin(angle)) * 8
+			end
+			table.insert(calls, { Kind = config.Anger.Call, S = math.max(enemy.S - 4 - i * 2, 0), At = at, Options = enemy.Options })
 		end
 		return
 	end
 	if choose(enemy, boss, config, now, prey, tools) then
+		return
+	end
+
+	if enemy.Lair then
+		tools.Prowl(enemy, now, dt, prey)
 		return
 	end
 
@@ -348,7 +365,7 @@ function BossBrain.Tick(now: number, prey: { Prey }, tools: Tools)
 				local gap = p.Position - shell.Position
 				local out = math.sqrt(gap.X * gap.X + gap.Z * gap.Z)
 				if out <= shell.Radius and gap.Y > -4 and gap.Y < shell.Radius + 2 then
-					tools.Hurt(p, shell.Damage * (if out <= shell.Radius * 0.6 then 1 else 0.6), now)
+					tools.Hurt(p, shell.Damage * (if out <= shell.Radius * 0.6 then 1 else 0.6), now, shell.Position)
 				end
 			end
 		end
@@ -371,7 +388,7 @@ function BossBrain.Tick(now: number, prey: { Prey }, tools: Tools)
 					and math.abs(gap.Y - 3) < 7
 					and not Workspace:Raycast(knee, p.Position - knee, tools.World)
 				then
-					tools.Hurt(p, wave.Damage, now)
+					tools.Hurt(p, wave.Damage, now, wave.From)
 				end
 			end
 		end

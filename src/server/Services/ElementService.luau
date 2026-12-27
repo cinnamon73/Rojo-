@@ -6,6 +6,7 @@
 	  Burn         damage still to come, dealt a share at a time
 	  BurnBy       who gets the credit
 	  FrostUntil   slowed until then, by Slow (EnemyService does the slowing)
+  FrostBy      who froze it, for team combos (see CombatService)
 
 	Shock has no after-effect, so it lives in CombatService with the hits.
 	Numbers are in ElementConfig, and the upgrades to them in UpgradeConfig.
@@ -15,6 +16,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local ElementConfig = require(ReplicatedStorage:WaitForChild("Config").ElementConfig)
 local EnemyNet = require(ReplicatedStorage:WaitForChild("Modules").EnemyNet)
+local Remotes = require(ReplicatedStorage:WaitForChild("Modules").Remotes)
 
 local EnemyService = require(script.Parent.EnemyService)
 local LoadoutService = require(script.Parent.LoadoutService)
@@ -46,8 +48,9 @@ local function ignite(player: Player, enemy: Enemy, damage: number, now: number)
 	affected[enemy] = true
 end
 
---[[ A hit of `damage` from something with this element landed and did not kill. ]]
-function ElementService.Apply(player: Player, enemy: Enemy, element: string?, damage: number)
+--[[ A hit of `damage` from something with this element landed and did not kill.
+     `chill` is a stronger slow than usual, which a boss shrugs off. ]]
+function ElementService.Apply(player: Player, enemy: Enemy, element: string?, damage: number, chill: number?)
 	local stats = LoadoutService.GetStats(player)
 	if not stats or enemy.Health <= 0 then
 		return
@@ -57,7 +60,9 @@ function ElementService.Apply(player: Player, enemy: Enemy, element: string?, da
 		ignite(player, enemy, damage * ElementConfig.BurnShare * stats.BurnDamage, now)
 	elseif element == "Frost" then
 		-- The strongest slow wins, for as long as anyone keeps it going.
-		enemy.Slow = if enemy.FrostUntil > now then math.max(enemy.Slow, stats.Slow) else stats.Slow
+		local slow = if chill and not enemy.Boss then math.max(chill, stats.Slow) else stats.Slow
+		enemy.Slow = if enemy.FrostUntil > now then math.max(enemy.Slow, slow) else slow
+		enemy.FrostBy = player
 		enemy.FrostUntil = now + ElementConfig.FrostSeconds
 		affected[enemy] = true
 	else
@@ -81,7 +86,51 @@ function ElementService.Died(enemy: Enemy)
 	end
 end
 
+-- Burning ground, from a gun with Scorch.
+type Patch = { Player: Player, Position: Vector3, Radius: number, Damage: number, Until: number, NextAt: number }
+local patches: { Patch } = {}
+
+--[[ Sets the ground alight, unless it already is there. `damage` is per bite. ]]
+function ElementService.Scorch(player: Player, position: Vector3, radius: number, damage: number)
+	local own = 0
+	for _, patch in ipairs(patches) do
+		if patch.Player == player then
+			own += 1
+			if (patch.Position - position).Magnitude < radius * 0.8 then
+				return
+			end
+		end
+	end
+	if own >= ElementConfig.ScorchMax then
+		return
+	end
+	local now = os.clock()
+	table.insert(patches, {
+		Player = player, Position = position, Radius = radius, Damage = damage,
+		Until = now + ElementConfig.ScorchSeconds, NextAt = now + ElementConfig.ScorchTick,
+	})
+	local fx = Remotes.Get("FXEvent") :: RemoteEvent
+	fx:FireAllClients({ Kind = "Scorch", Pos = position, Radius = radius, Seconds = ElementConfig.ScorchSeconds })
+end
+
+local function burnGround(now: number)
+	for i = #patches, 1, -1 do
+		local patch = patches[i]
+		local stats = LoadoutService.GetStats(patch.Player)
+		if now >= patch.Until or not patch.Player.Parent or not stats then
+			table.remove(patches, i)
+		elseif now >= patch.NextAt then
+			patch.NextAt = now + ElementConfig.ScorchTick
+			for _, enemy in ipairs(EnemyService.InRadius(patch.Position, patch.Radius)) do
+				ignite(patch.Player, enemy, patch.Damage * stats.BurnDamage, now)
+				showStatus(enemy, now)
+			end
+		end
+	end
+end
+
 local function step(now: number)
+	burnGround(now)
 	-- A copy: a burn that kills can set light to others while we loop.
 	for enemy in pairs(table.clone(affected)) do
 		if EnemyService.Get(enemy.Id) ~= enemy then

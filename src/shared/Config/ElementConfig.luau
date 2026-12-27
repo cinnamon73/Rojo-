@@ -27,6 +27,26 @@ ElementConfig.FrostSeconds = 2.5
 ElementConfig.ShockRadius = 18
 ElementConfig.ShockShare = 0.5
 
+-- Burning ground: how long it lasts, seconds between bites, and how many
+-- patches one player can have.
+ElementConfig.ScorchSeconds = 4
+ElementConfig.ScorchTick = 0.5
+ElementConfig.ScorchMax = 6
+
+--[[
+	Team combos: one player's element, another player's hit.
+
+	SHATTER   kill something a friend froze, and the ice bursts
+	DETONATE  a critical hit on something a friend set alight, and the rest of
+	          the fire goes off at once
+	CONDUCT   shock something a friend froze, and it jumps further at full strength
+]]
+ElementConfig.ShatterRadius = 12
+ElementConfig.ShatterShare = 0.3 -- of the health the frozen one had
+ElementConfig.DetonateRadius = 10
+ElementConfig.DetonateScale = 2.5 -- times the fire that was left
+ElementConfig.ConductJumps = 3
+
 -- Bits, as sent to clients.
 ElementConfig.Burning = 1
 ElementConfig.Frozen = 2

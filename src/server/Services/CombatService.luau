@@ -20,13 +20,16 @@ local Players = game:GetService("Players")
 local Modules = ReplicatedStorage:WaitForChild("Modules")
 
 local ElementConfig = require(ReplicatedStorage:WaitForChild("Config").ElementConfig)
+local GunConfig = require(ReplicatedStorage:WaitForChild("Config").GunConfig)
 local Logger = require(Modules.Logger)
 local Remotes = require(Modules.Remotes)
 
 local DataService = require(script.Parent.DataService)
 local ElementService = require(script.Parent.ElementService)
 local EnemyService = require(script.Parent.EnemyService)
+local HurtService = require(script.Parent.HurtService)
 local LoadoutService = require(script.Parent.LoadoutService)
+local StatsService = require(script.Parent.StatsService)
 local NetGuard = require(script.Parent.NetGuard)
 local ReplicationService = require(script.Parent.ReplicationService)
 
@@ -43,6 +46,12 @@ local VOLATILE_RADIUS = 9
 local VOLATILE_SHARE = 0.5
 -- Lightning drawn per send. The rest still hurts, it just is not seen.
 local MAX_ZAPS = 4
+-- Most explosions one shot of a Volatile gun can set off.
+local MAX_VOLATILE = 4
+-- Each bite of burning ground, as a share of one pellet.
+local SCORCH_SHARE = 1.4
+-- Combo words one player is shown per send.
+local MAX_COMBOS = 3
 -- A skull is far quicker than an enemy, so it gets more.
 local SKULL_MARGIN = 16
 -- More than eight guns could fire in one batch, even after a hitch.
@@ -98,6 +107,29 @@ local function sendTallies()
 	end
 end
 
+-- Team combos since the last send. Both players see them.
+local combos: { [Player]: { any } } = {}
+
+local function combo(word: string, element: string, position: Vector3, one: Player, other: Player)
+	for _, player in ipairs({ one, other }) do
+		local list = combos[player] or {}
+		combos[player] = list
+		if #list < MAX_COMBOS then
+			table.insert(list, { Word = word, Element = element, Pos = position })
+		end
+	end
+end
+
+local function sendCombos()
+	local remote = Remotes.Get("CombatEvent") :: RemoteEvent
+	for player, list in pairs(combos) do
+		combos[player] = nil
+		if player.Parent then
+			remote:FireClient(player, { Kind = "Combo", Combos = list })
+		end
+	end
+end
+
 -- Shocks since the last send, each a list of points.
 local zaps: { { Vector3 } } = {}
 
@@ -109,10 +141,27 @@ local function sendZaps()
 	end
 end
 
---[[ One hit from any source. PowerService and ElementService use it too. ]]
-function CombatService.Hurt(player: Player, enemy: any, damage: number, crit: boolean)
+--[[ The friend whose ice this enemy is in, if it is not your own. ]]
+local function frozenBy(enemy: any, player: Player): Player?
+	local friend = enemy.FrostBy
+	return if os.clock() < enemy.FrostUntil and friend ~= player and friend and friend.Parent then friend else nil
+end
+
+--[[ The blast of a combo. Its own hits never start another. ]]
+local function comboBlast(player: Player, position: Vector3, radius: number, damage: number, element: string)
+	for _, enemy in ipairs(EnemyService.InRadius(position, radius)) do
+		CombatService.Hurt(player, enemy, damage, false, true)
+	end
+	local fx = Remotes.Get("FXEvent") :: RemoteEvent
+	fx:FireAllClients({ Kind = "Blast", Pos = position, Radius = radius, Element = element })
+end
+
+--[[ One hit from any source. PowerService and ElementService use it too.
+     `alone` is a hit that must not start a team combo. ]]
+function CombatService.Hurt(player: Player, enemy: any, damage: number, crit: boolean, alone: boolean?)
 	local position = EnemyService.Centre(enemy)
 	local stats = LoadoutService.GetStats(player)
+	local iceFriend = if alone then nil else frozenBy(enemy, player)
 	if stats and stats.Shatter > 0 and os.clock() < enemy.FrostUntil then
 		damage *= 1 + stats.Shatter
 	end
@@ -121,14 +170,26 @@ function CombatService.Hurt(player: Player, enemy: any, damage: number, crit: bo
 		dealt(player, enemy, position, amount, crit, enemy.Health <= 0)
 		if enemy.Health <= 0 then
 			ElementService.Died(enemy)
+			if iceFriend then
+				combo("SHATTER", "Frost", position, player, iceFriend)
+				comboBlast(player, position, ElementConfig.ShatterRadius, enemy.MaxHealth * ElementConfig.ShatterShare, "Frost")
+			end
+		elseif crit and not alone and enemy.Burn > 0 then
+			local fireFriend = enemy.BurnBy
+			if fireFriend and fireFriend ~= player and fireFriend.Parent then
+				local left = enemy.Burn
+				enemy.Burn = 0
+				combo("DETONATE", "Fire", position, player, fireFriend)
+				comboBlast(player, position, ElementConfig.DetonateRadius, left * ElementConfig.DetonateScale, "Fire")
+			end
 		end
 	end
 end
 
---[[ A chance for a hit to jump to the nearest few enemies. ]]
-local function shock(player: Player, enemy: any, damage: number)
+--[[ A chance for a hit to jump to the nearest few enemies, or a certainty. ]]
+local function shock(player: Player, enemy: any, damage: number, certain: boolean?)
 	local stats = LoadoutService.GetStats(player)
-	if not stats or random:NextNumber() * 100 >= stats.ShockChance then
+	if not stats or not certain and random:NextNumber() * 100 >= stats.ShockChance then
 		return
 	end
 	local from = EnemyService.Centre(enemy)
@@ -145,9 +206,15 @@ local function shock(player: Player, enemy: any, damage: number)
 		return a.Distance < b.Distance
 	end)
 	local path = { from }
-	for i = 1, math.min(#near, stats.ShockJumps) do
+	local jumps, share = stats.ShockJumps, ElementConfig.ShockShare
+	local friend = frozenBy(enemy, player)
+	if friend then
+		jumps, share = jumps + ElementConfig.ConductJumps, 1
+		combo("CONDUCT", "Shock", from, player, friend)
+	end
+	for i = 1, math.min(#near, jumps) do
 		table.insert(path, EnemyService.Centre(near[i].Enemy))
-		CombatService.Hurt(player, near[i].Enemy, damage * ElementConfig.ShockShare, false)
+		CombatService.Hurt(player, near[i].Enemy, damage * share, false)
 	end
 	if #zaps < MAX_ZAPS then
 		table.insert(zaps, path)
@@ -175,9 +242,31 @@ function CombatService.Explode(player: Player, position: Vector3, radius: number
 	fx:FireAllClients({ Kind = "Blast", Pos = position, Radius = radius, Element = element })
 end
 
+--[[ More blasts on the nearest few enemies around a first one, one after another. ]]
+local function chain(player: Player, position: Vector3, gun: GunConfig.Gun, shot: any, element: string?)
+	local config = gun.Chain :: any
+	local near = {}
+	for _, enemy in ipairs(EnemyService.InRadius(position, config.Radius)) do
+		table.insert(near, { Position = EnemyService.Centre(enemy), Distance = (EnemyService.Centre(enemy) - position).Magnitude })
+	end
+	table.sort(near, function(a, b)
+		return a.Distance < b.Distance
+	end)
+	-- Spread over whoever is there, not all on the one it hit.
+	local count = math.min(config.Count, #near)
+	for i = 1, count do
+		local at = near[math.ceil(i * #near / count)].Position
+		task.delay(0.09 * i, function()
+			if player.Parent then
+				CombatService.Explode(player, at, shot.BlastRadius * 0.75, shot.Damage * config.Share, false, element)
+			end
+		end)
+	end
+end
+
 --[[ Rolls a critical hit: whether, and how much to multiply by. ]]
-function CombatService.RollCrit(stats: any): (boolean, number)
-	local crit = random:NextNumber() * 100 < stats.CritChance
+function CombatService.RollCrit(stats: any, bonus: number?): (boolean, number)
+	local crit = random:NextNumber() * 100 < stats.CritChance + (bonus or 0)
 	return crit, if crit then 1 + stats.CritDamage else 1
 end
 
@@ -191,6 +280,7 @@ local function fireOne(player: Player, origin: Vector3, slot: any, hits: any, en
 		return nil
 	end
 
+	local gun = GunConfig.Get(gunId) :: GunConfig.Gun
 	local reach = shot.Range + RANGE_MARGIN
 	local paths: { Vector3 } = {}
 	for i = 1, math.min(#ends, shot.Pellets) do
@@ -200,10 +290,13 @@ local function fireOne(player: Player, origin: Vector3, slot: any, hits: any, en
 	end
 	local seen = { Gun = gunId, Element = element, Ends = paths }
 
-	local crit, critScale = CombatService.RollCrit(stats)
+	local crit, critScale = CombatService.RollCrit(stats, gun.CritBonus)
 	if shot.BlastRadius > 0 then
 		if paths[1] then
 			CombatService.Explode(player, paths[1], shot.BlastRadius, shot.Damage * critScale, crit, element)
+			if gun.Chain then
+				chain(player, paths[1], gun, shot, element)
+			end
 		end
 		return seen
 	end
@@ -218,6 +311,7 @@ local function fireOne(player: Player, origin: Vector3, slot: any, hits: any, en
 			EnemyService.ShootSkull(hit.Id, position, SKULL_MARGIN)
 		end
 		if enemy
+			and EnemyService.CanHurt(enemy, player)
 			and isPosition(position)
 			and (position - origin).Magnitude <= reach
 			and (position - EnemyService.Centre(enemy)).Magnitude
@@ -228,17 +322,32 @@ local function fireOne(player: Player, origin: Vector3, slot: any, hits: any, en
 		end
 	end
 
+	local blasts = 0
 	for enemy, count in pairs(counts) do
 		local position = EnemyService.Centre(enemy)
 		local damage = shot.Damage * count * critScale * random:NextNumber(0.95, 1.05)
 		CombatService.Hurt(player, enemy, damage, crit)
 		EnemyService.KnockDown(enemy)
-		if element == "Shock" then
-			shock(player, enemy, damage)
-		else
-			ElementService.Apply(player, enemy, element, damage)
+		if gun.Execute and not enemy.Boss and enemy.Health > 0 and enemy.Health < enemy.MaxHealth * gun.Execute then
+			-- Its last breath is one more hit, so credit and rewards work as ever.
+			local left = enemy.Health
+			enemy.Health = 1
+			enemy.DamageBy[player] = (enemy.DamageBy[player] or 0) + left
+			CombatService.Hurt(player, enemy, 1, true)
 		end
-		if random:NextNumber() * 100 < stats.ExplodeChance then
+		if element == "Shock" or gun.CritShock and crit then
+			shock(player, enemy, damage, gun.CritShock and crit)
+		end
+		if element ~= "Shock" then
+			ElementService.Apply(player, enemy, element, damage, gun.Chill)
+		end
+		if gun.Scorch then
+			ElementService.Scorch(player, Vector3.new(enemy.X, enemy.Y, enemy.Z), gun.Scorch, shot.Damage * SCORCH_SHARE)
+		end
+		if gun.Volatile and blasts < MAX_VOLATILE
+			or stats.CritBlast and crit and blasts < 1 -- see PactConfig
+			or random:NextNumber() * 100 < stats.ExplodeChance then
+			blasts += 1
 			CombatService.Explode(player, position, VOLATILE_RADIUS * stats.Area, shot.Damage * count * VOLATILE_SHARE, false)
 		end
 	end
@@ -250,7 +359,7 @@ function CombatService.Fire(player: Player, shots: any)
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	if type(shots) ~= "table" or not root or not humanoid or humanoid.Health <= 0 then
+	if type(shots) ~= "table" or not root or not humanoid or humanoid.Health <= 0 or HurtService.IsDown(player) then
 		return
 	end
 
@@ -274,6 +383,10 @@ local changed: { [Player]: boolean } = {}
 
 local function onEnemyKilled(player: Player, definition: any)
 	LoadoutService.OnKill(player)
+	StatsService.Count(player, "Kills")
+	if definition.IsBoss then
+		StatsService.Count(player, "Bosses")
+	end
 
 	local profile = DataService.Get(player)
 	if not profile then
@@ -282,10 +395,6 @@ local function onEnemyKilled(player: Player, definition: any)
 
 	profile.Currency.Coins += definition.CoinReward
 	profile.Stats.CoinsEarned += definition.CoinReward
-	profile.Stats.EnemiesKilled += 1
-	if definition.IsBoss then
-		profile.Stats.BossesDefeated += 1
-	end
 	changed[player] = true
 end
 
@@ -311,12 +420,14 @@ function CombatService.Start()
 	EnemyService.EnemyKilled:Connect(onEnemyKilled)
 	Players.PlayerRemoving:Connect(function(player)
 		tallies[player] = nil
+		combos[player] = nil
 		changed[player] = nil
 	end)
 	task.spawn(function()
 		while true do
 			task.wait(0.05)
 			sendTallies()
+			sendCombos()
 			sendZaps()
 		end
 	end)

@@ -10,9 +10,10 @@ four classes below are new and much smaller.
 
 ## The loop
 
-1. **Everyone picks a class**, which decides their first gun, a passive and what F
-   does. Anyone who has not picked after 40 seconds gets their last one. 6 seconds
-   later, wave 1.
+1. **The lobby.** Everyone starts in the plaza. Walk up to a stand to be that class,
+   which decides your first gun, a passive and what F does, and change as often as you
+   like. Step into the ring to start: 4 seconds after everyone is in, or 25 after the
+   first is. 6 seconds later, wave 1. You come back here, as the same class, after a run.
 2. **A horde** comes out of the forest, through the south gate, up the streets
    and attacks the **ward**: the wall of light across the castle gate. About 40
    in wave 1, 14 more each wave, up to 150 alive at once. Every fifth wave is
@@ -24,7 +25,7 @@ four classes below are new and much smaller.
 5. Each level gives everyone **one of three cards**: one more gun, a stronger Mark
    of a gun you own, a power, or an upgrade. Cards sit along the bottom of the screen
    while you keep fighting.
-6. The ward reaches zero: the run ends, everything resets, a new run starts.
+6. The ward reaches zero: the run ends, everything resets, and it is back to the plaza.
 
 Each enemy asks something different of you:
 
@@ -51,6 +52,32 @@ Nothing in a run is saved except coins, kill counts and the best wave.
 
 **First person only.** You see everything you carry; other players see your
 character holding the newest gun.
+
+## What makes runs different
+
+**Pacts.** As waves 2 and 7 begin, everyone is offered three deals for the rest of the
+run, on the same cards as a level up:
+
+| Pact | Gives | Costs |
+|---|---|---|
+| One True Gun | Your best gun hits 3 times as hard and evolves at Mark 2 | It is the only one you can carry |
+| Hoarder | Every gun card gives two | No more Marks |
+| Glass Cannon | Double damage | Half your health |
+| Blood Price | Criticals explode, and 10% more of them | A fifth of your health, and kills never heal you |
+| Featherweight | 40% faster, two more air jumps | Half-size magazines |
+| Pyromaniac, Frostbound, Stormbound | Every gun has that element, and it is stronger | No other element |
+
+One True Gun and Hoarder are only in the first offer. No pact goes against a spell book
+you already carry.
+
+**Every wave varies** a little in size (12% either way), and in how common each enemy is.
+
+Three bot runs with each pact alone ended on waves 10 to 19, against 14 to 18 with none.
+Glass Cannon stood out: all three were still going at wave 18 or 19, with the most deaths.
+Bots do not mind dying, so watch that one.
+
+Special waves (night raids, treasure goblins and so on) were built and taken out again on
+27 December 2026, before anyone played them: Simon did not want them.
 
 ## Classes
 
@@ -98,7 +125,69 @@ Any class can carry any gun. A class only makes some cards turn up more often
 - A power goes up to Mark 6, and throws one more at Marks 3 and 5.
 - The reference is the game Vampire Hunters.
 
+## Evolutions
+
+Every gun has one evolved form. A gun at Mark 3, plus the one upgrade or power it
+needs, puts an evolution card first in the next offer. Cards say what they lead to
+along the bottom, so there is something to aim for from the first pick.
+`EvolutionConfig` lists all eleven; an evolved gun is its old mesh in new colours.
+Marks also favour the gun that already has the most, or eight guns would share them out.
+
+## Charms
+
+Every upgrade you own hangs on one of your guns as a small charm, so you can see your
+build. Only you see them. Each gun has five places.
+
+- An upgrade that would evolve a gun hangs on that gun. The rest are shared out evenly,
+  and once hung a charm stays where it is.
+- With more upgrades than places, the newest ones show.
+- A charm grows with each stack, up to 40% bigger, and sparkles once it is full.
+- They are made of the guns' own metal, wood and leather, with one glowing piece in the
+  upgrade's colour. An earlier bright, blocky set looked like toys next to the guns.
+
+## Lairs and relics
+
+As wave 6 begins, and every fifth wave after until it is won, the Goblin King's camp in
+the forest opens for two minutes. A beam of light and a mark on the map show where.
+
+- Only people inside the ring can hurt him, and he never leaves. He has 60% of the
+  health he would have on the road, with two warriors and five goblins about him.
+- He drops the **King's Crown**: enemies that fall within 35 studs of anyone on the team
+  leave double crystals. Touching it gives it to the whole team until the run ends. Yours
+  sits on your first gun; friends wear theirs.
+- **The horde falters while he is under attack**, by up to 85% with the whole team there
+  and in proportion with fewer, and for 20 seconds after. In a simulated solo trip on
+  wave 6 the castle came out at 4650 of 6000; without this it fell.
+- Still to come: other bosses for the slime pool, the wolf den and the crypt, and trophies.
+
+## Playing together
+
+- **Down, not out.** With a friend standing, a killing blow puts you down for 12
+  seconds. A friend within 10 studs for 1.6 seconds gets you up at half health.
+  G respawns instead. Enemies ignore anyone down. Alone, you simply die.
+- **Team combos**, one player's element and another's hit: SHATTER (kill what a
+  friend froze), DETONATE (critical on what a friend set alight), CONDUCT (shock
+  what a friend froze). Any class can take part.
+
+## Stats and leaderboards
+
+When the ward falls, everyone's kills, Goblin Kings and pick ups are listed, most
+kills first. **L** opens your lasting stats next to two global top 100s, highest wave
+and most kills; the first ten also stand on a board in the plaza, right of the spawn.
+
+- A wave counts for you only if you were there by wave 3 of that run, so nobody gets
+  onto the board by joining a strong team late.
+- Scores are sent when a run ends, when you leave and when the server closes. The lists
+  are read again every two minutes, and soon after a run.
+- Studio keeps separate lists, so testing never reaches the real ones.
+
+## Getting hit
+
+A red arc round the crosshair points at whatever hurt you and turns as you do.
+
 ## Controls
+
+**L** opens stats and leaderboards.
 
 | Input | Does |
 |---|---|
@@ -108,7 +197,8 @@ Any class can carry any gun. A class only makes some cards turn up more often
 | Mouse 1 / Mouse 2 | Fire everything / zoom in with tighter spread |
 | R | Reload every gun. Empty ones reload by themselves |
 | T | Automatic fire on or off |
-| 1-3 | Pick a class, or take a card |
+| 1-4 | Pick a class, or take a card |
+| G | Respawn instead of waiting, while down |
 
 ## Rules the movement must keep
 
@@ -128,6 +218,10 @@ Any class can carry any gun. A class only makes some cards turn up more often
 ones: Simon alone reached wave 31 where they managed 18, so late waves were made
 tougher. With one bot, the first three classes start losing the ward around wave 16.
 Expect to retune it.
+`HealthLate` makes each wave after 9 tougher again, because that is when guns evolve.
+Bots that dodge half of what is aimed at them and build on purpose now fall around
+wave 18 to 28 alone; ones that pick at random, around 14. Nearly all the damage
+players take is goblin gunfire.
 `WaveConfig.MaxAlive` is the performance dial.
 
 ## Not done
@@ -135,5 +229,17 @@ Expect to retune it.
 - Other players do not see your arm tilt up and down with your aim.
 - Sounds are stock Roblox ones.
 - The server does not check walls between shooter and target.
-- The later enemies have not been balanced with real players.
+- The later enemies have not been balanced with real players, nor have evolutions,
+  revives or team combos. None of these four has been seen in a running session yet.
 - Nothing spends coins.
+
+## Beta
+
+- **Controllers**: the D-pad takes cards, pushing the stick all the way sprints.
+- **Phones**: automatic fire is on from the start, the stick sprints, the jump button does
+  air jumps. Never tried on a real phone.
+- **Saves**: a server that crashes holds its players' saves for 5 minutes, not 15, and
+  someone rejoining quickly is waited for instead of kicked.
+- **How far players get** is on the Creator Dashboard, sent by `InsightService`: the onboarding
+  funnel, `RunEnded` and `LeftOnWave`, both by class. Published servers only, a day behind.
+- Not known: how hard it is for three or more people. Bots cannot tell us.

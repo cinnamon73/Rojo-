@@ -29,8 +29,14 @@ GameConfig.Data = {
 	RetryBackoff = 2,
 
 	-- A session lock older than this is treated as abandoned (server crashed
-	-- without releasing). Must exceed the longest plausible autosave gap.
-	SessionLockTimeout = 900,
+	-- without releasing). Must exceed the longest plausible autosave gap, but a
+	-- crash keeps everyone on that server out of the game for this long.
+	SessionLockTimeout = 300,
+
+	-- Someone who leaves and comes straight back can beat their old server's last
+	-- save. Try this many more times, this many seconds apart, before giving up.
+	LockRetries = 4,
+	LockRetryDelay = 3,
 
 	-- If a profile cannot be loaded after all retries, kick rather than let the
 	-- player build progress on an empty profile that would overwrite their real
@@ -105,6 +111,17 @@ GameConfig.Grapple = {
 	PassRope = 26, -- or this close, once flying past it
 	ReleaseLift = 10, -- small upward pop on release, for clearing ledges
 	MaxSeconds = 6,
+}
+
+--[[ Down but not out, with a friend still standing. See HurtService. ]]
+GameConfig.Down = {
+	Seconds = 12, -- how long you last
+	ReviveSeconds = 1.6, -- how long a friend has to stand by you
+	Radius = 10, -- and how close
+	Health = 0.5, -- share of your health you get up with
+	SafeSeconds = 2, -- nothing hurts you just after
+	CrawlSpeed = 6,
+	GiveUpAfter = 0.7, -- seconds before you may choose to respawn instead
 }
 
 GameConfig.Network = {

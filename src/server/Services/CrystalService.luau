@@ -14,11 +14,13 @@ local Modules = ReplicatedStorage:WaitForChild("Modules")
 local Config = ReplicatedStorage:WaitForChild("Config")
 
 local EnemyNet = require(Modules.EnemyNet)
+local RelicConfig = require(Config.RelicConfig)
 local Logger = require(Modules.Logger)
 local Remotes = require(Modules.Remotes)
 local WaveConfig = require(Config.WaveConfig)
 
 local EnemyService = require(script.Parent.EnemyService)
+local HurtService = require(script.Parent.HurtService)
 local LoadoutService = require(script.Parent.LoadoutService)
 local NetGuard = require(script.Parent.NetGuard)
 
@@ -78,6 +80,20 @@ local function take(crystal: Crystal, player: Player?)
 	EnemyService.PushEvent(EnemyNet.Op.Take, crystal.Id, if player then player.UserId else 0)
 end
 
+--[[ With the King's Crown, what falls near any of the team is worth more. ]]
+local function crowned(position: Vector3): number
+	if LoadoutService.HasRelic("Crown") then
+		for _, player in ipairs(Players:GetPlayers()) do
+			local character = player.Character
+			local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if root and not HurtService.IsDown(player) and (root.Position - position).Magnitude <= RelicConfig.CrownRadius then
+				return RelicConfig.CrownCrystals
+			end
+		end
+	end
+	return 1
+end
+
 --[[ Clears the ground between runs. ]]
 function CrystalService.ClearAll()
 	for _, crystal in pairs(table.clone(crystals)) do
@@ -92,7 +108,7 @@ local function step()
 		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 		local stats = LoadoutService.GetStats(player)
-		if root and humanoid and humanoid.Health > 0 and stats then
+		if root and humanoid and humanoid.Health > 0 and not HurtService.IsDown(player) and stats then
 			local reach = WaveConfig.PickupRadius * stats.PickupRange
 			local here = root.Position
 			for _, crystal in pairs(table.clone(crystals)) do
@@ -119,7 +135,7 @@ function CrystalService.Start()
 	EnemyService.EnemyKilled:Connect(function(_, _, position: Vector3, kind: string)
 		local worth = WaveConfig.Enemies[kind].Crystal
 		if worth > 0 then
-			drop(position, worth)
+			drop(position, worth * crowned(position))
 		end
 	end)
 

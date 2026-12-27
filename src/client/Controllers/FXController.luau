@@ -100,6 +100,12 @@ handlers.Zaps = function(payload)
 	end
 end
 
+handlers.Scorch = function(payload)
+	if typeof(payload.Pos) == "Vector3" then
+		VFX.Scorch(payload.Pos, tonumber(payload.Radius) or 7, tonumber(payload.Seconds) or 4)
+	end
+end
+
 --[[ Gives every gun in anyone's hands its sculpted body. ]]
 local function dressGuns()
 	local function dress(tool: Instance)

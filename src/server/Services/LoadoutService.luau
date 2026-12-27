@@ -18,7 +18,9 @@ local Config = ReplicatedStorage:WaitForChild("Config")
 local GameConfig = require(Config.GameConfig)
 local ClassConfig = require(Config.ClassConfig)
 local ElementConfig = require(Config.ElementConfig)
+local EvolutionConfig = require(Config.EvolutionConfig)
 local GunConfig = require(Config.GunConfig)
+local PactConfig = require(Config.PactConfig)
 local PowerConfig = require(Config.PowerConfig)
 local UpgradeConfig = require(Config.UpgradeConfig)
 local WaveConfig = require(Config.WaveConfig)
@@ -26,6 +28,7 @@ local Logger = require(Modules.Logger)
 local Remotes = require(Modules.Remotes)
 
 local CharacterService = require(script.Parent.CharacterService)
+local HurtService = require(script.Parent.HurtService)
 local NetGuard = require(script.Parent.NetGuard)
 
 local log = Logger.new("LoadoutService")
@@ -36,8 +39,10 @@ local LoadoutService = {}
 --[[
 	Kind "Gun"      one more gun, Id says which
 	Kind "Mark"     raises the gun in Slot, whose Id is included for the picture
+	Kind "Evolve"   turns the gun in Slot into Id; see EvolutionConfig
 	Kind "Power"    a new power, or the next Mark of one you have
 	Kind "Upgrade"  one more stack
+	Kind "Pact"     see PactConfig. These come on cards of their own, before the rest
 ]]
 export type Card = { Kind: string, Id: string, Mark: number?, Slot: number?, Element: string? }
 
@@ -58,6 +63,8 @@ type State = {
 	Guns: { Gun }, -- in the order they were taken; the index is the gun's slot
 	Powers: { { Id: string, Mark: number } },
 	Upgrades: { [string]: number },
+	Pacts: { string },
+	PactsDue: number, -- still to be offered
 	Stats: UpgradeConfig.Stats,
 	Picks: number,
 	Offer: { Card }?,
@@ -71,6 +78,8 @@ local waveReached = 0
 -- One level for the whole team.
 local level = 1
 local experience = 0
+-- Relics are the team's as well. See LairService.
+local relics: { string } = {}
 
 -- How far ahead of its own fire-rate clock a player may run. Absorbs shots
 -- that left on time but arrived bunched together.
@@ -82,6 +91,9 @@ local BOOST_SLACK = 0.25
 -- Guns and elements you already carry turn up more, so a build can come together.
 local OWNED_GUN = 1.6
 local OWNED_ELEMENT = 3
+
+-- In the lobby, where a class can be changed as often as you like.
+local classesOpen = false
 
 -- Each player's class in their last run, for when they do not pick.
 local lastClass: { [Player]: string } = {}
@@ -100,7 +112,7 @@ end
 
 local function addGun(state: State, id: string, element: string?)
 	local config = GunConfig.Get(id) :: GunConfig.Gun
-	local gun: Gun = { Id = id, Element = config.Element or element, Mark = 1, Ammo = 0, NextShotAt = 0, ReloadEndsAt = nil }
+	local gun: Gun = { Id = id, Element = config.Element or PactConfig.Rule(state, "Element") or element, Mark = 1, Ammo = 0, NextShotAt = 0, ReloadEndsAt = nil }
 	table.insert(state.Guns, gun)
 	recompute(state) -- some classes count guns
 	gun.Ammo = numbersOf(state, gun).Magazine
@@ -123,9 +135,11 @@ local function push(player: Player)
 		Guns = guns,
 		Powers = state.Powers,
 		Upgrades = state.Upgrades,
+		Pacts = state.Pacts,
 		Picks = state.Picks,
 		Offer = state.Offer,
 		Kills = state.Kills,
+		Relics = relics,
 	})
 end
 
@@ -138,6 +152,8 @@ local function fresh(): State
 		Guns = {},
 		Powers = {},
 		Upgrades = {},
+		Pacts = {},
+		PactsDue = 0,
 		Stats = UpgradeConfig.BaseStats(),
 		Picks = 0,
 		Offer = nil,
@@ -177,6 +193,11 @@ function LoadoutService.GetPowers(player: Player): { { Id: string, Mark: number 
 	return if state then state.Powers else {}
 end
 
+function LoadoutService.GetClass(player: Player): string?
+	local state = states[player]
+	return state and state.Class
+end
+
 function LoadoutService.GetKills(player: Player): number
 	local state = states[player]
 	return if state then state.Kills else 0
@@ -193,6 +214,11 @@ local function powerOf(state: State, id: string): any
 		end
 	end
 	return nil
+end
+
+--[[ The most guns this player may carry. ]]
+local function maxGuns(state: State): number
+	return PactConfig.Rule(state, "MaxGuns") or GunConfig.MaxGuns
 end
 
 --[[ One of `list`, each as likely as `weigh` says. ]]
@@ -243,15 +269,38 @@ local function rollOffer(state: State): { Card }
 	local offer: { Card } = {}
 	local used: { [string]: boolean } = {}
 
+	--[[ How much more a card is wanted for being half of an evolution. ]]
+	local function partner(id: string): number
+		local gun = EvolutionConfig.WaitingFor(id, state)
+		local from = math.min(EvolutionConfig.PartnerFromMark, EvolutionConfig.MarkFor(state) - 1)
+		return if gun and gun.Mark >= from then EvolutionConfig.PartnerWeight else 1
+	end
+
+	local function evolution(): Card?
+		local list: { Card } = {}
+		for slot, gun in ipairs(state.Guns) do
+			if EvolutionConfig.IsReady(gun, state) then
+				local into = (EvolutionConfig.For(gun.Id) :: EvolutionConfig.Evolution).Id
+				table.insert(list, { Kind = "Evolve", Id = into, Slot = slot, Element = gun.Element })
+			end
+		end
+		return pickOne(list)
+	end
+
 	local function newGun(): Card?
-		if #state.Guns >= GunConfig.MaxGuns then
+		if #state.Guns >= maxGuns(state) then
 			return nil
 		end
+		local only = PactConfig.Rule(state, "Element")
 		local list: { Card } = {}
 		for _, id in ipairs(GunConfig.Order) do
 			-- Another of one you already have is allowed, and so is a second
 			-- starter, but not as the very first card of a run.
 			local dull = id == class.Gun and #state.Guns == 1
+			local element = (GunConfig.Get(id) :: GunConfig.Gun).Element
+			if only and element and element ~= only then
+				continue -- a book of something else
+			end
 			if waveReached >= (GunConfig.Get(id) :: GunConfig.Gun).FromWave and not dull and not used["Gun" .. id] then
 				table.insert(list, { Kind = "Gun", Id = id, Mark = 1 })
 			end
@@ -265,7 +314,9 @@ local function rollOffer(state: State): { Card }
 		if card then
 			card.Element = (GunConfig.Get(card.Id) :: GunConfig.Gun).Element
 			local ordinary = not (GunConfig.Get(card.Id) :: GunConfig.Gun).Book
-			if ordinary and waveReached >= GunConfig.ElementFromWave and random:NextNumber() < GunConfig.ElementChance then
+			if only and not card.Element then
+				card.Element = only
+			elseif ordinary and waveReached >= GunConfig.ElementFromWave and random:NextNumber() < GunConfig.ElementChance then
 				card.Element = pickOne(ElementConfig.Order, function(element)
 					return if carries(state, "Element", element) then OWNED_ELEMENT else 1
 				end)
@@ -275,6 +326,9 @@ local function rollOffer(state: State): { Card }
 	end
 
 	local function mark(): Card?
+		if PactConfig.Rule(state, "NoMarks") then
+			return nil
+		end
 		local list: { Card } = {}
 		for slot, gun in ipairs(state.Guns) do
 			if gun.Mark < GunConfig.MaxMark and not used["Mark" .. gun.Id] then
@@ -282,7 +336,9 @@ local function rollOffer(state: State): { Card }
 			end
 		end
 		return pickOne(list, function(card)
-			return class.Favours[card.Id] or 1
+			-- A gun you have been building keeps coming, or eight of them would
+			-- share the Marks out and none would ever get anywhere.
+			return (class.Favours[GunConfig.BodyOf(card.Id)] or 1) * (card.Mark :: number) ^ 1.5
 		end)
 	end
 
@@ -301,7 +357,9 @@ local function rollOffer(state: State): { Card }
 				table.insert(list, { Kind = "Power", Id = id, Mark = if owned then owned.Mark + 1 else 1 })
 			end
 		end
-		return pickOne(list)
+		return pickOne(list, function(card)
+			return partner(card.Id)
+		end)
 	end
 
 	local function upgradeCard(): Card?
@@ -310,19 +368,23 @@ local function rollOffer(state: State): { Card }
 			if (state.Upgrades[upgrade.Id] or 0) < upgrade.Max
 				and not used["Upgrade" .. upgrade.Id]
 				and useful(state, upgrade.Needs)
+				and not PactConfig.Hidden(state, upgrade.Id)
 			then
 				table.insert(list, upgrade)
 			end
 		end
 		local upgrade = pickOne(list, function(upgrade)
-			return upgrade.Weight * (class.Favours[upgrade.Id] or 1)
+			return upgrade.Weight * (class.Favours[upgrade.Id] or 1) * partner(upgrade.Id)
 		end)
 		return if upgrade then { Kind = "Upgrade", Id = upgrade.Id } else nil
 	end
 
 	for slot = 1, UpgradeConfig.CardsPerOffer do
 		local card: Card?
-		if slot == 1 and #state.Guns == 1 then
+		local evolved = slot == 1 and evolution()
+		if evolved then
+			card = evolved
+		elseif slot == 1 and #state.Guns == 1 then
 			card = newGun()
 		elseif slot == 2 and #state.Powers == 0 and #state.Guns > 1 then
 			card = powerCard()
@@ -347,6 +409,20 @@ local function rollOffer(state: State): { Card }
 end
 
 local function refreshOffer(state: State)
+	if state.Class and state.PactsDue > 0 and not state.Offer then
+		local books = {}
+		for _, gun in ipairs(state.Guns) do
+			local element = (GunConfig.Get(gun.Id) :: GunConfig.Gun).Element
+			if element then
+				table.insert(books, element)
+			end
+		end
+		local offer = {}
+		for _, pact in ipairs(PactConfig.Offer(state.Pacts, books, random)) do
+			table.insert(offer, { Kind = "Pact", Id = pact.Id })
+		end
+		state.Offer = offer
+	end
 	if state.Class and state.Picks > 0 and not state.Offer then
 		local offer = rollOffer(state)
 		if #offer > 0 then
@@ -367,9 +443,46 @@ function LoadoutService.GrantPicks(player: Player, count: number)
 	push(player)
 end
 
+--[[ Holds a player to a pact from now on. ]]
+local function agree(player: Player, state: State, id: string)
+	table.insert(state.Pacts, id)
+	local most = maxGuns(state)
+	if #state.Guns > most then
+		-- The best ones stay, in the order they were taken.
+		local ranked = table.clone(state.Guns)
+		table.sort(ranked, function(a, b)
+			local better = a.Mark + (if (GunConfig.Get(a.Id) :: any).Base then 10 else 0)
+			local other = b.Mark + (if (GunConfig.Get(b.Id) :: any).Base then 10 else 0)
+			if better ~= other then
+				return better > other
+			end
+			return (table.find(state.Guns, a) :: number) < (table.find(state.Guns, b) :: number)
+		end)
+		local kept = {}
+		for _, gun in ipairs(state.Guns) do
+			if (table.find(ranked, gun) :: number) <= most then
+				table.insert(kept, gun)
+			end
+		end
+		state.Guns = kept
+	end
+	local element = PactConfig.Rule(state, "Element")
+	for _, gun in ipairs(state.Guns) do
+		if element and not (GunConfig.Get(gun.Id) :: GunConfig.Gun).Element then
+			gun.Element = element
+		end
+	end
+	recompute(state)
+	for _, gun in ipairs(state.Guns) do
+		gun.Ammo = math.min(gun.Ammo, numbersOf(state, gun).Magazine)
+	end
+	applyHealth(player, false)
+	showGun(player, state)
+end
+
 function LoadoutService.Pick(player: Player, index: any)
 	local state = states[player]
-	if not state or not state.Offer or state.Picks <= 0 or type(index) ~= "number" then
+	if not state or not state.Offer or type(index) ~= "number" then
 		return
 	end
 	local card = state.Offer[index]
@@ -378,15 +491,28 @@ function LoadoutService.Pick(player: Player, index: any)
 	end
 
 	state.Offer = nil
-	state.Picks -= 1
+	if card.Kind == "Pact" then
+		state.PactsDue -= 1
+	else
+		state.Picks -= 1
+	end
 
-	if card.Kind == "Gun" then
-		if #state.Guns < GunConfig.MaxGuns then
+	if card.Kind == "Pact" then
+		agree(player, state, card.Id)
+	elseif card.Kind == "Gun" then
+		for _ = 1, math.min(if PactConfig.Rule(state, "DoubleGuns") then 2 else 1, maxGuns(state) - #state.Guns) do
 			addGun(state, card.Id, card.Element)
 			showGun(player, state)
 		end
 	elseif card.Kind == "Mark" then
 		state.Guns[card.Slot :: number].Mark += 1
+	elseif card.Kind == "Evolve" then
+		local gun = state.Guns[card.Slot :: number]
+		gun.Id = card.Id
+		recompute(state) -- the Gunner counts rounds
+		gun.Ammo = numbersOf(state, gun).Magazine
+		gun.ReloadEndsAt = nil
+		showGun(player, state)
 	elseif card.Kind == "Power" then
 		local owned = powerOf(state, card.Id)
 		if owned then
@@ -444,7 +570,7 @@ function LoadoutService.TryShoot(player: Player, slot: any): (string?, any, Upgr
 	end
 
 	gun.NextShotAt = math.max(gun.NextShotAt, now) + shot.Interval * 0.97
-	if not state.Stats.FreeAmmo then
+	if not state.Stats.FreeAmmo and not (GunConfig.Get(gun.Id) :: GunConfig.Gun).Endless then
 		gun.Ammo -= 1
 		if gun.Ammo <= 0 then
 			startReload(gun, shot, now)
@@ -482,9 +608,10 @@ end
 function LoadoutService.PickClass(player: Player, id: any)
 	local state = states[player]
 	local class = ClassConfig.Get(id)
-	if not state or state.Class or not class then
+	if not state or not class or state.Class and (not classesOpen or state.Class == class.Id) then
 		return
 	end
+	state.Guns = {} -- whatever another class had, if this is the lobby
 	state.Class = class.Id
 	lastClass[player] = class.Id
 	addGun(state, class.Gun)
@@ -495,25 +622,34 @@ function LoadoutService.PickClass(player: Player, id: any)
 	push(player)
 end
 
---[[ Picks for someone who does not, so one idle player cannot hold up a run. ]]
+--[[ Picks for someone who does not, so nobody who joins one stands there without a gun. ]]
 local function chooseLater(player: Player, state: State)
 	task.delay(ClassConfig.ChooseSeconds, function()
-		if states[player] == state then
+		if states[player] == state and not state.Class and not classesOpen then
 			LoadoutService.PickClass(player, lastClass[player] or ClassConfig.Default)
 		end
 	end)
 end
 
---[[ Has everyone here picked a class? ]]
-function LoadoutService.EveryoneReady(): boolean
-	local any = false
-	for _, state in pairs(states) do
-		if not state.Class then
-			return false
+--[[ Until CloseClasses, anyone can change class as often as they like. They start as
+     whatever they were last time. ]]
+function LoadoutService.OpenClasses()
+	classesOpen = true
+	for player, state in pairs(states) do
+		if not state.Class and lastClass[player] then
+			LoadoutService.PickClass(player, lastClass[player])
 		end
-		any = true
 	end
-	return any
+end
+
+--[[ Anyone still without one gets their last, or the default. ]]
+function LoadoutService.CloseClasses()
+	classesOpen = false
+	for player, state in pairs(states) do
+		if not state.Class then
+			LoadoutService.PickClass(player, lastClass[player] or ClassConfig.Default)
+		end
+	end
 end
 
 --[[
@@ -525,7 +661,7 @@ local function useAbility(player: Player)
 	local class = state and ClassConfig.Get(state.Class)
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	if not state or not class or not class.Ability.Boost or not humanoid or humanoid.Health <= 0 then
+	if not state or not class or not class.Ability.Boost or not humanoid or humanoid.Health <= 0 or HurtService.IsDown(player) then
 		return
 	end
 	local now = os.clock()
@@ -551,7 +687,7 @@ function LoadoutService.OnKill(player: Player)
 
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	if humanoid and humanoid.Health > 0 and state.Stats.HealOnKill > 0 then
+	if humanoid and humanoid.Health > 0 and not HurtService.IsDown(player) and state.Stats.HealOnKill > 0 then
 		humanoid.Health = math.min(humanoid.Health + state.Stats.HealOnKill, humanoid.MaxHealth)
 	end
 end
@@ -590,9 +726,31 @@ function LoadoutService.AddExperience(amount: number)
 	end
 end
 
+function LoadoutService.HasRelic(id: string): boolean
+	return table.find(relics, id) ~= nil
+end
+
+--[[ The whole team has it from now until the run ends. ]]
+function LoadoutService.GiveRelic(id: string)
+	if not table.find(relics, id) then
+		table.insert(relics, id)
+		for player in pairs(states) do
+			push(player)
+		end
+	end
+end
+
 --[[ Decides which guns can turn up on cards. ]]
 function LoadoutService.SetWave(wave: number)
+	local due = PactConfig.DueBy(wave) - PactConfig.DueBy(waveReached)
 	waveReached = wave
+	if due > 0 then
+		for player, state in pairs(states) do
+			state.PactsDue += due
+			refreshOffer(state)
+			push(player)
+		end
+	end
 end
 
 --[[ Wipes everyone back to nothing, to pick a class again, and respawns them. ]]
@@ -601,6 +759,7 @@ function LoadoutService.ResetRun()
 	waveReached = 0
 	level = 1
 	experience = 0
+	relics = {}
 	showLevel()
 	for _, player in ipairs(Players:GetPlayers()) do
 		if states[player] then
@@ -634,6 +793,7 @@ function LoadoutService.Start()
 		local state = fresh()
 		-- Joining late still means a fair share of cards.
 		state.Picks = level - 1
+		state.PactsDue = PactConfig.DueBy(waveReached)
 		states[player] = state
 		chooseLater(player, state)
 		push(player)

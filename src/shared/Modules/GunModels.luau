@@ -32,7 +32,7 @@ function GunModels.Build(gunId: string, element: string?): Tool?
 	if not gun then
 		return nil
 	end
-	local info = require(Data:FindFirstChild(gunId)) :: any
+	local info = require(Data:FindFirstChild(GunConfig.BodyOf(gunId))) :: any
 
 	local tool = Instance.new("Tool")
 	tool.Name = gun.Name

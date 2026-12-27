@@ -17,6 +17,8 @@ local Workspace = game:GetService("Workspace")
 
 local player = Players.LocalPlayer
 
+local DownController = require(script.Parent.DownController)
+
 local CameraController = {}
 
 local BASE_FOV = 80
@@ -24,12 +26,15 @@ local AIM_FOV = 50
 local SPEED_FOV = 16 -- extra at full grapple speed
 -- The camera may trail the body up or down by this much, and no more.
 local MAX_TRAIL = 0.9
+-- How far the view sinks while down.
+local DOWN_DROP = 2.6
 
 local aiming = false
 local kickLeft = 0 -- degrees of recoil still to apply
 local kickReturn = 0 -- degrees to give back afterwards
 local fov = BASE_FOV
 local height: number? = nil -- smoothed height of the body
+local sunk = 0 -- 0 standing, 1 down
 
 local align: AlignOrientation? = nil
 
@@ -111,7 +116,8 @@ local function step(dt: number)
 		end
 		h += (y - h) * (1 - math.exp(-16 * dt))
 		height = h
-		camera.CFrame += Vector3.new(0, MAX_TRAIL * math.tanh((h - y) / MAX_TRAIL), 0)
+		sunk += ((if DownController.IsDown(character) then 1 else 0) - sunk) * (1 - math.exp(-9 * dt))
+		camera.CFrame += Vector3.new(0, MAX_TRAIL * math.tanh((h - y) / MAX_TRAIL) - DOWN_DROP * sunk, 0)
 	end
 
 	if align and align.Parent then

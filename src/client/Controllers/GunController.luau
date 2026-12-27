@@ -17,11 +17,13 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local StarterGui = game:GetService("StarterGui")
+local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
 local Config = ReplicatedStorage:WaitForChild("Config")
 
+local ElementConfig = require(Config.ElementConfig)
 local GunConfig = require(Config.GunConfig)
 local Remotes = require(Modules.Remotes)
 local Signal = require(Modules.Signal)
@@ -29,9 +31,11 @@ local VFX = require(Modules.VFX)
 
 local CameraController = require(script.Parent.CameraController)
 local DamageNumbers = require(script.Parent.DamageNumbers)
+local DownController = require(script.Parent.DownController)
 local HordeController = require(script.Parent.HordeController)
 local SkullController = require(script.Parent.SkullController)
 local ViewModelController = require(script.Parent.ViewModelController)
+local CharmRack = require(script.Parent.CharmRack)
 
 local player = Players.LocalPlayer
 local random = Random.new()
@@ -84,6 +88,12 @@ function GunController.GetGuns(): { { Id: string, Mark: number, Element: string?
 	return list
 end
 
+--[[ Nothing to shoot at in the lobby, so automatic waits there. ]]
+local function resting(): boolean
+	local runState = ReplicatedStorage:FindFirstChild("RunState")
+	return runState ~= nil and runState:GetAttribute("Phase") == "Lobby"
+end
+
 --[[ True while the guns fire by themselves. ]]
 function GunController.IsAutomatic(): boolean
 	return automatic
@@ -105,7 +115,7 @@ end
 
 local function alive(): boolean
 	local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-	return humanoid ~= nil and humanoid.Health > 0
+	return humanoid ~= nil and humanoid.Health > 0 and not DownController.IsDown(player.Character)
 end
 
 --========================================================================
@@ -205,13 +215,13 @@ local function shoot(slot: number, gun: Gun, shot: any, aim: CFrame)
 	local everyGun = client.Stats.Seek > 0
 	local degrees = math.max(config.Seek or 0, client.Stats.Seek)
 	local near = if degrees > 0
-		then HordeController.Near(origin, aim.LookVector, shot.Range, degrees, if everyGun then 8 else 3)
+		then HordeController.Near(origin, aim.LookVector, shot.Range, degrees, if everyGun or config.Fan then 8 else 3)
 		else {}
 
 	local ends: { Vector3 } = {}
 	local hits: { any } = {}
 	for pellet = 1, shot.Pellets do
-		local found = if #near > 0 then seek(aim, near, if everyGun then slot + pellet - 2 else 0) else nil
+		local found = if #near > 0 then seek(aim, near, if everyGun then slot + pellet - 2 elseif config.Fan then pellet - 1 else 0) else nil
 		local finish, struck, solid = trace(origin, found or spreadDirection(aim, spread), shot.Range, shot.Pierce)
 		table.insert(ends, finish)
 		for _, hit in ipairs(struck) do
@@ -232,7 +242,7 @@ local function shoot(slot: number, gun: Gun, shot: any, aim: CFrame)
 	end
 	table.insert(pending, { slot, hits, ends })
 
-	if not client.Stats.FreeAmmo then
+	if not client.Stats.FreeAmmo and not config.Endless then
 		gun.Ammo -= 1
 	end
 	gun.Bloom = math.min(gun.Bloom + config.Bloom, 5)
@@ -269,7 +279,7 @@ end
 local function step(dt: number)
 	local now = os.clock()
 	local camera = Workspace.CurrentCamera
-	local firing = (triggerHeld or automatic) and alive() and camera ~= nil
+	local firing = (triggerHeld or automatic and not resting()) and alive() and camera ~= nil
 	if firing then
 		ignoreBodies()
 	end
@@ -345,6 +355,7 @@ local function onLoadout()
 		table.remove(guns, slot)
 	end
 	ViewModelController.SetGuns(shown)
+	ViewModelController.SetCharms(CharmRack.Arrange(loadout))
 end
 
 local started = false
@@ -400,9 +411,19 @@ function GunController.Start(clientState: any)
 		return Enum.ContextActionResult.Pass
 	end, true, Enum.KeyCode.T, Enum.KeyCode.ButtonY)
 	ContextActionService:SetTitle("RNGA_Auto", "Auto")
+	-- One thumb cannot hold Fire and look around, so a phone starts on automatic.
+	automatic = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
 
 	;(Remotes.Get("CombatEvent") :: RemoteEvent).OnClientEvent:Connect(function(payload)
-		if type(payload) ~= "table" or payload.Kind ~= "Damage" then
+		if type(payload) ~= "table" then
+			return
+		elseif payload.Kind == "Combo" then
+			for _, combo in ipairs(payload.Combos) do
+				local element = ElementConfig.Get(combo.Element)
+				DamageNumbers.Say(combo.Pos, combo.Word, if element then element.Color else Color3.new(1, 1, 1))
+			end
+			return
+		elseif payload.Kind ~= "Damage" then
 			return
 		end
 		local killed = false

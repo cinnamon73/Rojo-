@@ -18,6 +18,7 @@ export type Stats = {
 	ShockChance: number, ShockJumps: number, -- shock
 	AbilityRecharge: number, FreeAmmo: boolean, -- see ClassConfig
 	Seek: number, -- every gun finds enemies within this many degrees
+	GunDamage: number, CritBlast: boolean, -- see PactConfig
 }
 
 export type Upgrade = {
@@ -55,6 +56,7 @@ function UpgradeConfig.BaseStats(): Stats
 		Recharge = 1, Area = 1, Echo = 0,
 		BurnDamage = 1, Wildfire = 0, Slow = 0.4, Shatter = 0, ShockChance = 30, ShockJumps = 2,
 		AbilityRecharge = 1, FreeAmmo = false, Seek = 0,
+		GunDamage = 1, CritBlast = false,
 	}
 end
 

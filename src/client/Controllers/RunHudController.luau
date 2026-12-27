@@ -3,7 +3,8 @@
 	RunHudController — everything on screen about the run: castle, wave, health,
 	ammo, powers, crosshair, the class picker, the card picker and the end screen.
 
-	A run opens with the classes side by side: 1, 2 or 3 picks one.
+	In the lobby LobbyController does the talking. Joining a run already under way
+	opens with the classes side by side: a number key picks one.
 	Levelling up shows three cards along the bottom without stopping the fight:
 	1, 2 or 3 takes one, or a tap on a touch screen. They wait until you do.
 ]]
@@ -23,6 +24,11 @@ local Create = require(UIModules.Create)
 local Theme = require(UIModules.Theme)
 local ClassConfig = require(Config.ClassConfig)
 local ElementConfig = require(Config.ElementConfig)
+local EnemyConfig = require(Config.EnemyConfig)
+local EvolutionConfig = require(Config.EvolutionConfig)
+local LairConfig = require(Config.LairConfig)
+local PactConfig = require(Config.PactConfig)
+local RelicConfig = require(Config.RelicConfig)
 local GunConfig = require(Config.GunConfig)
 local GunMeshes = require(Modules.GunMeshes)
 local PowerConfig = require(Config.PowerConfig)
@@ -33,6 +39,7 @@ local VFX = require(Modules.VFX)
 local AbilityController = require(script.Parent.AbilityController)
 local CameraController = require(script.Parent.CameraController)
 local GunController = require(script.Parent.GunController)
+local LairController = require(script.Parent.LairController)
 local MovementController = require(script.Parent.MovementController)
 local ViewModelController = require(script.Parent.ViewModelController)
 
@@ -52,11 +59,23 @@ local ownClass = "" -- what the panel above the health bar is drawn for
 local lastLevel = 1
 
 -- Shown during the first wave.
-local CONTROLS = "F %s   Shift sprint   Space twice double jump   Right click zoom   R reload   T automatic fire"
+local CONTROLS = {
+	Keys = "F %s   Shift sprint   Space twice double jump   Right click zoom   R reload   T automatic fire   L stats",
+	Pad = "L1 %s   Push the stick to sprint   A twice double jump   L2 zoom   X reload   Y automatic fire",
+	Touch = "Push the stick to sprint   Jump twice double jump   %s has its own button",
+}
+-- What takes a card, and which. The D-pad's fourth is only for the fourth class.
+local PICKS = {
+	[Enum.KeyCode.One] = 1, [Enum.KeyCode.Two] = 2, [Enum.KeyCode.Three] = 3, [Enum.KeyCode.Four] = 4,
+	[Enum.KeyCode.DPadLeft] = 1, [Enum.KeyCode.DPadUp] = 2, [Enum.KeyCode.DPadRight] = 3, [Enum.KeyCode.DPadDown] = 4,
+}
 -- A key already on its way down when cards appear must not take one.
 local PICK_DELAY = 0.35
 
 local CENTRE = Enum.TextXAlignment.Center
+-- Tall enough for a line along the bottom about evolving.
+local CARD_HEIGHT = 114
+local EVOLVED = Color3.fromRGB(255, 205, 80)
 
 --========================================================================
 -- Pieces
@@ -71,6 +90,17 @@ local function text(name: string, parent: Instance, size: UDim2, position: UDim2
 		merged[key] = value
 	end
 	return Create.Label("", merged)
+end
+
+--[[ What this player is holding right now, for the help line: "Keys", "Pad" or "Touch". ]]
+local function device(): string
+	local last = UserInputService:GetLastInputType()
+	if last == Enum.UserInputType.Gamepad1 then
+		return "Pad"
+	elseif UserInputService.TouchEnabled and not UserInputService.MouseEnabled then
+		return "Touch"
+	end
+	return "Keys"
 end
 
 --[[ A bar with a fill. Returns the fill, to be resized by scale. ]]
@@ -96,8 +126,10 @@ local function build()
 		Name = "Top", Size = UDim2.fromOffset(420, 90), Position = UDim2.new(0.5, -210, 0, 14),
 		BackgroundTransparency = 1, Parent = gui,
 	})
+	ui.top = top
 	ui.wave = text("Wave", top, UDim2.new(1, 0, 0, 28), UDim2.new(), 24, { Font = Theme.Font.Display, TextXAlignment = CENTRE })
 	ui.castleFill = bar("Castle", top, UDim2.new(1, 0, 0, 16), UDim2.fromOffset(0, 34), Color3.fromRGB(90, 190, 255))
+	ui.castleBar = ui.castleFill.Parent
 	ui.castle = text("CastleText", top, UDim2.new(1, 0, 0, 16), UDim2.fromOffset(0, 34), 12, { TextXAlignment = CENTRE, ZIndex = 3 })
 	ui.status = text("Status", top, UDim2.new(1, 0, 0, 20), UDim2.fromOffset(0, 56), 15,
 		{ TextXAlignment = CENTRE, TextColor3 = Theme.Color.TextMuted })
@@ -136,6 +168,12 @@ local function build()
 		{ TextColor3 = Theme.Color.TextMuted })
 	ui.ability = text("Ability", class, UDim2.new(1, 0, 0, 16), UDim2.fromOffset(0, 40), 14)
 	ui.abilityFill = bar("AbilityBar", class, UDim2.new(1, 0, 0, 6), UDim2.fromOffset(0, 58), Color3.new(1, 1, 1))
+
+	-- Above that: the relics you carry and what they do.
+	ui.relic = text("Relic", gui, UDim2.fromOffset(420, 34), UDim2.new(0, 20, 1, -178), 14, { TextWrapped = true })
+
+	-- And the pacts you have made.
+	ui.pacts = text("Pacts", gui, UDim2.fromOffset(420, 18), UDim2.new(0, 20, 1, -160), 14, { RichText = true })
 
 	-- Ammo and charge are written on the things themselves; see drawTags.
 	ui.tags = Create.new("Frame", {
@@ -198,13 +236,13 @@ local function build()
 
 	-- Cards: low and small, so the fight stays in view.
 	ui.cards = Create.new("Frame", {
-		Name = "Cards", AnchorPoint = Vector2.new(0.5, 1), Size = UDim2.fromOffset(860, 130),
+		Name = "Cards", AnchorPoint = Vector2.new(0.5, 1), Size = UDim2.fromOffset(860, 32 + CARD_HEIGHT),
 		Position = UDim2.new(0.5, 0, 1, -58), BackgroundTransparency = 1, Visible = false, ZIndex = 10, Parent = gui,
 	})
 	ui.cardTitle = text("Title", ui.cards, UDim2.new(1, 0, 0, 26), UDim2.new(), 20,
 		{ TextXAlignment = CENTRE, Font = Theme.Font.Display, TextColor3 = Theme.Color.Warning })
 	ui.cardRow = Create.new("Frame", {
-		Name = "Row", Size = UDim2.new(1, 0, 0, 96), Position = UDim2.fromOffset(0, 32),
+		Name = "Row", Size = UDim2.new(1, 0, 0, CARD_HEIGHT), Position = UDim2.fromOffset(0, 32),
 		BackgroundTransparency = 1, Parent = ui.cards,
 	})
 	ui.cardScale = Create.new("UIScale", { Parent = ui.cards })
@@ -333,10 +371,11 @@ local function drawClasses()
 	end
 end
 
---[[ Up from the start of a run until the server says you have a class. ]]
+--[[ Only for someone who joins once a run has started, until they have a class. ]]
 local function showClasses()
 	local loadout = client.Loadout
-	local up = loadout.Run > 0 and loadout.Class == nil
+	local phase = runState:GetAttribute("Phase")
+	local up = loadout.Run > 0 and loadout.Class == nil and (phase == "Starting" or phase == "Wave")
 	-- A second run is a new choice, even if the last one was never answered.
 	if up and choosingRun ~= loadout.Run then
 		choosingRun = loadout.Run
@@ -349,6 +388,31 @@ local function showClasses()
 	ui.classes.Visible = choosing
 end
 
+--[[ The line along the bottom of a card: what it could lead to, if anything. ]]
+local function pathOf(card: any): string?
+	local needed = EvolutionConfig.MarkFor(client.Loadout)
+	if card.Kind == "Pact" then
+		return nil
+	elseif card.Kind == "Gun" or card.Kind == "Mark" then
+		local evolution = EvolutionConfig.For(card.Id)
+		if evolution and EvolutionConfig.CanReach(card.Mark or 1, client.Loadout) then
+			local need = EvolutionConfig.NeedName(evolution)
+			local has = EvolutionConfig.HasNeed(evolution, client.Loadout)
+			return if has and (card.Mark or 1) >= needed then "Then evolves: " .. evolution.Name
+				elseif has then string.format("Mark %d = %s", needed, evolution.Name)
+				else string.format("Mark %d + %s = %s", needed, need, evolution.Name)
+		end
+	elseif card.Kind ~= "Evolve" then
+		local gun = EvolutionConfig.WaitingFor(card.Id, client.Loadout)
+		if gun and EvolutionConfig.CanReach(gun.Mark, client.Loadout) then
+			local name = (GunConfig.Get(gun.Id) :: GunConfig.Gun).Name
+			return if gun.Mark >= needed then "Evolves your " .. name
+				else string.format("Evolves your %s at Mark %d", name, needed)
+		end
+	end
+	return nil
+end
+
 local function drawCards(offer: { any })
 	for _, child in ipairs(ui.cardRow:GetChildren()) do
 		child:Destroy()
@@ -359,7 +423,15 @@ local function drawCards(offer: { any })
 	for index, card in ipairs(offer) do
 		local title, blurb, tag, color
 		local picture: string?, tint: Color3? = nil, nil
-		if card.Kind == "Gun" or card.Kind == "Mark" then
+		local evolves = card.Kind == "Evolve"
+		local pact = if card.Kind == "Pact" then PactConfig.Get(card.Id) else nil
+		if pact then
+			title, blurb, color, tag = pact.Name, pact.Blurb, pact.Color, "PACT  " .. (if pact.Rules then "CHANGES THE RULES" else "FOR THE WHOLE RUN")
+		elseif evolves then
+			title, blurb = GunConfig.NameOf(card.Id, card.Element), (GunConfig.Get(card.Id) :: GunConfig.Gun).Blurb
+			color, picture, tag = EVOLVED, card.Id, "EVOLUTION"
+			tint = GunConfig.ColorOf(card.Id, card.Element)
+		elseif card.Kind == "Gun" or card.Kind == "Mark" then
 			local gun = GunConfig.Get(card.Id) :: GunConfig.Gun
 			local element = ElementConfig.Get(card.Element)
 			title, color = GunConfig.NameOf(card.Id, card.Element), GunConfig.ColorOf(card.Id, card.Element)
@@ -371,6 +443,9 @@ local function drawCards(offer: { any })
 				local have = 0
 				for _, owned in ipairs(client.Loadout.Guns) do
 					have += if owned.Id == card.Id then 1 else 0
+				end
+				if PactConfig.Rule(client.Loadout, "DoubleGuns") and #client.Loadout.Guns < GunConfig.MaxGuns - 1 then
+					title ..= " x2"
 				end
 				tag = if have > 0 then "ANOTHER ONE" elseif gun.Book then "SPELL BOOK" else "NEW GUN"
 				if element then
@@ -397,10 +472,10 @@ local function drawCards(offer: { any })
 
 		local button = Create.new("TextButton", {
 			Name = "Card" .. index, Text = "", AutoButtonColor = true, BorderSizePixel = 0,
-			Size = UDim2.fromOffset(width, 96),
+			Size = UDim2.fromOffset(width, CARD_HEIGHT),
 			Position = UDim2.new(0.5, -total / 2 + (index - 1) * (width + gap), 0, 0),
 			BackgroundColor3 = Theme.Color.Panel, BackgroundTransparency = 0.12, Parent = ui.cardRow,
-		}, { Create.Corner(Theme.Radius.Medium), Create.Stroke(color, 2, 0.2) }) :: TextButton
+		}, { Create.Corner(Theme.Radius.Medium), Create.Stroke(if evolves then EVOLVED else color, if evolves then 4 else 2, if evolves then 0 else 0.2) }) :: TextButton
 
 		local left = 58
 		if picture then
@@ -416,10 +491,16 @@ local function drawCards(offer: { any })
 		text("Tag", button, wide, UDim2.fromOffset(left, 8), 12, { TextColor3 = color }).Text = tag
 		-- "Charged Siege Cannon" is longer than there is room for at full size.
 		text("Title", button, wide, UDim2.fromOffset(left, 26), 18, { TextScaled = true }).Text = title
-		text("Blurb", button, UDim2.new(1, -left - 8, 0, 38), UDim2.fromOffset(left, 49), 13, {
+		text("Blurb", button, UDim2.new(1, -left - 8, 0, if pact then 60 else 38), UDim2.fromOffset(left, 49), 13, {
 			Font = Theme.Font.Medium, TextColor3 = Theme.Color.TextMuted, TextWrapped = true,
 			TextYAlignment = Enum.TextYAlignment.Top,
 		}).Text = blurb
+		local path = pathOf(card)
+		if path then
+			text("Path", button, UDim2.new(1, -16, 0, 15), UDim2.fromOffset(8, CARD_HEIGHT - 21), 13, {
+				TextColor3 = EVOLVED, TextScaled = true, TextXAlignment = CENTRE,
+			}).Text = path
+		end
 		text("Key", button, UDim2.fromOffset(30, 24), UDim2.new(1, -34, 0, 6), 20, {
 			Font = Theme.Font.Display, TextXAlignment = CENTRE,
 		}).Text = tostring(index)
@@ -449,22 +530,37 @@ end
 -- Live values
 --========================================================================
 
+-- Were you in a lair when the boss bar was last drawn?
+local wasInside = false
+
 local function drawRun()
 	local phase = runState:GetAttribute("Phase")
 	local wave = runState:GetAttribute("Wave") or 1
 	local health = runState:GetAttribute("CastleHealth") or 0
 	local max = math.max(runState:GetAttribute("CastleMax") or 1, 1)
 
+	-- Nothing to defend in the lobby.
+	local fighting = phase ~= "Lobby" and phase ~= "Waiting"
+	ui.castle.Visible = fighting
+	ui.castleBar.Visible = fighting
 	ui.castle.Text = string.format("CASTLE WARD  %d / %d", math.ceil(health), max)
 	ui.castleFill.Size = UDim2.fromScale(math.clamp(health / max, 0, 1), 1)
 	ui.castleFill.BackgroundColor3 = Theme.Color.Negative:Lerp(Color3.fromRGB(90, 190, 255), math.clamp(health / max, 0, 1))
-	ui.wave.Text = if runState:GetAttribute("Horde") then string.format("WAVE %d  THE GOBLIN KING", wave) else "WAVE " .. wave
+	ui.wave.Text = if not fighting then "" elseif runState:GetAttribute("Horde") then string.format("WAVE %d  THE GOBLIN KING", wave) else "WAVE " .. wave
 	ui.wave.TextColor3 = if runState:GetAttribute("Horde") then Theme.Color.Warning else Theme.Color.Text
 
 	local boss, angry = runState:GetAttribute("Boss") or "", runState:GetAttribute("BossAngry") == true
+	local bossHealth = runState:GetAttribute("BossHealth") or 0
+	-- In a lair, its boss is the one that matters.
+	wasInside = LairController.Inside()
+	local lair = LairConfig.Get(runState:GetAttribute("Lair"))
+	if lair and wasInside and runState:GetAttribute("LairPhase") == "Fight" then
+		boss, angry = (EnemyConfig.Get(lair.Boss) :: EnemyConfig.EnemyDefinition).Name, runState:GetAttribute("LairAngry") == true
+		bossHealth = runState:GetAttribute("LairHealth") or 0
+	end
 	ui.boss.Visible = boss ~= "" and phase == "Wave"
 	ui.bossName.Text = string.upper(boss) .. (if angry then "  ENRAGED" else "")
-	ui.bossFill.Size = UDim2.fromScale(math.clamp(runState:GetAttribute("BossHealth") or 0, 0, 1), 1)
+	ui.bossFill.Size = UDim2.fromScale(math.clamp(bossHealth, 0, 1), 1)
 	ui.bossFill.BackgroundColor3 = if angry then Color3.fromRGB(255, 96, 30) else Color3.fromRGB(214, 52, 44)
 	ui.bossMark.Visible = not angry
 
@@ -476,7 +572,7 @@ local function drawRun()
 
 	ui.ended.Visible = phase == "Ended"
 	if phase == "Ended" then
-		ui.endedText.Text = string.format("You held until wave %d and killed %d. A new run starts shortly.", wave, client.Loadout.Kills)
+		ui.endedText.Text = string.format("You held until wave %d. Back to the plaza in a moment.", wave)
 	end
 end
 
@@ -511,7 +607,9 @@ local function drawTags(hidden: boolean)
 			if gun and at then
 				-- Never pushed off the edge by zooming or a narrow screen.
 				tag.Frame.Position = UDim2.fromScale(math.clamp(at.X, 0.03, 0.97), math.clamp(at.Y, 0.05, 0.965))
-				tag.Text.Text = if gun.Reload then "" else tostring(gun.Ammo)
+				-- One that never runs out has nothing to count.
+				local endless = (GunConfig.Get(gun.Id) :: GunConfig.Gun).Endless
+				tag.Text.Text = if gun.Reload or endless then "" else tostring(gun.Ammo)
 				tag.Text.TextColor3 = if gun.Ammo <= gun.Magazine * 0.25 then Theme.Color.Negative else Theme.Color.Text
 				tag.Fill.BackgroundColor3 = if gun.Reload then Theme.Color.Warning else GunConfig.ColorOf(gun.Id, gun.Element)
 				tag.Fill.Size = UDim2.fromScale(gun.Reload or gun.Ammo / gun.Magazine, 1)
@@ -565,16 +663,17 @@ local function step()
 	local phase = runState:GetAttribute("Phase")
 	local endsAt = runState:GetAttribute("PhaseEndsAt") or 0
 	if phase == "Wave" then
-		ui.status.Text = string.format("%d enemies   next wave in %d",
-			runState:GetAttribute("Remaining") or 0, math.max(math.ceil(endsAt - Workspace:GetServerTimeNow()), 0))
+		ui.status.Text = string.format("%s%d enemies   next wave in %d",
+			if (runState:GetAttribute("Relief") or 0) > 0 then "The horde falters   " else "", runState:GetAttribute("Remaining") or 0, math.max(math.ceil(endsAt - Workspace:GetServerTimeNow()), 0))
 	elseif phase == "Starting" and endsAt > 0 then
-		ui.status.Text = string.format("They are coming in %d", math.max(math.ceil(endsAt - Workspace:GetServerTimeNow()), 0))
-	elseif phase == "Choosing" and client.Loadout.Class then
-		ui.status.Text = "Waiting for everyone to choose"
+		ui.status.Text = string.format("Keep them out of the castle. They are coming in %d", math.max(math.ceil(endsAt - Workspace:GetServerTimeNow()), 0))
 	else
 		ui.status.Text = ""
 	end
 	drawClass()
+	if LairController.Inside() ~= wasInside then
+		drawRun()
+	end
 
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -586,7 +685,7 @@ local function step()
 	ui.healthFill.Size = UDim2.fromScale(math.clamp(health / max, 0, 1), 1)
 
 	drawTags(phase == "Ended" or health <= 0)
-	ui.auto.Text = if GunController.IsAutomatic() then "AUTO FIRE  (T)" else ""
+	ui.auto.Text = if GunController.IsAutomatic() then (if device() == "Keys" then "AUTO FIRE  (T)" else "AUTO FIRE") else ""
 
 	ui.cross.Visible = phase ~= "Ended" and not choosing
 	local aiming = CameraController.IsAiming()
@@ -610,10 +709,16 @@ local function step()
 	end
 
 	local picks = client.Loadout.Picks
-	ui.cardTitle.Text = if picks > 1 then string.format("LEVEL UP   take a card   (%d waiting)", picks) else "LEVEL UP   take a card"
+	local first = client.Loadout.Offer and client.Loadout.Offer[1]
+	local dealing = first ~= nil and first.Kind == "Pact"
+	ui.cardTitle.Text = if dealing then "MAKE A PACT   it lasts the whole run"
+		elseif picks > 1 then string.format("LEVEL UP   take a card   (%d waiting)", picks) else "LEVEL UP   take a card"
+	if device() == "Pad" then
+		ui.cardTitle.Text ..= "   (D-pad left, up, right)"
+	end
 	local class = ClassConfig.Get(client.Loadout.Class)
 	local help = class and runState:GetAttribute("Wave") == 1 and phase ~= "Ended" and not ui.cards.Visible
-	ui.prompt.Text = if class and help then string.format(CONTROLS, string.lower(class.Ability.Name)) else ""
+	ui.prompt.Text = if class and help then string.format(CONTROLS[device()], if device() == "Touch" then class.Ability.Name else string.lower(class.Ability.Name)) else ""
 end
 
 local hitToken = 0
@@ -647,11 +752,103 @@ local function banner(message: string, color: Color3)
 	end)
 end
 
+-- What was in each slot last time.
+local lastGuns: { string } = {}
+
+--[[ Says so when one of your guns has just evolved. ]]
+local function noticeEvolved()
+	for slot, owned in ipairs(client.Loadout.Guns) do
+		local gun = GunConfig.Get(owned.Id)
+		if gun and gun.Base and lastGuns[slot] ~= owned.Id then
+			banner(string.upper(gun.Name), EVOLVED)
+			VFX.Sound("LevelUp", Workspace.CurrentCamera)
+		end
+	end
+	table.clear(lastGuns)
+	for slot, owned in ipairs(client.Loadout.Guns) do
+		lastGuns[slot] = owned.Id
+	end
+end
+
+-- Relics already announced.
+local toldRelics = 0
+
+local function noticeRelic()
+	local relics: { string } = client.Loadout.Relics or {}
+	local lines = {}
+	for _, id in ipairs(relics) do
+		local relic = RelicConfig.Get(id)
+		if relic then
+			table.insert(lines, string.upper(relic.Name) .. "\n" .. relic.Short)
+			ui.relic.TextColor3 = relic.Color
+		end
+	end
+	ui.relic.Text = table.concat(lines, "\n")
+	if #relics > toldRelics then
+		local relic = RelicConfig.Get(relics[#relics])
+		if relic then
+			banner(string.upper(relic.Name), relic.Color)
+			VFX.Sound("LevelUp", Workspace.CurrentCamera)
+		end
+	end
+	toldRelics = #relics
+end
+
+-- Pacts already announced.
+local toldPacts = 0
+
+local function noticePact()
+	local pacts: { string } = client.Loadout.Pacts or {}
+	local names = {}
+	for _, id in ipairs(pacts) do
+		local pact = PactConfig.Get(id)
+		if pact then
+			table.insert(names, string.format('<font color="#%s">%s</font>', pact.Color:ToHex(), string.upper(pact.Name)))
+		end
+	end
+	ui.pacts.Text = table.concat(names, "   ")
+	-- Above the relics, if there are any.
+	ui.pacts.Position = UDim2.new(0, 20, 1, if ui.relic.Text == "" then -160 else -198)
+	if #pacts > toldPacts then
+		local pact = PactConfig.Get(pacts[#pacts])
+		if pact then
+			banner(string.upper(pact.Name), pact.Color)
+			VFX.Sound("LevelUp", Workspace.CurrentCamera)
+		end
+	end
+	toldPacts = #pacts
+end
+
+-- The time to the next wave can move, but a wave is only announced once.
+local toldWave = 0
+local lairPhase = ""
+
+local function noticeLair()
+	local lair = LairConfig.Get(runState:GetAttribute("Lair"))
+	local phase = runState:GetAttribute("LairPhase") or ""
+	if phase == lairPhase then
+		return
+	end
+	if lair and phase == "Open" and lairPhase == "" then
+		banner(lair.Opens, lair.Color)
+		VFX.Sound("Roar", Workspace.CurrentCamera)
+	elseif lair and phase == "Relic" then
+		banner(lair.Take, lair.Color)
+	elseif phase == "" and lairPhase == "Open" and runState:GetAttribute("Phase") == "Wave" then
+		banner("THE CAMP HAS CLOSED", Theme.Color.TextMuted)
+	end
+	lairPhase = phase
+end
+
 local function onRunChanged(name: string)
 	drawRun()
 	if name == "PhaseEndsAt" and runState:GetAttribute("Phase") == "Wave" then
 		-- Written last when a wave begins, so the wave number is already right.
 		local wave = runState:GetAttribute("Wave") or 1
+		if wave == toldWave then
+			return
+		end
+		toldWave = wave
 		if runState:GetAttribute("Horde") then
 			banner("THE GOBLIN KING IS COMING", Theme.Color.Warning)
 		else
@@ -659,6 +856,15 @@ local function onRunChanged(name: string)
 		end
 	elseif name == "BossAngry" and runState:GetAttribute("BossAngry") then
 		banner("THE GOBLIN KING IS ENRAGED", Theme.Color.Negative)
+	elseif name == "LairAngry" and runState:GetAttribute("LairAngry") and LairController.Inside() then
+		banner("THE GOBLIN KING IS ENRAGED", Theme.Color.Negative)
+	elseif name == "LairPhase" then
+		noticeLair()
+	elseif name == "Phase" then
+		showClasses()
+		if runState:GetAttribute("Phase") ~= "Wave" then
+			toldWave = 0
+		end
 	elseif name == "Level" then
 		local level = runState:GetAttribute("Level") or 1
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -679,11 +885,15 @@ function RunHudController.Start(clientState: any)
 	runState.AttributeChanged:Connect(onRunChanged)
 	drawRun()
 	client.LoadoutChanged:Connect(showOffer)
+	client.LoadoutChanged:Connect(noticeEvolved)
+	client.LoadoutChanged:Connect(noticeRelic)
+	client.LoadoutChanged:Connect(noticePact)
+	noticeRelic()
+	noticePact()
 	showOffer()
 
-	local keys = { Enum.KeyCode.One, Enum.KeyCode.Two, Enum.KeyCode.Three, Enum.KeyCode.Four }
 	UserInputService.InputBegan:Connect(function(input, processed)
-		local index = table.find(keys, input.KeyCode)
+		local index = PICKS[input.KeyCode]
 		if index and not processed then
 			if choosing then
 				chooseClass(index)

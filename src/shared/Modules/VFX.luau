@@ -290,6 +290,37 @@ function VFX.Spark(position: Vector3, color: Color3)
 	Debris:AddItem(spark, 0.2)
 end
 
+--[[ Ground on fire for a while. ]]
+function VFX.Scorch(position: Vector3, radius: number, seconds: number)
+	local patch = basePart(Enum.PartType.Cylinder, Vector3.new(0.16, radius * 2, radius * 2), Color3.fromRGB(255, 96, 28))
+	-- A cylinder stands along X, so on its side to lie flat.
+	patch.CFrame = CFrame.new(position + Vector3.new(0, 0.1, 0)) * CFrame.Angles(0, 0, math.rad(90))
+	patch.Transparency = 0.55
+	patch.Parent = Workspace
+
+	-- The particles rise from a flat box; from a turned part they would go sideways.
+	local bed = basePart(Enum.PartType.Block, Vector3.new(radius * 1.4, 0.2, radius * 1.4), patch.Color)
+	bed.Position = position + Vector3.new(0, 0.2, 0)
+	bed.Transparency = 1
+	bed.Parent = patch
+	local flames = Instance.new("ParticleEmitter")
+	flames.Color = ColorSequence.new(Color3.fromRGB(255, 196, 80), Color3.fromRGB(255, 60, 16))
+	flames.Lifetime = NumberRange.new(0.4, 0.8)
+	flames.Speed = NumberRange.new(4, 9)
+	flames.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.5), NumberSequenceKeypoint.new(1, 0) })
+	flames.Transparency = NumberSequence.new(0.25)
+	flames.LightEmission = 0.8
+	flames.EmissionDirection = Enum.NormalId.Top
+	flames.Rate = 34
+	flames.Parent = bed
+
+	task.delay(math.max(seconds - 0.6, 0), function()
+		flames.Enabled = false
+		TweenService:Create(patch, TweenInfo.new(0.6), { Transparency = 1 }):Play()
+	end)
+	Debris:AddItem(patch, seconds + 1)
+end
+
 --[[ An explosion the size of the area it damages. ]]
 function VFX.Blast(position: Vector3, radius: number, color: Color3?)
 	local ball = basePart(Enum.PartType.Ball, Vector3.one * 2, color or Color3.fromRGB(255, 170, 70))

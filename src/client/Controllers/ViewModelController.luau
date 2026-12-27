@@ -24,8 +24,13 @@ local GunConfig = require(Config.GunConfig)
 local GunMeshes = require(Modules.GunMeshes)
 local GunMoves = require(Modules.GunMoves)
 local PowerConfig = require(Config.PowerConfig)
+local CharmConfig = require(Config.CharmConfig)
+local RelicConfig = require(Config.RelicConfig)
+local UpgradeConfig = require(Config.UpgradeConfig)
 
 local player = Players.LocalPlayer
+
+local DownController = require(script.Parent.DownController)
 
 local ViewModelController = {}
 
@@ -61,6 +66,7 @@ local PERCHES: { [string]: Perch } = {
 
 local HOOK_PLACE = Vector3.new(-0.30, -0.24, -0.98)
 local HOOK_SCALE = 0.40
+local EVOLVED_SCALE = 1.1
 local DRAW_SECONDS = 0.34
 local FLASH_SECONDS = 0.045
 local FAR = CFrame.new(0, -5000, 0)
@@ -69,7 +75,9 @@ local ASPECT = 16 / 9
 local BASE_TAN = math.tan(math.rad(80) / 2)
 
 type Piece = { Part: BasePart, Offset: CFrame, Group: string?, Full: Vector3 }
+type Charm = { Chain: { Piece }, Body: { Piece }, Spot: CharmConfig.Spot, Size: number, Phase: number }
 type Gun = {
+	Charms: { Charm }, Hung: string, -- what Charms was built from
 	Id: string, Element: string?, Mount: Mount, Scale: number, Real: boolean, Pieces: { Piece },
 	Pivots: { [string]: Vector3 }, Muzzle: Vector3, Flash: BasePart,
 	DrawnAt: number, FiredAt: number, FireLength: number, Reload: number?,
@@ -155,9 +163,10 @@ end
 local function buildGun(want: Wanted, slot: number, crowd: number, drawnAt: number): Gun
 	local id = want.Id
 	local color = GunConfig.ColorOf(id, want.Element)
-	local info = infoOf(id)
+	local body = GunConfig.BodyOf(id)
+	local info = infoOf(body)
 	local mount = MOUNTS[slot]
-	local scale = SCALE[id] * crowd
+	local scale = SCALE[body] * crowd * (if body ~= id then EVOLVED_SCALE else 1)
 	local hand = mount.Hand
 	local real = GunMeshes.Has(id) and (hand == nil or GunMeshes.Has(hand))
 
@@ -185,7 +194,7 @@ local function buildGun(want: Wanted, slot: number, crowd: number, drawnAt: numb
 	flash.CFrame = FAR
 
 	return {
-		Id = id, Element = want.Element,
+		Id = id, Element = want.Element, Charms = {}, Hung = "",
 		Mount = mount, Scale = scale, Real = real, Pieces = list,
 		Pivots = info.Pivots or {}, Muzzle = info.Muzzle * scale, Flash = flash,
 		DrawnAt = drawnAt, FiredAt = -100, FireLength = 0.1, Reload = nil,
@@ -193,7 +202,72 @@ local function buildGun(want: Wanted, slot: number, crowd: number, drawnAt: numb
 	}
 end
 
+local racks: { [number]: { any } } = {}
+
+local function dropCharms(gun: Gun)
+	for _, charm in ipairs(gun.Charms) do
+		clear(charm.Chain)
+		clear(charm.Body)
+	end
+	table.clear(gun.Charms)
+end
+
+--[[ A few sparks for an upgrade that has gone as far as it goes. ]]
+local function sparkle(part: BasePart, color: Color3)
+	local sparks = Instance.new("ParticleEmitter")
+	sparks.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	sparks.Color = ColorSequence.new(color:Lerp(Color3.new(1, 1, 1), 0.4))
+	sparks.Size = NumberSequence.new(0.035, 0)
+	sparks.Lifetime = NumberRange.new(0.4, 0.8)
+	sparks.Speed = NumberRange.new(0.1, 0.25)
+	sparks.SpreadAngle = Vector2.new(180, 180)
+	sparks.Rate = 7
+	sparks.LightEmission = 1
+	sparks.LockedToPart = true
+	sparks.Parent = part
+end
+
+--[[ Hangs what the rack says on a gun, if that is not what is there already. ]]
+local function meshOf(charm: any): string
+	local relic = charm.Relic and RelicConfig.Get(charm.Id)
+	return if relic then relic.Mesh else CharmConfig.MeshOf(charm.Id)
+end
+
+local function hangCharms(gun: Gun, slot: number)
+	local rack = racks[slot] or {}
+	local signs = {}
+	for _, charm in ipairs(rack) do
+		local ready = GunMeshes.Has(meshOf(charm)) and GunMeshes.Has(CharmConfig.Chain)
+		table.insert(signs, string.format("%s %d %d %s", charm.Id, charm.Stacks, charm.Spot, tostring(ready)))
+	end
+	local signature = table.concat(signs, ",")
+	if signature == gun.Hung then
+		return
+	end
+	gun.Hung = signature
+	dropCharms(gun)
+	local spots = CharmConfig.Spots[GunConfig.BodyOf(gun.Id)]
+	for _, charm in ipairs(rack) do
+		local upgrade: any = if charm.Relic then RelicConfig.Get(charm.Id) else UpgradeConfig.Get(charm.Id)
+		local spot = spots and spots[charm.Spot]
+		if upgrade and spot then
+			local size = if charm.Relic then CharmConfig.RelicSize else CharmConfig.SizeAt(charm.Stacks, upgrade.Max)
+			local body = pieces(meshOf(charm), size * gun.Scale)
+			if #body > 0 then
+				if charm.Relic or charm.Stacks >= upgrade.Max then
+					sparkle(body[1].Part, upgrade.Color)
+				end
+				table.insert(gun.Charms, {
+					Body = body, Spot = spot, Size = size, Phase = charm.Spot * 1.7 + slot,
+					Chain = if spot.Kind == "Top" then {} else pieces(CharmConfig.Chain, CharmConfig.ChainSize * gun.Scale),
+				})
+			end
+		end
+	end
+end
+
 local function dropGun(gun: Gun)
+	dropCharms(gun)
 	clear(gun.Pieces)
 	gun.Flash:Destroy()
 end
@@ -249,6 +323,9 @@ local function refresh()
 	for slot = #guns + 1, #wanted do
 		guns[slot] = buildGun(wanted[slot], slot, crowd, clock)
 	end
+	for slot, gun in ipairs(guns) do
+		hangCharms(gun, slot)
+	end
 
 	for i = #powers, 1, -1 do
 		local power = powers[i]
@@ -292,6 +369,14 @@ end
 function ViewModelController.SetGuns(list: { Wanted })
 	wanted = list
 	refresh()
+end
+
+--[[ The charms on each gun, by slot. See CharmRack. ]]
+function ViewModelController.SetCharms(list: { [number]: { any } })
+	racks = list
+	for slot, gun in ipairs(guns) do
+		hangCharms(gun, slot)
+	end
 end
 
 function ViewModelController.SetPowers(ids: { string })
@@ -399,6 +484,43 @@ local function turnAbout(pivot: Vector3, offset: CFrame): CFrame
 	return CFrame.new(pivot) * offset * CFrame.new(-pivot)
 end
 
+--[[
+	Charms hang from the gun but stay half upright when it tips, and swing: a jolt
+	with every shot, and a sway with your steps and turns.
+]]
+local function poseCharms(gun: Gun, eye: CFrame, alive: boolean)
+	local since = clock - gun.FiredAt
+	local jolt = if since < 1.2 then 0.4 * math.exp(-5 * since) * math.sin(15 * since) else 0
+	local turn = gun.Base.Rotation:Lerp(eye.Rotation, 0.5)
+	for _, charm in ipairs(gun.Charms) do
+		local spot, scale = charm.Spot, gun.Scale
+		local side = if spot.Kind == "Top" then 0 elseif spot.Kind == "In" then -gun.Mount.Side else gun.Mount.Side
+		local hook = gun.Base:PointToWorldSpace(Vector3.new(spot.At.X * side, spot.At.Y, spot.At.Z) * scale)
+		local hanging: CFrame
+		if side == 0 then
+			hanging = CFrame.new(hook) * gun.Base.Rotation * CFrame.Angles(jolt * 0.3, 0, 0)
+				* CFrame.new(0, 0.44 * charm.Size * scale, 0)
+		else
+			local swing = CFrame.new(hook) * turn * CFrame.Angles(
+				jolt + math.sin(clock * 1.9 + charm.Phase) * 0.05 + lean * 0.35,
+				0,
+				-swayX * 3 + math.sin(bob + charm.Phase) * 0.16 * bobSize
+			)
+			hanging = swing * CFrame.new(0, -(CharmConfig.Drop + 0.5 * charm.Size) * scale, 0)
+				* CFrame.Angles(0, -0.3 * side, 0)
+			-- Its peg points back into the gun, whichever side that is.
+			local chain = swing * CFrame.Angles(0, if side > 0 then 0 else math.pi, 0)
+				* CFrame.new(0, -0.44 * CharmConfig.ChainSize * scale, 0)
+			for _, piece in ipairs(charm.Chain) do
+				put(piece.Part, if alive then chain * piece.Offset else FAR)
+			end
+		end
+		for _, piece in ipairs(charm.Body) do
+			put(piece.Part, if alive then hanging * piece.Offset else FAR)
+		end
+	end
+end
+
 local function poseGun(gun: Gun, eye: CFrame, drift: Vector3, spread: number, hooked: boolean, alive: boolean)
 	local moves = GunMoves.Get(gun.Id)
 	local mount = gun.Mount
@@ -457,6 +579,7 @@ local function poseGun(gun: Gun, eye: CFrame, drift: Vector3, spread: number, ho
 			put(piece.Part, gun.Base * piece.Offset)
 		end
 	end
+	poseCharms(gun, eye, alive)
 	if clock - gun.FiredAt < FLASH_SECONDS and alive then
 		put(gun.Flash, CFrame.new(gun.Base:PointToWorldSpace(gun.Muzzle)))
 	else
@@ -545,7 +668,8 @@ local function step(dt: number)
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	local alive = humanoid ~= nil and humanoid.Health > 0
+	-- Hands empty while down, as well.
+	local alive = humanoid ~= nil and humanoid.Health > 0 and not DownController.IsDown(character)
 	local velocity = if root then root.AssemblyLinearVelocity else Vector3.zero
 	local speed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
 	local walking = humanoid ~= nil and humanoid.FloorMaterial ~= Enum.Material.Air and speed > 3

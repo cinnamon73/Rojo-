@@ -11,6 +11,7 @@
 ]]
 
 local GunConfig = require(script.Parent.GunConfig)
+local PactConfig = require(script.Parent.PactConfig)
 local UpgradeConfig = require(script.Parent.UpgradeConfig)
 
 type Stats = UpgradeConfig.Stats
@@ -42,7 +43,7 @@ export type Class = {
 local ClassConfig = {}
 
 ClassConfig.Default = "Scout"
--- Anyone who has not picked by then gets their last class, or the default.
+-- Anyone who joins a run and has not picked by then gets their last class, or the default.
 ClassConfig.ChooseSeconds = 40
 
 -- Scout: damage gained for every 1% of extra move speed.
@@ -187,14 +188,15 @@ end
 	Everything a loadout adds up to. `boosted` is while the class's ability is
 	running.
 ]]
-function ClassConfig.Stats(loadout: { Class: string?, Guns: Owned, Powers: Owned, Upgrades: { [string]: number } }, boosted: boolean): Stats
+function ClassConfig.Stats(loadout: { Class: string?, Guns: Owned, Powers: Owned, Upgrades: { [string]: number }, Pacts: { string }? }, boosted: boolean): Stats
 	local stats = UpgradeConfig.Compute(loadout.Upgrades)
 	local class = ClassConfig.Get(loadout.Class)
 	if class then
 		class.Apply(stats, loadout)
-		if boosted and class.Ability.Boost then
-			class.Ability.Boost(stats)
-		end
+	end
+	PactConfig.Apply(stats, loadout)
+	if class and boosted and class.Ability.Boost then
+		class.Ability.Boost(stats)
 	end
 	return stats
 end

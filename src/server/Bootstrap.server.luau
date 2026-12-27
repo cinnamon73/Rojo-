@@ -29,11 +29,16 @@ local ReplicationService = require(Services.ReplicationService)
 local CharacterService = require(Services.CharacterService)
 local LoadoutService = require(Services.LoadoutService)
 local EnemyService = require(Services.EnemyService)
+local HurtService = require(Services.HurtService)
 local CombatService = require(Services.CombatService)
 local CrystalService = require(Services.CrystalService)
 local MapService = require(Services.MapService)
 local PowerService = require(Services.PowerService)
 local WaveService = require(Services.WaveService)
+local LairService = require(Services.LairService)
+local StatsService = require(Services.StatsService)
+local LeaderboardService = require(Services.LeaderboardService)
+local InsightService = require(Services.InsightService)
 
 local log = Logger.new("Bootstrap")
 
@@ -86,12 +91,17 @@ local function main()
 
 	-- 5. Gameplay. Loadouts before combat (combat asks them whether a shot was
 	--    legal), and waves last because they start the game.
+	StatsService.Start()
+	LeaderboardService.Start()
 	LoadoutService.Start()
+	HurtService.Start()
 	EnemyService.Start()
 	CombatService.Start()
 	CrystalService.Start()
 	PowerService.Start()
+	InsightService.Start()
 	WaveService.Start()
+	LairService.Start() -- after WaveService, which makes RunState
 	MapService.Start() -- after WaveService, which makes RunState
 
 	-- 6. Answer any declared-but-unimplemented RemoteFunction so clients get a

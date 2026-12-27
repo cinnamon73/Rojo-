@@ -9,7 +9,8 @@
 	It turns the data in GunMeshData into meshes, uploads each one to whoever owns
 	the experience, and leaves finished parts in ServerStorage.GunBodies. Anything
 	already uploaded and unchanged is skipped, so it is safe to run again: after
-	an interruption, or after tools/blender_guns.py has made something new.
+	an interruption, or after tools/blender_guns.py or blender_charms.py has made
+	something new.
 
 	:Clone() matters. Studio remembers a required module for the whole session, and
 	a fresh copy is the only way to be sure of running the current one.
@@ -31,7 +32,8 @@ local GunMeshes = require((fresh :: any).Modules.GunMeshes)
 
 local GunPublisher = {}
 
-local VERTEX_BYTES = 10
+-- Position, normal and a shade. Painted meshes have a red, green and blue instead.
+local VERTEX_BYTES, PAINTED_BYTES = 10, 12
 local POSITION_SCALE = 1 / 4000
 local WORKERS = 2 -- Roblox refuses uploads that come too fast
 local TRIES = 7
@@ -82,9 +84,10 @@ end
 --[[ The mesh, and where its middle was: a MeshPart sits at its own middle. ]]
 local function buildMesh(material: string, source: any): (any, Vector3)
 	local vertices, triangles = bytesOf(source.Vertices), bytesOf(source.Triangles)
-	local count = buffer.len(vertices) // VERTEX_BYTES
+	local stride = if source.Painted then PAINTED_BYTES else VERTEX_BYTES
+	local count = buffer.len(vertices) // stride
 	local function position(i: number): Vector3
-		local at = i * VERTEX_BYTES
+		local at = i * stride
 		return Vector3.new(
 			buffer.readi16(vertices, at) * POSITION_SCALE,
 			buffer.readi16(vertices, at + 2) * POSITION_SCALE,
@@ -99,17 +102,23 @@ local function buildMesh(material: string, source: any): (any, Vector3)
 	local centre = (low + high) / 2
 
 	local _, base = GunMeshes.Split(material)
-	local row = (table.find(ROWS, base) :: number) - 0.5
+	local row = (table.find(ROWS, base) or 1) - 0.5 -- painted ones never use the palette
 	local mesh = AssetService:CreateEditableMesh()
 	local points, normals, colors, uvs = {}, {}, {}, {}
 	for i = 0, count - 1 do
-		local at = i * VERTEX_BYTES
+		local at = i * stride
 		local shade = buffer.readu8(vertices, at + 9) / 255
 		points[i] = mesh:AddVertex(position(i) - centre)
 		normals[i] = mesh:AddNormal(Vector3.new(
 			buffer.readi8(vertices, at + 6), buffer.readi8(vertices, at + 7), buffer.readi8(vertices, at + 8)
 		).Unit)
-		colors[i] = mesh:AddColor(Color3.new(shade, shade, shade), 1)
+		local color = Color3.new(shade, shade, shade)
+		if source.Painted then
+			color = Color3.fromRGB(
+				buffer.readu8(vertices, at + 9), buffer.readu8(vertices, at + 10), buffer.readu8(vertices, at + 11)
+			)
+		end
+		colors[i] = mesh:AddColor(color, 1)
 		uvs[i] = mesh:AddUV(Vector2.new((shade * (PALETTE_WIDTH - 1) + 0.5) / PALETTE_WIDTH, row / #ROWS))
 	end
 	for at = 0, buffer.len(triangles) - 6, 6 do
@@ -310,7 +319,7 @@ function GunPublisher.Run()
 	local palette = bodies:GetAttribute("Palette")
 	if palette then
 		for _, part in ipairs(bodies:GetDescendants()) do
-			if part:IsA("MeshPart") and not string.find(part.Name, "Glow") then
+			if part:IsA("MeshPart") and not string.find(part.Name, "Glow") and part.Name ~= "Paint" then
 				part.TextureID = palette :: string
 			end
 		end

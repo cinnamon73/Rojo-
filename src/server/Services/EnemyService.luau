@@ -13,6 +13,9 @@
 	  Chase    after a player who came close
 	  Return   walking back to the road after losing one
 
+	One that lives in a lair (see LairService) has nothing to do with the road: it is on
+	Guard at its post, chases whoever comes inside the ring, and walks back.
+
 	Damage is applied here and nowhere else. CombatService decides how much.
 ]]
 
@@ -33,6 +36,7 @@ local Signal = require(Modules.Signal)
 local WaveConfig = require(Config.WaveConfig)
 
 local BossBrain = require(script.Parent.BossBrain)
+local HurtService = require(script.Parent.HurtService)
 local SpellBrain = require(script.Parent.SpellBrain)
 
 local log = Logger.new("EnemyService")
@@ -79,20 +83,23 @@ export type Enemy = {
 	DamageBy: { [Player]: number },
 	-- See ElementService.
 	Burn: number, BurnBy: Player?, NextBurnAt: number,
-	FrostUntil: number, Slow: number, Status: number,
+	FrostUntil: number, FrostBy: Player?, Slow: number, Status: number,
 	Boss: BossBrain.State?, -- see BossBrain
 	Magic: SpellBrain.State?, -- see SpellBrain
 	Owner: Enemy?, -- the warlock who raised it. When they go, so does it
 	Options: SpawnOptions,
+	Lair: Lair?, Post: Vector3?, -- where it lives, and where it stands in there
 	Way: number?, WayAt: number?, -- the turn it is taking round something, and when to look again
 }
 
 -- S is how far along the road; the start, if not said. Something climbing out of
 -- the ground has an Owner, and comes up At a place instead.
-export type SpawnOptions = { Health: number, Damage: number, Speed: number, S: number?, Owner: Enemy?, At: Vector3? }
+-- One with a Lair comes At its post.
+export type Lair = { Id: string, Centre: Vector3, Radius: number, Leash: number }
+export type SpawnOptions = { Health: number, Damage: number, Speed: number, S: number?, Owner: Enemy?, At: Vector3?, Lair: Lair? }
 
 local enemies: { [number]: Enemy } = {}
-local alive = 0
+local alive = 0 -- on the road; a lair's own do not count
 local nextId = 0
 local events: { number } = {}
 local siegeHandler: ((number) -> ())? = nil
@@ -103,7 +110,7 @@ local safeUntil: { [Player]: number } = {}
 local safeFrom: { [Player]: number } = {}
 
 -- Lobbed shots still in the air.
-type Ball = { LandAt: number, Position: Vector3, Damage: number, Reach: number, Lob: EnemyConfig.Lob }
+type Ball = { LandAt: number, From: Vector3, Position: Vector3, Damage: number, Reach: number, Lob: EnemyConfig.Lob }
 local balls: { Ball } = {}
 
 -- Haunted skulls hunting someone, or on their way to the ward. They take their
@@ -278,22 +285,23 @@ function EnemyService.Spawn(kind: string, options: SpawnOptions): Enemy?
 		x, y, z = options.At.X, options.At.Y, options.At.Z
 	end
 	local owner = options.Owner
+	local lair = options.Lair
 	local health = math.max(1, math.floor(definition.Health * options.Health + 0.5))
 	local enemy: Enemy = {
 		Id = freeId(), Kind = kind, TypeNumber = typeNumber, Definition = definition,
-		X = x, Y = heightAt(x, y, z), Z = z, Yaw = if owner then owner.Yaw else 0,
+		X = x, Y = heightAt(x, y, z), Z = z, Yaw = if owner then owner.Yaw elseif lair then math.atan2(lair.Centre.X - x, lair.Centre.Z - z) else 0,
 		-- A little variety, or a wave marches like one block.
 		Speed = if isBoss then definition.WalkSpeed
 			else definition.WalkSpeed * options.Speed * random:NextNumber(0.88, 1.12),
-		Radius = entry.Radius, Aggro = entry.Aggro,
+		Radius = entry.Radius, Aggro = if lair then lair.Radius else entry.Aggro,
 		Health = health, MaxHealth = health, Damage = definition.Damage * options.Damage,
-		State = "March", S = s, Lane = lane,
+		State = if lair then "Guard" else "March", S = s, Lane = lane,
 		Target = nil, ChaseUntil = 0, IgnoreUntil = 0, ThinkAt = os.clock() + random:NextNumber(0, 0.5),
 		NextSwingAt = 0, LandAt = nil, LandOn = nil, Leap = nil, NextLeapAt = 0, Aim = nil, Fired = 0, DamageBy = {},
-		Burn = 0, BurnBy = nil, NextBurnAt = 0, FrostUntil = 0, Slow = 0, Status = 0,
+		Burn = 0, BurnBy = nil, NextBurnAt = 0, FrostUntil = 0, FrostBy = nil, Slow = 0, Status = 0,
 		Boss = if isBoss then BossBrain.New() else nil, Options = options,
 		Magic = if definition.Spells or owner then SpellBrain.New(if owner then "Rise" else nil, os.clock()) else nil,
-		Owner = owner,
+		Owner = owner, Lair = lair, Post = if lair then Vector3.new(x, y, z) else nil,
 	}
 	if owner then
 		-- Up and after whoever its master is after.
@@ -303,7 +311,7 @@ function EnemyService.Spawn(kind: string, options: SpawnOptions): Enemy?
 		enemy.ThinkAt = os.clock() + 2
 	end
 	enemies[enemy.Id] = enemy
-	alive += 1
+	alive += if lair then 0 else 1
 	EnemyNet.Push(events, EnemyNet.Op.Spawn, enemy.Id, typeNumber, enemy.X, enemy.Y, enemy.Z)
 	return enemy
 end
@@ -311,7 +319,7 @@ end
 local function remove(enemy: Enemy)
 	if enemies[enemy.Id] == enemy then
 		enemies[enemy.Id] = nil
-		alive -= 1
+		alive -= if enemy.Lair then 0 else 1
 		EnemyNet.Push(events, EnemyNet.Op.Die, enemy.Id)
 		-- Nothing is holding these together any more.
 		if enemy.Definition.Spells then
@@ -333,9 +341,29 @@ function EnemyService.Centre(enemy: Enemy): Vector3
 	return Vector3.new(enemy.X, enemy.Y + enemy.Definition.Appearance.Hitbox.Y / 2, enemy.Z)
 end
 
+local function inLair(lair: Lair, position: Vector3, slack: number): boolean
+	local dx, dz = position.X - lair.Centre.X, position.Z - lair.Centre.Z
+	return dx * dx + dz * dz <= (lair.Radius + slack) ^ 2
+end
+
+-- Someone on the line is a little further on than where we last saw them.
+local RING_SLACK = 5
+
+--[[ What lives in a lair can only be hurt from inside its ring, or it would be
+     shot from a hill without ever fighting back. ]]
+function EnemyService.CanHurt(enemy: Enemy, source: Player?): boolean
+	local lair = enemy.Lair
+	if not lair or not source then
+		return true
+	end
+	local character = source.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	return root ~= nil and inLair(lair, root.Position, RING_SLACK)
+end
+
 --[[ Applies damage and returns what was really dealt. ]]
 function EnemyService.Damage(enemy: Enemy, raw: number, source: Player?): number
-	if enemies[enemy.Id] ~= enemy then
+	if enemies[enemy.Id] ~= enemy or not EnemyService.CanHurt(enemy, source) then
 		return 0
 	end
 	local dealt = EnemyConfig.ApplyDefense(raw, enemy.Definition.Defense)
@@ -417,16 +445,17 @@ function EnemyService.BlastSkulls(position: Vector3, radius: number)
 	end
 end
 
---[[ The boss on the field, if there is one. ]]
+--[[ The boss on the road, if there is one. ]]
 function EnemyService.GetBoss(): Enemy?
 	for _, enemy in pairs(enemies) do
-		if enemy.Boss then
+		if enemy.Boss and not enemy.Lair then
 			return enemy
 		end
 	end
 	return nil
 end
 
+--[[ How many are on the road. ]]
 function EnemyService.CountAlive(): number
 	return alive
 end
@@ -441,6 +470,15 @@ function EnemyService.ClearAll()
 	end
 	for _, enemy in pairs(table.clone(enemies)) do
 		remove(enemy)
+	end
+end
+
+--[[ Whoever still lives in a lair goes with it, with no reward. ]]
+function EnemyService.ClearLair()
+	for _, enemy in pairs(table.clone(enemies)) do
+		if enemy.Lair then
+			remove(enemy)
+		end
 	end
 end
 
@@ -485,7 +523,8 @@ local function livingPlayers(): { Prey }
 		local character = player.Character
 		local root = character and character:FindFirstChild("HumanoidRootPart")
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-		if root and humanoid and humanoid.Health > 0 then
+		-- Enemies forget anyone who is down.
+		if root and humanoid and humanoid.Health > 0 and not HurtService.IsDown(player) then
 			table.insert(list, { Player = player, Root = root :: BasePart, Humanoid = humanoid, Position = (root :: BasePart).Position })
 		end
 	end
@@ -499,6 +538,10 @@ end
 
 local function giveUp(enemy: Enemy, now: number)
 	enemy.Target = nil
+	if enemy.Lair then
+		enemy.State = "Guard"
+		return
+	end
 	enemy.IgnoreUntil = now + WaveConfig.IgnoreSeconds
 	-- Back to the nearest stretch of road, keeping any progress past it.
 	local best, bestDistance = enemy.S, math.huge
@@ -520,7 +563,7 @@ local function think(enemy: Enemy, now: number, prey: { Prey })
 	if enemy.State == "Chase" then
 		for _, p in ipairs(prey) do
 			if p.Player == enemy.Target then
-				if now < enemy.ChaseUntil
+				if (now < enemy.ChaseUntil or enemy.Lair)
 					and math.abs(p.Position.Y - here.Y) <= MAX_CHASE_HEIGHT * 1.5
 					and canSee(enemy, p.Position)
 				then
@@ -655,7 +698,7 @@ local function lobShot(enemy: Enemy, now: number, lob: EnemyConfig.Lob)
 		end
 		table.insert(balls, {
 			LandAt = now + EnemyConfig.FlightSeconds(lob, (aim - from).Magnitude),
-			Position = aim, Damage = enemy.Damage, Reach = (enemy.Definition.Ranged :: any).Dodge, Lob = lob,
+			From = from, Position = aim, Damage = enemy.Damage, Reach = (enemy.Definition.Ranged :: any).Dodge, Lob = lob,
 		})
 	end
 	if aim then
@@ -679,7 +722,7 @@ local function landBalls(now: number, prey: { Prey })
 					end
 					if now >= (safeUntil[p.Player] or 0) then
 						safeUntil[p.Player] = now + HIT_GRACE
-						p.Humanoid:TakeDamage(ball.Damage)
+						HurtService.Hurt(p, ball.Damage, ball.From)
 					end
 				end
 			end
@@ -785,7 +828,7 @@ local function flySkull(skull: Skull, now: number, dt: number, prey: { Prey })
 			if (p.Position - nearest).Magnitude <= skull.Reach then
 				if now >= (safeUntil[p.Player] or 0) then
 					safeUntil[p.Player] = now + HIT_GRACE
-					p.Humanoid:TakeDamage(skull.Damage)
+					HurtService.Hurt(p, skull.Damage, from - skull.Direction * 6)
 				end
 				popSkull(skull, nearest)
 				return
@@ -829,7 +872,7 @@ local function fire(enemy: Enemy, now: number, prey: { Prey })
 					then
 						safeUntil[p.Player] = now + HIT_GRACE
 						safeFrom[p.Player] = enemy.Id
-						p.Humanoid:TakeDamage(enemy.Damage)
+						HurtService.Hurt(p, enemy.Damage, from)
 					end
 					break
 				end
@@ -883,7 +926,7 @@ local function land(enemy: Enemy, now: number, prey: { Prey })
 			local gap = (p.Position - Vector3.new(enemy.X, enemy.Y + 2.5, enemy.Z)).Magnitude
 			if gap <= enemy.Definition.AttackRange + 2.5 and now >= (safeUntil[p.Player] or 0) then
 				safeUntil[p.Player] = now + HIT_GRACE
-				p.Humanoid:TakeDamage(enemy.Damage)
+				HurtService.Hurt(p, enemy.Damage, Vector3.new(enemy.X, enemy.Y + 2.5, enemy.Z))
 			end
 			return
 		end
@@ -1022,7 +1065,7 @@ local function stepLeap(enemy: Enemy, leap: Leap, now: number, dt: number, prey:
 					leap.Hit = true
 					if now >= (safeUntil[p.Player] or 0) then
 						safeUntil[p.Player] = now + HIT_GRACE
-						p.Humanoid:TakeDamage(enemy.Damage * pounce.DamageScale)
+						HurtService.Hurt(p, enemy.Damage * pounce.DamageScale, before)
 					end
 					break
 				end
@@ -1061,18 +1104,21 @@ function EnemyService.KnockDown(enemy: Enemy)
 	leapPhase(enemy, leap, EnemyNet.Leap.Knocked, poses.KnockedSeconds, now)
 end
 
+-- A boss in his lair walks no nearer than this, which is where he can slam.
+local CLOSE_ENOUGH = 10
+
 -- What BossBrain may use of this module.
 local bossTools: BossBrain.Tools = {
 	Push = function(op, id, a, b, c, d)
 		EnemyNet.Push(events, op, id, a, b, c, d)
 	end,
-	Hurt = function(p, amount, now, burstOf)
+	Hurt = function(p, amount, now, from, burstOf)
 		-- A grenade or a slam always counts, or a goblin's shot just before would
 		-- save you from it.
 		if not burstOf or now >= (safeUntil[p.Player] or 0) or safeFrom[p.Player] == burstOf then
 			safeUntil[p.Player] = now + HIT_GRACE
 			safeFrom[p.Player] = burstOf or 0
-			p.Humanoid:TakeDamage(amount)
+			HurtService.Hurt(p, amount, from)
 		end
 	end,
 	Siege = function(amount)
@@ -1087,6 +1133,7 @@ local bossTools: BossBrain.Tools = {
 	RoadLength = function()
 		return roadLength
 	end,
+	Prowl = function() end, -- set further down, once it can be
 	World = worldParams,
 }
 
@@ -1112,7 +1159,56 @@ local spellTools: SpellBrain.Tools = {
 	World = worldParams,
 }
 
+--[[ Moves toward a point, round whatever is in the way. ]]
+local function walk(enemy: Enemy, x: number, z: number, now: number, dt: number)
+	local dx, dz = x - enemy.X, z - enemy.Z
+	local distance = math.sqrt(dx * dx + dz * dz)
+	if distance > 0.3 then
+		dx, dz = wayRound(enemy, dx, dz, distance, now)
+		local move = math.min(distance, speedOf(enemy) * dt)
+		enemy.X += dx / distance * move
+		enemy.Z += dz / distance * move
+		face(enemy, dx, dz, dt)
+	end
+end
+
+--[[ A boss at home between moves: toward the nearest of them, but never far from
+     his post, and back to it once they have gone. ]]
+function bossTools.Prowl(enemy: Enemy, now: number, dt: number, prey: { Prey })
+	local lair, post = enemy.Lair :: Lair, enemy.Post :: Vector3
+	local nearest: Prey?, best = nil, math.huge
+	for _, p in ipairs(prey) do
+		local gap = (p.Position - Vector3.new(enemy.X, enemy.Y, enemy.Z)).Magnitude
+		if gap < best then
+			nearest, best = p, gap
+		end
+	end
+	if not nearest then
+		walk(enemy, post.X, post.Z, now, dt)
+		return
+	end
+	local out = Vector3.new(nearest.Position.X - post.X, 0, nearest.Position.Z - post.Z)
+	if out.Magnitude > lair.Leash then
+		out = out.Unit * lair.Leash
+	end
+	if best > CLOSE_ENOUGH then
+		walk(enemy, post.X + out.X, post.Z + out.Z, now, dt)
+	end
+	face(enemy, nearest.Position.X - enemy.X, nearest.Position.Z - enemy.Z, dt)
+end
+
 local function step(enemy: Enemy, now: number, dt: number, prey: { Prey })
+	local lair = enemy.Lair
+	if lair then
+		-- Whatever is outside the ring is none of its business.
+		local inside = {}
+		for _, p in ipairs(prey) do
+			if inLair(lair, p.Position, 0) then
+				table.insert(inside, p)
+			end
+		end
+		prey = inside
+	end
 	if enemy.Boss then
 		BossBrain.Step(enemy, now, dt, prey, bossTools)
 		return
@@ -1178,6 +1274,9 @@ local function step(enemy: Enemy, now: number, dt: number, prey: { Prey })
 				break
 			end
 		end
+	elseif lair then
+		local post = enemy.Post :: Vector3
+		goalX, goalZ = post.X, post.Z
 	else
 		if enemy.S >= roadLength - WaveConfig.SiegeReach then
 			enemy.State = "Siege"
@@ -1196,7 +1295,7 @@ local function step(enemy: Enemy, now: number, dt: number, prey: { Prey })
 		local dx, dz = goalX - enemy.X, goalZ - enemy.Z
 		local distance = math.sqrt(dx * dx + dz * dz)
 		if distance > 0.3 then
-			if enemy.State == "Chase" or enemy.State == "Return" then
+			if enemy.State == "Chase" or enemy.State == "Return" or lair then
 				dx, dz = wayRound(enemy, dx, dz, distance, now)
 			end
 			local move = math.min(distance, speedOf(enemy) * dt)
@@ -1274,7 +1373,7 @@ local function settle(dt: number, prey: { Prey })
 			end
 		end
 
-		if enemy.State ~= "Chase" then
+		if enemy.State ~= "Chase" and not enemy.Lair then
 			local a, b, t = roadAt(enemy.S)
 			local centre = a.P:Lerp(b.P, t)
 			local dx, dz = enemy.X - centre.X, enemy.Z - centre.Y
@@ -1424,6 +1523,7 @@ function EnemyService.Start()
 			for _, call in ipairs(BossBrain.TakeCalls()) do
 				local options = table.clone(call.Options)
 				options.S = call.S
+				options.At = call.At
 				EnemyService.Spawn(call.Kind, options)
 			end
 			for _, call in ipairs(SpellBrain.TakeCalls(now)) do

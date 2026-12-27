@@ -43,6 +43,8 @@ local profiles: { [Player]: any } = {}
 local loading: { [Player]: boolean } = {}
 local shuttingDown = false
 
+local LOCKED = "session locked by another server"
+
 --[[
 	Session identity.
 
@@ -156,7 +158,7 @@ local function loadProfile(userId: number): (any?, string?)
 
 			if not lockIsClaimable(envelope.Lock) then
 				-- Abort the write; another live server owns this session.
-				rejection = "session locked by another server"
+				rejection = LOCKED
 				return nil
 			end
 
@@ -301,6 +303,13 @@ local function onPlayerAdded(player: Player)
 	loading[player] = true
 
 	local profile, err = loadProfile(player.UserId)
+	for _ = 1, GameConfig.Data.LockRetries do
+		if profile or err ~= LOCKED or not player.Parent then
+			break
+		end
+		task.wait(GameConfig.Data.LockRetryDelay)
+		profile, err = loadProfile(player.UserId)
+	end
 
 	loading[player] = nil
 

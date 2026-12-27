@@ -31,6 +31,7 @@ local Remotes = require(Modules.Remotes)
 local Rope = require(Modules.Rope)
 local VFX = require(Modules.VFX)
 
+local DownController = require(script.Parent.DownController)
 local ViewModelController = require(script.Parent.ViewModelController)
 
 local player = Players.LocalPlayer
@@ -84,11 +85,22 @@ local function slimed(): number
 	return math.clamp(((character :: Model):GetAttribute("SlimedSlow") :: number?) or 0, 0, 0.9)
 end
 
+--[[ A thumbstick pushed all the way means sprint: a phone has no Shift. ]]
+local function pushedFully(): boolean
+	local last = UserInputService:GetLastInputType()
+	return (last == Enum.UserInputType.Touch or last == Enum.UserInputType.Gamepad1)
+		and body ~= nil and body.Humanoid.MoveDirection.Magnitude > 0.95
+end
+
 local function topSpeed(): number
+	if DownController.IsDown(player.Character) then
+		return GameConfig.Down.CrawlSpeed
+	end
 	local sprinting = not UserInputService:GetFocusedTextBox()
 		and (UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)
 			or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
-			or UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonL3))
+			or UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonL3)
+			or pushedFully())
 	local speed = move.RunSpeed * client.Stats.MoveSpeed * (1 - slimed())
 	return if sprinting then speed * move.SprintMultiplier else speed
 end
@@ -170,7 +182,7 @@ end
 --[[ Throws the hook at whatever is under the crosshair. ]]
 function MovementController.Hook()
 	local b = body
-	if not b or hook or os.clock() < nextGrappleAt or b.Humanoid.Health <= 0 then
+	if not b or hook or os.clock() < nextGrappleAt or b.Humanoid.Health <= 0 or DownController.IsDown(b.Character) then
 		return
 	end
 	local position = MovementController.FindHook()
@@ -338,7 +350,7 @@ local function step(dt: number)
 	local moved = MoveMath.Steer(asked, wish, top, grounded, now - b.LandedAt < move.LandingGrace, dt, move)
 	-- Speed above a run normally lasts. In slime it does not, or a sprinter would
 	-- hardly notice. In the air it mostly does, so a dash or a hook still escapes.
-	if moved.Magnitude > top and slimed() > 0 then
+	if moved.Magnitude > top and (slimed() > 0 or DownController.IsDown(b.Character)) then
 		local keep = math.exp(-(if grounded then move.SlimeDrag else move.SlimeAirDrag) * dt)
 		moved = moved.Unit * (top + (moved.Magnitude - top) * keep)
 	end
@@ -356,7 +368,7 @@ end
 
 local function airJump()
 	local b = body
-	if not b or b.Humanoid.Health <= 0 then
+	if not b or b.Humanoid.Health <= 0 or DownController.IsDown(b.Character) then
 		return
 	end
 	if hook then
@@ -445,6 +457,13 @@ local function setupCharacter(character: Model)
 	}
 	body = b
 
+	character:GetAttributeChangedSignal("Downed"):Connect(function()
+		local down = DownController.IsDown(character)
+		if down then
+			release(false)
+		end
+		humanoid.JumpHeight = if down then 0 else move.JumpHeight
+	end)
 	humanoid.StateChanged:Connect(function(_, new)
 		if new == Enum.HumanoidStateType.Jumping then
 			b.JumpedAt = os.clock()
@@ -470,6 +489,16 @@ function MovementController.Start(clientState: any)
 		if not processed and (input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.ButtonA) then
 			airJump()
 		end
+	end)
+	-- The jump button on a phone is no key. This fires over and over while it is
+	-- held, so only the first after a gap is a press.
+	local askedAt = 0
+	UserInputService.JumpRequest:Connect(function()
+		local now = os.clock()
+		if now - askedAt > 0.2 and UserInputService:GetLastInputType() == Enum.UserInputType.Touch then
+			airJump()
+		end
+		askedAt = now
 	end)
 
 	RunService.PreSimulation:Connect(step)

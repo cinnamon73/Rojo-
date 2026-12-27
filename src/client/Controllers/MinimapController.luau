@@ -4,7 +4,8 @@
 
 	Up is always the way you are facing. Red dots are enemies, blue are crystals,
 	green are teammates, and the gold mark is the castle gate, which stays on the
-	rim when it is out of range so you can always find your way back.
+	rim when it is out of range so you can always find your way back. A lair that is
+	open has a mark of its own that does the same.
 
 	The town and road are drawn once onto a sheet that slides and turns under the
 	middle of the map; only the dots move by themselves.
@@ -22,6 +23,7 @@ local Theme = require(UIModules.Theme)
 local WaveConfig = require(ReplicatedStorage:WaitForChild("Config").WaveConfig)
 
 local HordeController = require(script.Parent.HordeController)
+local LairController = require(script.Parent.LairController)
 
 local player = Players.LocalPlayer
 
@@ -43,6 +45,7 @@ local face: CanvasGroup
 local turner: Frame -- turns with the view, about the middle of the map
 local sheet: Frame -- slides under it; its children are placed in world studs
 local gate: Frame
+local lairMark: Frame
 local pools: { [string]: { Frame } } = {}
 local used: { [string]: number } = {}
 
@@ -108,6 +111,9 @@ local function build()
 	box("Ahead", face, { Position = UDim2.new(0.5, 0, 0.5, -7), Size = UDim2.fromOffset(2, 8), BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 9 })
 	gate = box("Gate", face, { Size = UDim2.fromOffset(11, 11), Rotation = 45, BackgroundColor3 = GOLD, ZIndex = 8 })
 	Create.Stroke(Color3.new(0, 0, 0), 1, 0.4).Parent = gate
+	lairMark = box("Lair", face, { Size = UDim2.fromOffset(13, 13), Visible = false, ZIndex = 8 })
+	Create.Corner(UDim.new(0.5, 0)).Parent = lairMark
+	Create.Stroke(Color3.new(0, 0, 0), 2, 0.2).Parent = lairMark
 
 	Create.new("Frame", {
 		Name = "Rim", Size = UDim2.fromOffset(SIZE, SIZE), Position = UDim2.fromOffset(18, 64),
@@ -156,12 +162,21 @@ local function step()
 	turner.Rotation = -math.deg(heading)
 	sheet.Position = UDim2.fromOffset(-centre.X * SCALE, -centre.Z * SCALE)
 
-	local ward = WaveConfig.WardPosition
-	local gx, gz = (ward.X - centre.X) * SCALE, (ward.Z - centre.Z) * SCALE
-	local far = math.sqrt(gx * gx + gz * gz)
-	local fit = math.min(1, (SIZE / 2 - 9) / math.max(far, 0.01))
-	local c, s = math.cos(-heading), math.sin(-heading)
-	gate.Position = UDim2.new(0.5, (gx * c - gz * s) * fit, 0.5, (gx * s + gz * c) * fit)
+	--[[ Puts a mark where something is, or on the rim if it is further than that. ]]
+	local function pin(mark: Frame, at: Vector3)
+		local gx, gz = (at.X - centre.X) * SCALE, (at.Z - centre.Z) * SCALE
+		local far = math.sqrt(gx * gx + gz * gz)
+		local fit = math.min(1, (SIZE / 2 - 9) / math.max(far, 0.01))
+		local c, s = math.cos(-heading), math.sin(-heading)
+		mark.Position = UDim2.new(0.5, (gx * c - gz * s) * fit, 0.5, (gx * s + gz * c) * fit)
+	end
+	pin(gate, WaveConfig.WardPosition)
+	local lair, color = LairController.Where()
+	lairMark.Visible = lair ~= nil
+	if lair and color then
+		lairMark.BackgroundColor3 = color
+		pin(lairMark, lair)
+	end
 
 	local now = os.clock()
 	if now < dotsAt then

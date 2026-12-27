@@ -19,6 +19,8 @@ export type Track = { Key }
 export type Tracks = { [string]: Track }
 type Moves = { FireLength: number, Fire: Tracks, Reload: Tracks, Draw: Key }
 
+local GunConfig = require(script.Parent.Parent.Config.GunConfig)
+
 local GunMoves = {}
 
 -- A part that rides on another.
@@ -244,7 +246,7 @@ local moves: { [string]: Moves } = {
 }
 
 function GunMoves.Get(gunId: string): Moves
-	return moves[gunId]
+	return moves[GunConfig.BodyOf(gunId)]
 end
 
 --[[ Where a track is at `t`, as six numbers. ]]

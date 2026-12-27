@@ -91,7 +91,7 @@ Remotes.Definitions = {
 	CombatEvent = {
 		Kind = "Event" :: RemoteKind,
 		Direction = "S->C",
-		Description = "Damage numbers, hit and kill feedback. Presentation only — the damage is already applied server-side.",
+		Description = "Damage numbers, team combos, and where a blow to this player came from. Presentation only — the damage is already applied server-side.",
 	},
 
 	--========================================================================
@@ -131,7 +131,7 @@ Remotes.Definitions = {
 	ClassRequest = {
 		Kind = "Event" :: RemoteKind,
 		Direction = "C->S",
-		Description = "Picks a class, by id. Only accepted while the player has none, so once a run.",
+		Description = "Picks a class, by id. In the lobby as often as you like; in a run only while you have none.",
 		Burst = 4,
 		RefillPerSecond = 2,
 	},
@@ -142,6 +142,14 @@ Remotes.Definitions = {
 		Description = "Uses the class's F ability. Server checks its cooldown. The Scout's grapple does not come this way.",
 		Burst = 4,
 		RefillPerSecond = 2,
+	},
+
+	GiveUpRequest = {
+		Kind = "Event" :: RemoteKind,
+		Direction = "C->S",
+		Description = "A downed player would rather respawn than wait for a friend. Ignored unless they are down.",
+		Burst = 3,
+		RefillPerSecond = 1,
 	},
 
 	GrappleRequest = {
