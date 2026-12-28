@@ -36,6 +36,7 @@ local Signal = require(Modules.Signal)
 local WaveConfig = require(Config.WaveConfig)
 
 local BossBrain = require(script.Parent.BossBrain)
+local BossKit = require(script.Parent.BossKit)
 local CatapultBrain = require(script.Parent.CatapultBrain)
 local HurtService = require(script.Parent.HurtService)
 local SpellBrain = require(script.Parent.SpellBrain)
@@ -52,6 +53,7 @@ EnemyService.EnemyKilled = Signal.new()
 export type Leap = {
 	Phase: number, At: number, Seconds: number, Target: Player,
 	From: Vector3, To: Vector3, Hit: boolean,
+	Health: number, -- what it had as it crouched
 }
 
 export type Enemy = {
@@ -89,6 +91,13 @@ export type Enemy = {
 	Burn: number, BurnBy: Player?, NextBurnAt: number,
 	FrostUntil: number, FrostBy: Player?, Slow: number, Status: number,
 	Boss: BossBrain.State?, -- see BossBrain
+	Floor: number?, -- its health stops here until its boss's brain says so
+	Open: number?, -- how many times the usual damage it takes just now
+	Group: any?, -- what it shares with the others a boss burst into
+	Master: Enemy?, -- the boss it is a hand of. When that goes, so does it
+	Hand: BossBrain.State?, Side: number?,
+	Flying: boolean?, -- its height is its own business
+	Leaps: number?, -- how many leaps it has finished
 	Magic: SpellBrain.State?, -- see SpellBrain
 	Machine: CatapultBrain.State?, -- see CatapultBrain
 	Thrown: Thrown?, -- see "Thrown"
@@ -351,6 +360,10 @@ function EnemyService.Spawn(kind: string, options: SpawnOptions): Enemy?
 		enemy.ChaseUntil = os.clock() + WaveConfig.ChaseSeconds
 		enemy.ThinkAt = os.clock() + 2
 	end
+	if definition.Boss and (definition.Boss :: any).Hover then
+		enemy.Y += (definition.Boss :: any).Hover
+		enemy.Flying = true
+	end
 	enemies[enemy.Id] = enemy
 	alive += if lair then 0 else 1
 	EnemyNet.Push(events, EnemyNet.Op.Spawn, enemy.Id, typeNumber, enemy.X, enemy.Y, enemy.Z)
@@ -369,12 +382,27 @@ local function remove(enemy: Enemy)
 					remove(other)
 				end
 			end
+		elseif enemy.Boss then
+			for _, other in pairs(table.clone(enemies)) do
+				if other.Master == enemy then
+					remove(other)
+				end
+			end
 		end
 	end
 end
 
 function EnemyService.Get(id: any): Enemy?
 	return if type(id) == "number" then enemies[id] else nil
+end
+
+--[[ Takes one off the field with no reward, and whatever is left of the boss it was part of. ]]
+function EnemyService.Discard(enemy: Enemy)
+	for _, other in pairs(table.clone(enemies)) do
+		if other == enemy or enemy.Group and other.Group == enemy.Group then
+			remove(other)
+		end
+	end
 end
 
 --[[ The middle of its body, for range checks and damage numbers. ]]
@@ -407,7 +435,17 @@ function EnemyService.Damage(enemy: Enemy, raw: number, source: Player?): number
 	if enemies[enemy.Id] ~= enemy or not EnemyService.CanHurt(enemy, source) then
 		return 0
 	end
-	local dealt = EnemyConfig.ApplyDefense(raw, enemy.Definition.Defense)
+	if enemy.Boss and enemy.Boss.Shield or enemy.Master and (enemy.Master.Boss :: any).Shield then
+		return 0
+	end
+	local dealt = EnemyConfig.ApplyDefense(raw, enemy.Definition.Defense) * (enemy.Open or 1)
+	if enemy.Floor then
+		-- The rest of it is for the next stage.
+		dealt = math.min(dealt, math.max(enemy.Health - enemy.Floor, 0))
+		if dealt <= 0 then
+			return 0
+		end
+	end
 	enemy.Health -= dealt
 	if source then
 		enemy.DamageBy[source] = (enemy.DamageBy[source] or 0) + dealt
@@ -428,7 +466,18 @@ function EnemyService.Damage(enemy: Enemy, raw: number, source: Player?): number
 		end
 	end
 	if best then
-		EnemyService.EnemyKilled:Fire(best, enemy.Definition, Vector3.new(enemy.X, enemy.Y, enemy.Z), enemy.Kind)
+		local definition, kind = enemy.Definition, enemy.Kind
+		if enemy.Group then
+			-- The last piece of a boss is the boss.
+			enemy.Group.Left -= 1
+			if enemy.Group.Left <= 0 then
+				kind = enemy.Group.Kind
+				definition = EnemyConfig.Get(kind) :: EnemyConfig.EnemyDefinition
+			end
+		end
+		-- What it drops is for people on the ground.
+		local y = if enemy.Flying then groundBelow(enemy.X, enemy.Y, enemy.Z) or enemy.Y else enemy.Y
+		EnemyService.EnemyKilled:Fire(best, definition, Vector3.new(enemy.X, y, enemy.Z), kind)
 	end
 	return dealt
 end
@@ -496,6 +545,36 @@ function EnemyService.GetBoss(): Enemy?
 	return nil
 end
 
+--[[ What to show of the boss on the road: which it is, the share of its health it has
+     left and which stage it is in. One that has burst is all its pieces together. ]]
+export type Showing = { Kind: string, Name: string, Health: number, Stage: number, Angry: boolean }
+function EnemyService.BossShowing(): Showing?
+	local boss = EnemyService.GetBoss()
+	if not boss then
+		return nil
+	end
+	local state = boss.Boss :: BossBrain.State
+	local group = boss.Group
+	if not group then
+		-- The king has no stages, only a temper.
+		local stage = if state.Angry then math.max(state.Stage, 2) else state.Stage
+		return { Kind = boss.Kind, Name = boss.Definition.Name, Health = math.max(boss.Health / boss.MaxHealth, 0), Stage = stage, Angry = state.Angry }
+	end
+	local left = 0
+	for _, enemy in pairs(enemies) do
+		if enemy.Group == group then
+			left += math.max(enemy.Health, 0)
+		end
+	end
+	return { Kind = group.Kind, Name = boss.Definition.Name, Health = left / group.Total * group.Share, Stage = 3, Angry = true }
+end
+
+--[[ Is there a body for this kind? A boss nobody can see is no boss. ]]
+function EnemyService.HasBody(kind: string): boolean
+	local folder = ReplicatedStorage:FindFirstChild("EnemyBodies")
+	return folder ~= nil and folder:FindFirstChild(kind) ~= nil
+end
+
 --[[ How many are on the road. ]]
 function EnemyService.CountAlive(): number
 	return alive
@@ -541,6 +620,9 @@ function EnemyService.List(): { number }
 		EnemyNet.Push(batch, EnemyNet.Op.Spawn, enemy.Id, enemy.TypeNumber, enemy.X, enemy.Y, enemy.Z)
 		if enemy.Status ~= 0 then
 			EnemyNet.Push(batch, EnemyNet.Op.Status, enemy.Id, enemy.Status)
+		end
+		if enemy.Boss and enemy.Boss.Stage > 1 then
+			EnemyNet.Push(batch, EnemyNet.Op.Stage, enemy.Id, enemy.Boss.Stage)
 		end
 	end
 	for _, skull in pairs(skulls) do
@@ -1021,6 +1103,9 @@ end
 local LATE_SHOT = 0.2
 -- How far in front of its middle the claws are.
 local CLAWS = 3
+-- A boss on its back takes this many times the usual damage.
+local STUNNED = 1.5
+local bossTools: BossBrain.Tools -- further down
 
 local function leapPhase(enemy: Enemy, leap: Leap, phase: number, seconds: number, now: number)
 	leap.Phase, leap.At, leap.Seconds = phase, now, seconds
@@ -1029,7 +1114,9 @@ end
 
 local function inTheAir(enemy: Enemy): boolean
 	local leap = enemy.Leap
-	if enemy.Thrown then
+	if enemy.Flying then
+		return true
+	elseif enemy.Thrown then
 		return not enemy.Thrown.Down
 	end
 	return leap ~= nil and (leap.Phase == EnemyNet.Leap.Fly or leap.Phase == EnemyNet.Leap.Knocked)
@@ -1058,7 +1145,7 @@ local function tryLeap(enemy: Enemy, now: number, p: Prey, distance: number): bo
 		return false
 	end
 	local here = Vector3.new(enemy.X, enemy.Y, enemy.Z)
-	local leap: Leap = { Phase = 0, At = now, Seconds = 0, Target = p.Player, From = here, To = here, Hit = false }
+	local leap: Leap = { Phase = 0, At = now, Seconds = 0, Target = p.Player, From = here, To = here, Hit = false, Health = enemy.Health }
 	enemy.Leap = leap
 	enemy.NextLeapAt = now + pounce.Cooldown * random:NextNumber(0.85, 1.25)
 	leapPhase(enemy, leap, EnemyNet.Leap.Ready, poses.ReadySeconds, now)
@@ -1126,7 +1213,7 @@ local function stepLeap(enemy: Enemy, leap: Leap, now: number, dt: number, prey:
 	elseif leap.Phase == Phase.Fly then
 		local u = math.min(age / leap.Seconds, 1)
 		local at = leap.From:Lerp(leap.To, u) + Vector3.new(0, 4 * pounce.Height * u * (1 - u), 0)
-		local forward = Vector3.new(-math.sin(enemy.Yaw), 0, -math.cos(enemy.Yaw)) * CLAWS + Vector3.new(0, 2.5, 0)
+		local forward = Vector3.new(-math.sin(enemy.Yaw), 0, -math.cos(enemy.Yaw)) * (pounce.Claws or CLAWS) + Vector3.new(0, 2.5, 0)
 		local before = Vector3.new(enemy.X, enemy.Y, enemy.Z) + forward
 		local path = at + forward - before
 		enemy.X, enemy.Y, enemy.Z = at.X, at.Y, at.Z
@@ -1146,9 +1233,13 @@ local function stepLeap(enemy: Enemy, leap: Leap, now: number, dt: number, prey:
 		end
 		if u >= 1 then
 			leapPhase(enemy, leap, Phase.Land, poses.LandSeconds, now)
+			if enemy.Boss then
+				BossBrain.Landed(enemy, now, bossTools)
+			end
 		end
 	elseif age >= leap.Seconds then
 		enemy.Leap = nil
+		enemy.Leaps = (enemy.Leaps or 0) + 1
 		enemy.NextSwingAt = math.max(enemy.NextSwingAt, now + 0.25)
 	elseif leap.Phase == Phase.Knocked then
 		-- Drops, and slides on a little the way it was going.
@@ -1170,6 +1261,14 @@ function EnemyService.KnockDown(enemy: Enemy)
 	then
 		return
 	end
+	local stagger = (enemy.Definition.Pounce :: EnemyConfig.Pounce).Stagger
+	if stagger then
+		-- Too big for one bullet to stop. And once it is down it has landed.
+		if leap.Phase ~= EnemyNet.Leap.Fly or leap.Health - enemy.Health < enemy.MaxHealth * stagger then
+			return
+		end
+		enemy.Open = STUNNED
+	end
 	local here = Vector3.new(enemy.X, enemy.Y, enemy.Z)
 	local left = Vector3.new(leap.To.X - here.X, 0, leap.To.Z - here.Z)
 	leap.From = here
@@ -1181,7 +1280,7 @@ end
 local CLOSE_ENOUGH = 10
 
 -- What BossBrain may use of this module.
-local bossTools: BossBrain.Tools = {
+bossTools = {
 	Push = function(op, id, a, b, c, d)
 		EnemyNet.Push(events, op, id, a, b, c, d)
 	end,
@@ -1208,7 +1307,47 @@ local bossTools: BossBrain.Tools = {
 	RoadLength = function(enemy)
 		return enemy.Road.Length
 	end,
-	Prowl = function() end, -- set further down, once it can be
+	RoadY = function(enemy, s)
+		return (roadAt(enemy.Road, s)).Y
+	end,
+	Back = function(enemy)
+		-- To its own road. A boss keeps to the main street.
+		local best = math.huge
+		for i, point in ipairs(enemy.Road.Points) do
+			local distance = (point.P - Vector2.new(enemy.X, enemy.Z)).Magnitude
+			if distance < best then
+				best, enemy.S = distance, (i - 1) * STEP
+			end
+		end
+		enemy.State = "Return"
+	end,
+	Leap = function(enemy, p, now)
+		local dx, dz = p.Position.X - enemy.X, p.Position.Z - enemy.Z
+		return math.abs(p.Position.Y - 3 - enemy.Y) <= MAX_CHASE_HEIGHT and tryLeap(enemy, now, p, math.sqrt(dx * dx + dz * dz))
+	end,
+	Cast = function(enemy, from, target, chase, damage, reach, look)
+		local goal = if target then nil else BossKit.WardPoint()
+		local start = Vector3.new(enemy.X, from.Y, enemy.Z)
+		-- Not through a wall it is up against.
+		from = if Workspace:Raycast(start, from - start, worldParams) then start else from
+		local skull: Skull = {
+			Id = freeId(), X = from.X, Y = from.Y, Z = from.Z, Yaw = enemy.Yaw,
+			Direction = ((goal or (target :: Prey).Position) - from).Unit, Target = if target then target.Player else nil, Goal = goal,
+			Damage = damage, Reach = reach, EndsAt = os.clock() + chase.Seconds, Chase = chase,
+			Style = enemy.TypeNumber + look,
+		}
+		skulls[skull.Id] = skull
+		EnemyNet.Push(events, EnemyNet.Op.Skull, skull.Id, from.X, from.Y, from.Z, skull.Style)
+	end,
+	Count = function(kind)
+		return EnemyService.CountKind(kind)
+	end,
+	Alive = function(enemy)
+		return enemies[enemy.Id] == enemy
+	end,
+	Remove = remove,
+	Prowl = function() end, -- set further down, once they can be
+	Walk = function() end,
 	World = worldParams,
 }
 
@@ -1386,6 +1525,8 @@ local function walk(enemy: Enemy, x: number, z: number, now: number, dt: number)
 	end
 end
 
+bossTools.Walk = walk
+
 --[[ A boss at home between moves: toward the nearest of them, but never far from
      his post, and back to it once they have gone. ]]
 function bossTools.Prowl(enemy: Enemy, now: number, dt: number, prey: { Prey })
@@ -1428,7 +1569,14 @@ local function step(enemy: Enemy, now: number, dt: number, prey: { Prey })
 		return
 	end
 	if enemy.Boss then
-		BossBrain.Step(enemy, now, dt, prey, bossTools)
+		if enemy.Leap then
+			stepLeap(enemy, enemy.Leap, now, dt, prey)
+		else
+			BossBrain.Step(enemy, now, dt, prey, bossTools)
+		end
+		return
+	elseif enemy.Master then
+		BossBrain.StepPuppet(enemy, now, dt, prey, bossTools)
 		return
 	end
 	if enemy.Definition.Thrower then
@@ -1696,8 +1844,20 @@ local function shareBodies()
 	folder.Name = "EnemyBodies"
 
 	local models = ServerStorage:FindFirstChild("EnemyModels")
+	-- A boss with stages has a body for each: Alpha, Alpha_2 and Alpha_3.
+	local wanted: { { string } } = {}
 	for _, kind in ipairs(WaveConfig.Order) do
-		local template = models and models:FindFirstChild(kind)
+		table.insert(wanted, { kind, kind })
+		for stage = 2, 3 do
+			local name = kind .. "_" .. stage
+			if models and models:FindFirstChild(name) then
+				table.insert(wanted, { kind, name })
+			end
+		end
+	end
+	for _, entry in ipairs(wanted) do
+		local kind, name = entry[1], entry[2]
+		local template = models and models:FindFirstChild(name)
 		local definition = EnemyConfig.Get(kind)
 		if template and template:IsA("Model") and template.PrimaryPart and definition then
 			local body = template:Clone()
@@ -1788,7 +1948,10 @@ function EnemyService.Start()
 				local options = table.clone(call.Options)
 				options.S = call.S
 				options.At = call.At
-				EnemyService.Spawn(call.Kind, options)
+				local helper = EnemyService.Spawn(call.Kind, options)
+				if helper and call.Done then
+					call.Done(helper)
+				end
 			end
 			for _, order in ipairs(CatapultBrain.TakeThrows()) do
 				throw(order, now)

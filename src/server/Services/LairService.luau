@@ -2,7 +2,8 @@
 --[[
 	LairService — opens a boss's lair in the forest, and hands out its relic.
 
-	One at a time. Everything clients need is on ReplicatedStorage.RunState:
+	One at a time, and never while a boss is on the road: if one is, it opens as soon as
+	that one is dead. Everything clients need is on ReplicatedStorage.RunState:
 
 	  Lair         LairConfig id of the one open, or ""
 	  LairPhase    "" | "Open" | "Fight" while someone is inside | "Relic" to be taken
@@ -157,8 +158,27 @@ function LairService.Relief(): number
 	return relief
 end
 
+--[[ A boss is about to walk down the road, and two at once is one too many. A lair
+     nobody is fighting in shuts, and comes again another time. False if there is a
+     fight going on in there, so the one on the road has to wait. ]]
+function LairService.MakeWay(): boolean
+	local state = current
+	if not state or state.Phase == "Relic" then
+		return true
+	elseif state.Phase == "Fight" then
+		return false
+	end
+	close("made way for a boss")
+	return true
+end
+
+--[[ Is there one with its boss still in it, or about to be? ]]
+function LairService.IsBusy(): boolean
+	return dueAt ~= nil or current ~= nil and current.Phase ~= "Relic"
+end
+
 local function step(now: number)
-	if dueAt and now >= dueAt then
+	if dueAt and now >= dueAt and not EnemyService.GetBoss() then
 		dueAt = nil
 		local lair = nextLair()
 		if lair then

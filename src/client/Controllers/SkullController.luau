@@ -1,6 +1,7 @@
 --!strict
 --[[
-	SkullController — the haunted skulls a skeleton mage and a bone warlock throw.
+	SkullController — the haunted skulls a skeleton mage and a bone warlock throw, and the
+	Bone Lord's fireballs, which fly just the same.
 
 	The server steers them (EnemyService) and says where they are ten times a
 	second. This glides them between those points, lets bullets find them, and
@@ -28,7 +29,8 @@ local MAX_SHARDS = 110
 
 -- How each thrower's skulls look. Parts are which pieces of its body to copy.
 type Style = {
-	Kind: string, Parts: { string }, Size: number, Glow: Color3, Pale: Color3, Trail: ColorSequence,
+	Kind: string, Parts: { string }, Size: number, Ball: boolean?, -- a ball of fire, not a copy of anything
+	 Glow: Color3, Pale: Color3, Trail: ColorSequence,
 }
 local MAGE: Style = {
 	Kind = "Skeleton", Parts = { "Bolt" }, Size = 1,
@@ -41,6 +43,17 @@ local WARLOCK: Style = {
 	Trail = ColorSequence.new(Color3.fromRGB(130, 255, 130), Color3.fromRGB(10, 110, 50)),
 }
 SkullController.Warlock = WARLOCK
+local FIREBALL: Style = {
+	Kind = "BoneLord", Parts = {}, Size = 2.3, Ball = true,
+	Glow = Color3.fromRGB(255, 120, 30), Pale = Color3.fromRGB(255, 225, 130),
+	Trail = ColorSequence.new(Color3.fromRGB(255, 190, 70), Color3.fromRGB(200, 30, 10)),
+}
+local BLUEFIRE: Style = {
+	Kind = "BoneLord", Parts = {}, Size = 2.3, Ball = true,
+	Glow = Color3.fromRGB(60, 150, 255), Pale = Color3.fromRGB(200, 245, 255),
+	Trail = ColorSequence.new(Color3.fromRGB(150, 230, 255), Color3.fromRGB(20, 40, 200)),
+}
+SkullController.Spirit = BLUEFIRE
 
 type Look = { Part: BasePart, Trail: Trail, Light: PointLight, Style: Style }
 type Skull = {
@@ -50,7 +63,7 @@ type Skull = {
 type Shard = { Part: BasePart, From: Vector3, Velocity: Vector3, At: number, Size: number }
 
 local skulls: { [number]: Skull } = {}
-local spare: { [Style]: { Look } } = { [MAGE] = {}, [WARLOCK] = {} }
+local spare: { [Style]: { Look } } = { [MAGE] = {}, [WARLOCK] = {}, [FIREBALL] = {}, [BLUEFIRE] = {} }
 local shards: { Shard } = {}
 local spareShards: { BasePart } = {}
 
@@ -68,7 +81,7 @@ local function makeLook(style: Style): Look
 	-- The same skull that forms in the magic circle, or floats round the warlock.
 	local bodies = ReplicatedStorage:FindFirstChild("EnemyBodies")
 	local mage = bodies and bodies:FindFirstChild(style.Kind)
-	local bolt = mage and mage:FindFirstChild(style.Parts[math.random(#style.Parts)])
+	local bolt = not style.Ball and mage and mage:FindFirstChild(style.Parts[math.random(#style.Parts)])
 	local part: BasePart
 	if bolt and bolt:IsA("BasePart") then
 		part = bolt:Clone()
@@ -84,13 +97,32 @@ local function makeLook(style: Style): Look
 		part.Size = Vector3.new(1, 1, 1.4)
 		part.Color = style.Glow
 		part.Material = Enum.Material.Neon
+		if style.Ball then
+			(part :: Part).Shape = Enum.PartType.Ball
+			part.Size = Vector3.one * style.Size
+			part.Color = style.Pale
+			local e = Instance.new("ParticleEmitter")
+			e.Name = "Flames"
+			e.Texture = "rbxasset://textures/particles/fire_main.dds"
+			e.Color = ColorSequence.new(style.Pale, style.Glow)
+			e.LightEmission = 1
+			e.Rate = 30
+			e.Lifetime = NumberRange.new(0.25, 0.45)
+			e.Speed = NumberRange.new(1, 3)
+			e.SpreadAngle = Vector2.new(180, 180)
+			e.Rotation = NumberRange.new(0, 360)
+			e.Size = NumberSequence.new(2.4, 0.4)
+			e.Transparency = NumberSequence.new(0.2, 1)
+			e.Parent = part
+		end
 	end
 	part.Name = "HauntedSkull"
 	part.Transparency = 0
 	ghost(part)
 
 	local top, bottom = Instance.new("Attachment"), Instance.new("Attachment")
-	top.Position, bottom.Position = Vector3.new(0, 0.35, 0.3), Vector3.new(0, -0.35, 0.3)
+	local wide = if style.Ball then 0.9 else 0.35
+	top.Position, bottom.Position = Vector3.new(0, wide, 0.3), Vector3.new(0, -wide, 0.3)
 	top.Parent, bottom.Parent = part, part
 	local trail = Instance.new("Trail")
 	trail.Attachment0, trail.Attachment1 = top, bottom
@@ -115,6 +147,10 @@ local function show(look: Look, on: boolean)
 	look.Part.Transparency = if on then 0 else 1
 	look.Light.Enabled = on
 	look.Trail.Enabled = on
+	local flames = look.Part:FindFirstChild("Flames") :: ParticleEmitter?
+	if flames then
+		flames.Enabled = on
+	end
 	if not on then
 		look.Trail:Clear()
 	end
@@ -165,12 +201,14 @@ end
 --[[ A burst of splinters in some thrower's colours, for a teleport. ]]
 SkullController.Shatter = shatter
 
+local THROWN: { [string]: Style } = { BoneWarlock = WARLOCK, BoneLord = FIREBALL, BoneHandR = FIREBALL, BoneHandL = FIREBALL }
+
 --[[ `kind` is who threw it. ]]
-function SkullController.Spawn(id: number, position: Vector3, kind: string?)
+function SkullController.Spawn(id: number, position: Vector3, kind: string?, blue: boolean?)
 	if skulls[id] then
 		return
 	end
-	local style = if kind == WARLOCK.Kind then WARLOCK else MAGE
+	local style = if blue then BLUEFIRE else THROWN[kind or ""] or MAGE
 	local look = table.remove(spare[style]) or makeLook(style)
 	local now = os.clock()
 	look.Part.CFrame = CFrame.new(position)

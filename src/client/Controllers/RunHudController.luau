@@ -144,11 +144,14 @@ local function build()
 	ui.bossName = text("Name", boss, UDim2.new(1, 0, 0, 24), UDim2.new(), 22,
 		{ TextXAlignment = CENTRE, Font = Theme.Font.Display, TextColor3 = Color3.fromRGB(255, 205, 90) })
 	ui.bossFill = bar("Bar", boss, UDim2.new(1, 0, 0, 18), UDim2.fromOffset(0, 27), Color3.fromRGB(214, 52, 44))
-	-- Where he loses his temper.
-	ui.bossMark = Create.new("Frame", {
-		Name = "Half", AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromOffset(2, 18), Position = UDim2.new(0.5, 0, 0, 27),
-		BackgroundColor3 = Color3.fromRGB(255, 205, 90), BackgroundTransparency = 0.35, BorderSizePixel = 0, ZIndex = 3, Parent = boss,
-	})
+	-- Where the king loses his temper, or the others go on to their next stage.
+	ui.bossMarks = {}
+	for i = 1, 2 do
+		ui.bossMarks[i] = Create.new("Frame", {
+			Name = "Mark" .. i, AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromOffset(2, 18), Position = UDim2.new(0.5, 0, 0, 27),
+			BackgroundColor3 = Color3.fromRGB(255, 205, 90), BackgroundTransparency = 0.35, BorderSizePixel = 0, ZIndex = 3, Parent = boss,
+		})
+	end
 
 	-- Bottom left: health.
 	local left = Create.new("Frame", {
@@ -547,23 +550,28 @@ local function drawRun()
 	ui.castle.Text = string.format("CASTLE WARD  %d / %d", math.ceil(health), max)
 	ui.castleFill.Size = UDim2.fromScale(math.clamp(health / max, 0, 1), 1)
 	ui.castleFill.BackgroundColor3 = Theme.Color.Negative:Lerp(Color3.fromRGB(90, 190, 255), math.clamp(health / max, 0, 1))
-	ui.wave.Text = if not fighting then "" elseif runState:GetAttribute("Horde") then string.format("WAVE %d  THE GOBLIN KING", wave) else "WAVE " .. wave
+	ui.wave.Text = if not fighting then "" elseif runState:GetAttribute("Horde") and (runState:GetAttribute("Boss") or "") ~= "" then string.format("WAVE %d  THE %s", wave, string.upper(runState:GetAttribute("Boss"))) else "WAVE " .. wave
 	ui.wave.TextColor3 = if runState:GetAttribute("Horde") then Theme.Color.Warning else Theme.Color.Text
 
 	local boss, angry = runState:GetAttribute("Boss") or "", runState:GetAttribute("BossAngry") == true
-	local bossHealth = runState:GetAttribute("BossHealth") or 0
+	local bossHealth, kind = runState:GetAttribute("BossHealth") or 0, runState:GetAttribute("BossKind") or ""
 	-- In a lair, its boss is the one that matters.
 	wasInside = LairController.Inside()
 	local lair = LairConfig.Get(runState:GetAttribute("Lair"))
 	if lair and wasInside and runState:GetAttribute("LairPhase") == "Fight" then
 		boss, angry = (EnemyConfig.Get(lair.Boss) :: EnemyConfig.EnemyDefinition).Name, runState:GetAttribute("LairAngry") == true
-		bossHealth = runState:GetAttribute("LairHealth") or 0
+		bossHealth, kind = runState:GetAttribute("LairHealth") or 0, lair.Boss
 	end
 	ui.boss.Visible = boss ~= "" and phase == "Wave"
 	ui.bossName.Text = string.upper(boss) .. (if angry then "  ENRAGED" else "")
 	ui.bossFill.Size = UDim2.fromScale(math.clamp(bossHealth, 0, 1), 1)
 	ui.bossFill.BackgroundColor3 = if angry then Color3.fromRGB(255, 96, 30) else Color3.fromRGB(214, 52, 44)
-	ui.bossMark.Visible = not angry
+	local definition = EnemyConfig.Get(kind)
+	local stages = definition and definition.Boss and (definition.Boss :: any).Stages or { 0.5 }
+	for i, mark in ipairs(ui.bossMarks) do
+		mark.Visible = stages[i] ~= nil and bossHealth > stages[i]
+		mark.Position = UDim2.new(stages[i] or 0, 0, 0, 27)
+	end
 
 	local level = runState:GetAttribute("Level") or 1
 	local experience = runState:GetAttribute("Experience") or 0
@@ -874,13 +882,15 @@ local function onRunChanged(name: string)
 			return
 		end
 		toldWave = wave
-		if runState:GetAttribute("Horde") then
-			banner("THE GOBLIN KING IS COMING", Theme.Color.Warning)
-		else
-			banner("WAVE " .. wave, Theme.Color.Text)
-		end
-	elseif name == "BossAngry" and runState:GetAttribute("BossAngry") then
-		banner("THE GOBLIN KING IS ENRAGED", Theme.Color.Negative)
+		banner("WAVE " .. wave, Theme.Color.Text)
+	elseif name == "Boss" and (runState:GetAttribute("Boss") or "") ~= "" then
+		-- Right behind the wave's own banner, and takes its place.
+		banner("THE " .. string.upper(runState:GetAttribute("Boss")) .. " IS COMING", Theme.Color.Warning)
+	elseif name == "BossStage" and (runState:GetAttribute("BossStage") or 1) > 1 then
+		local definition = EnemyConfig.Get(runState:GetAttribute("BossKind") or "")
+		local cries = definition and definition.Boss and definition.Boss.Cries
+		banner(cries and cries[runState:GetAttribute("BossStage") - 1]
+			or "THE " .. string.upper(runState:GetAttribute("Boss") or "") .. " IS ENRAGED", Theme.Color.Negative)
 	elseif name == "LairAngry" and runState:GetAttribute("LairAngry") and LairController.Inside() then
 		banner("THE GOBLIN KING IS ENRAGED", Theme.Color.Negative)
 	elseif name == "Catapults" then

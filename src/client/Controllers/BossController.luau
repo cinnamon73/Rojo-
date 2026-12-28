@@ -1,7 +1,8 @@
 --!strict
 --[[
 	BossController — what a boss leaves in the world: grenades in the air, the red
-	circle where each will land, the shockwave from a slam, and its glow when angry.
+	circle where each or the boss itself will land, the shockwave from a slam, ground
+	that burns, and its glow when angry.
 
 	All of it is for show. BossBrain on the server decides who is hurt.
 ]]
@@ -29,13 +30,17 @@ type Mark = { Rim: BasePart, Fill: BasePart, Shell: BasePart, Trail: Trail }
 type Shell = {
 	Mark: Mark, From: Vector3, To: Vector3, Floor: CFrame, Radius: number,
 	Seen: number, Leaves: number, Lands: number, Warn: boolean,
+	Bare: boolean?, -- only the circle: whatever lands there makes its own noise
 }
+type Fire = { Disc: BasePart, Flames: ParticleEmitter, Until: number }
 type Wave = { Parts: { BasePart }, From: Vector3, At: number, Speed: number, Reach: number }
 
 local shells: { Shell } = {}
 local spareMarks: { Mark } = {}
 local waves: { Wave } = {}
 local spareRings: { { BasePart } } = {}
+local fires: { Fire } = {}
+local spareFires: { Fire } = {}
 
 local ground = RaycastParams.new()
 ground.FilterType = Enum.RaycastFilterType.Include
@@ -118,6 +123,45 @@ function BossController.Shell(from: () -> Vector3, to: Vector3, wait: number, fl
 	end)
 end
 
+--[[ Just the circle, for something else that is about to come down there. ]]
+function BossController.Mark(to: Vector3, radius: number, seconds: number)
+	local now = os.clock()
+	table.insert(shells, {
+		Mark = table.remove(spareMarks) or makeMark(), From = to, To = to, Floor = floorAt(to), Radius = radius,
+		Seen = now, Leaves = math.huge, Lands = now + seconds, Warn = true, Bare = true,
+	})
+end
+
+--[[ Ground that burns for a while. Stand in it and it hurts. ]]
+function BossController.Burn(at: Vector3, radius: number, seconds: number)
+	local fire = table.remove(spareFires)
+	if not fire then
+		local disc = part(Enum.PartType.Cylinder, HOT)
+		disc.Name = "BurningGround"
+		local e = Instance.new("ParticleEmitter")
+		e.Texture = "rbxasset://textures/particles/fire_main.dds"
+		e.Color = ColorSequence.new(Color3.fromRGB(255, 190, 80), Color3.fromRGB(220, 50, 10))
+		e.LightEmission = 0.9
+		e.Lifetime = NumberRange.new(0.5, 0.9)
+		e.Speed = NumberRange.new(3, 7)
+		e.EmissionDirection = Enum.NormalId.Right -- the cylinder's axis, which points up
+		e.Rotation = NumberRange.new(0, 360)
+		e.Size = NumberSequence.new(2.6, 0.3)
+		e.Transparency = NumberSequence.new(0.3, 1)
+		e.Enabled = false
+		e.Parent = disc
+		fire = { Disc = disc, Flames = e, Until = 0 }
+	end
+	local f = fire :: Fire
+	f.Until = os.clock() + seconds
+	f.Disc.Size = Vector3.new(0.16, radius * 2, radius * 2)
+	f.Disc.CFrame = floorAt(at) * CFrame.new(0, 0.1, 0) * FLAT
+	f.Disc.Transparency = 0.6
+	f.Flames.Rate = radius * 5
+	f.Flames.Enabled = true
+	table.insert(fires, f)
+end
+
 --[[ A ring of fire running out along the ground. Jump it. ]]
 function BossController.Slam(from: Vector3, speed: number, reach: number)
 	local ring = table.remove(spareRings)
@@ -174,6 +218,9 @@ local function stepShells(now: number)
 			mark.Trail.Enabled = false
 			mark.Rim.CFrame, mark.Fill.CFrame, mark.Shell.CFrame = STORAGE, STORAGE, STORAGE
 			table.insert(spareMarks, mark)
+			if shell.Bare then
+				continue
+			end
 			VFX.Blast(shell.To + Vector3.new(0, 1, 0), if shell.Warn then shell.Radius else 4, HOT)
 			local camera = Workspace.CurrentCamera
 			local gap = if camera then (camera.CFrame.Position - shell.To).Magnitude else 1000
@@ -234,6 +281,22 @@ local function stepWaves(now: number)
 	end
 end
 
+local function stepFires(now: number)
+	for i = #fires, 1, -1 do
+		local fire = fires[i]
+		local left = fire.Until - now
+		if left <= -1 then
+			-- A second for the last flames to go out.
+			table.remove(fires, i)
+			fire.Disc.CFrame = STORAGE
+			table.insert(spareFires, fire)
+		else
+			fire.Flames.Enabled = left > 0
+			fire.Disc.Transparency = if left > 0 then 0.55 + 0.12 * math.sin(now * 9 + i) else 1
+		end
+	end
+end
+
 --[[ How big a boss's grenades and slam are, for HordeController. ]]
 function BossController.ConfigOf(kind: string): EnemyConfig.Boss?
 	local definition = EnemyConfig.Get(kind)
@@ -251,6 +314,7 @@ function BossController.Start()
 		local now = os.clock()
 		stepShells(now)
 		stepWaves(now)
+		stepFires(now)
 	end)
 end
 

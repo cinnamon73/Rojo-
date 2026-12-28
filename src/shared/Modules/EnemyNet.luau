@@ -23,7 +23,8 @@ local MOVE_BYTES = 9
 -- Unreliable events are dropped if they go much over 900 bytes.
 local MOVES_PER_PACKET = 95
 
-EnemyNet.Op = { Spawn = 1, Die = 2, Swing = 3, Hurt = 4, Drop = 5, Take = 6, Status = 7, Shot = 8, Skull = 9, Pop = 10, Leap = 11, Act = 12, Shell = 13, Cast = 14, Fade = 15 }
+EnemyNet.Op = { Spawn = 1, Die = 2, Swing = 3, Hurt = 4, Drop = 5, Take = 6, Status = 7, Shot = 8, Skull = 9, Pop = 10, Leap = 11, Act = 12, Shell = 13, Cast = 14, Fade = 15,
+	Stage = 16, Mark = 17, Wave = 18, Burn = 19 }
 -- What a Leap event says it is doing now.
 EnemyNet.Leap = { Ready = 1, Fly = 2, Land = 3, Knocked = 4, Thrown = 5, Down = 6 }
 
@@ -74,18 +75,33 @@ end
 
 	  Leap   which part of it, from EnemyNet.Leap, and how many seconds it takes
 
-	  Act    a boss's move, from EnemyAnimation.MoveOrder, how fast, and 1 if angry
+	  Act    a boss's move, from EnemyAnimation.MoveOrder, how fast, and its stage less
+	         one, so 0 is calm
+	  Stage  which stage a boss is in, for someone who joined too late to see it change
+	  Mark   x, y, z of somewhere about to be hit, its radius and how many seconds
+	  Wave   x, y, z a shockwave starts from, how far it goes and how fast
+	  Burn   x, y, z of burning ground, its radius and for how many seconds
+	         The last three have two numbers in one place. See PackPair
 	  Shell  x, y, z a grenade will land, and which of the volley, plus 100 at the ward
 
 	  Cast   a spell, from EnemyAnimation.MoveOrder, and x, y, z of the caster
 
 	  Fade   seconds until that crystal is gone
 
-	  Skull also says who threw it, as a type number, because they look different
+	  Skull also says who threw it, as a type number, because they look different. Plus
+	  100 if it burns blue
 
 	A haunted skull shares the enemies' numbers and travels in EnemyMoved too.
 ]]
 EnemyNet.EventSize = 6
+
+--[[ Two numbers up to 99, to a tenth, in the space of one. ]]
+function EnemyNet.PackPair(a: number, b: number): number
+	return math.round(a * 10) * 1000 + math.round(math.min(b, 99) * 10)
+end
+function EnemyNet.UnpackPair(both: number): (number, number)
+	return both // 1000 / 10, both % 1000 / 10
+end
 
 function EnemyNet.Push(list: { number }, op: number, id: number, a: number?, b: number?, c: number?, d: number?)
 	local n = #list

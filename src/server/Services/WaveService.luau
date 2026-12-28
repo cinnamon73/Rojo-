@@ -12,12 +12,15 @@
 
 	  Phase         "Waiting" | "Lobby" (see LobbyService) | "Starting" | "Wave" | "Ended"
 	  Wave          current wave
-	  Horde         true on a goblins-only wave
+	  Horde         true on a goblins-only wave, which a boss comes with
 	  Boss          name of the boss on the field, or ""
+	  BossKind      which it is, from EnemyConfig
+	  BossStage     1, 2 or 3
 	  BossHealth    what it has left, 0 to 1
 	  BossAngry     true once it has lost its temper
 	  Catapults     how many are on the field
 	  CatapultAsk   Studio only, for testing: set it to true to be sent one
+	  BossAsk       Studio only, for testing: set it to "Alpha", say, to be sent that boss
 	  Remaining     enemies left, including those still to arrive
 	  CastleHealth / CastleMax
 	  PhaseEndsAt   when the next wave comes regardless, in server time
@@ -120,6 +123,38 @@ end
 type Arrival = { Kind: string, At: number, Options: any }
 local queue: { Arrival } = {}
 
+-- Whose turn it is. Filled again, in a new order, once everyone has had one.
+local turns: { string } = {}
+local lastBoss: string? = nil
+-- One that is on its way but has not been let onto the road yet.
+local bossDue: { Kind: string, Options: any }? = nil
+
+local function nextBoss(): string?
+	if #turns == 0 then
+		for _, kind in ipairs(WaveConfig.Bosses) do
+			if EnemyService.HasBody(kind) then
+				table.insert(turns, random:NextInteger(1, #turns + 1), kind)
+			end
+		end
+		-- Not the same one twice running.
+		if #turns > 1 and turns[1] == lastBoss then
+			table.insert(turns, table.remove(turns, 1) :: string)
+		end
+	end
+	lastBoss = table.remove(turns, 1)
+	return lastBoss
+end
+
+--[[ Lets the next boss onto the road, unless there is one alive anywhere: on the road
+     already, or being fought in its lair. ]]
+local function sendBoss()
+	local due = bossDue
+	if due and not EnemyService.GetBoss() and LairService.MakeWay() then
+		bossDue = nil
+		EnemyService.Spawn(due.Kind, due.Options)
+	end
+end
+
 local function schedule(wave: number)
 	local ids = WaveConfig.Compose(wave, #Players:GetPlayers(), random)
 	local options = {
@@ -132,10 +167,12 @@ local function schedule(wave: number)
 	for i, kind in ipairs(ids) do
 		table.insert(queue, { Kind = kind, At = now + (i - 1) * gap, Options = options })
 	end
-	-- Straight in, ahead of the queue, or a full field could hold him back. If the
-	-- last one is still standing, he is trouble enough.
+	-- Straight in, ahead of the queue, or a full field could hold it back. If the
+	-- last one is still standing, that is trouble enough.
 	if WaveConfig.IsHorde(wave) and not EnemyService.GetBoss() then
-		EnemyService.Spawn(WaveConfig.Boss, options)
+		local kind = nextBoss()
+		bossDue = if kind then { Kind = kind, Options = options } else nil
+		sendBoss()
 	end
 	local catapults = WaveConfig.Catapults
 	local most = if #Players:GetPlayers() >= 3 then catapults.MostWithThree else catapults.Most
@@ -174,16 +211,20 @@ local function falter(passed: number): number
 end
 
 local function showBoss()
-	local boss = EnemyService.GetBoss()
-	set("BossHealth", if boss then math.max(boss.Health / boss.MaxHealth, 0) else 0)
-	set("BossAngry", boss ~= nil and boss.Boss ~= nil and boss.Boss.Angry)
-	set("Boss", if boss then boss.Definition.Name else "")
+	local boss = EnemyService.BossShowing()
+	set("BossHealth", if boss then boss.Health else 0)
+	set("BossAngry", boss ~= nil and boss.Angry)
+	set("BossKind", if boss then boss.Kind else "")
+	set("Boss", if boss then boss.Name else "")
+	set("BossStage", if boss then boss.Stage else 1)
 	set("Catapults", EnemyService.CountKind("Catapult"))
 end
 
 --[[ One run, start to finish. ]]
 local function runOnce()
 	table.clear(queue)
+	table.clear(turns)
+	bossDue = nil
 	InsightService.SetWave(0)
 	showBoss()
 	set("Wave", 1)
@@ -229,6 +270,7 @@ local function runOnce()
 			set("PhaseEndsAt", Workspace:GetServerTimeNow() + WaveConfig.WaveSeconds)
 			schedule(wave)
 		end
+		sendBoss()
 		arrive()
 		showBoss()
 		-- Studio only, for testing the end of a run without waiting for one.
@@ -242,6 +284,22 @@ local function runOnce()
 				Health = WaveConfig.HealthMultiplier(wave, #Players:GetPlayers()),
 				Damage = WaveConfig.DamageMultiplier(wave), Speed = WaveConfig.SpeedMultiplier,
 			})
+		end
+		local asked = RunService:IsStudio() and runState:GetAttribute("BossAsk")
+		if asked then
+			set("BossAsk", nil)
+			if table.find(WaveConfig.Bosses, asked) and EnemyService.HasBody(asked) then
+				local boss = EnemyService.GetBoss()
+				if boss then
+					EnemyService.Discard(boss)
+				end
+				bossDue = { Kind = asked, Options = {
+					Health = WaveConfig.HealthMultiplier(wave, #Players:GetPlayers()),
+					Damage = WaveConfig.DamageMultiplier(wave), Speed = WaveConfig.SpeedMultiplier,
+				} }
+			else
+				log:Warn("no boss called %s, or its body is not in ServerStorage.EnemyModels", tostring(asked))
+			end
 		end
 		task.wait(0.1)
 	end

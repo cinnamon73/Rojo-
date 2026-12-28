@@ -1,17 +1,19 @@
 --!strict
 --[[
 	BossBrain — how a boss fights. EnemyService runs it in place of the ordinary
-	enemy's thinking, for any enemy with a Boss section in EnemyConfig.
+	enemy's thinking, for any enemy with a Boss section in EnemyConfig. This is the
+	Goblin King. The others have a Style in that section, and a brain each:
+	BoneLordBrain, AlphaBrain and MegaSlimeBrain. BossKit is what they all share.
 
-	A boss never leaves the road, so nobody can lead it away. One in a lair stays near
-	his post there instead, asleep until someone steps inside the ring. It walks at the
-	castle and does one thing at a time, standing still while it does it:
+	The king never leaves the road, so nobody can lead it away. In a lair he stays near
+	his post there instead, asleep until someone steps inside the ring. He walks at the
+	castle and does one thing at a time, standing still while he does it:
 	  Rifle   a long burst whose aim creeps after you
 	  Lob     grenades, each with a warning circle where it will land
 	  Slam    if someone is close. A shockwave runs out from it; jump over it
-	  Roar    when it arrives, and when it loses its temper
+	  Roar    when he arrives, and when he loses his temper
 
-	Below half health it gets angry: faster, less rest, and it calls for help.
+	Below half health he gets angry: faster, less rest, and he calls for help.
 
 	The moves' timing comes from EnemyAnimation, like every other enemy's.
 ]]
@@ -27,88 +29,34 @@ local EnemyConfig = require(Config.EnemyConfig)
 local EnemyNet = require(Modules.EnemyNet)
 local WaveConfig = require(Config.WaveConfig)
 
+local AlphaBrain = require(script.Parent.AlphaBrain)
+local BoneLordBrain = require(script.Parent.BoneLordBrain)
+local BossKit = require(script.Parent.BossKit)
+local MegaSlimeBrain = require(script.Parent.MegaSlimeBrain)
+
 local random = Random.new()
 
 local BossBrain = {}
 
-export type Prey = { Player: Player, Root: BasePart, Humanoid: Humanoid, Position: Vector3 }
+export type Prey = BossKit.Prey
+export type Tools = BossKit.Tools
+export type State = BossKit.State
 
---[[ What EnemyService lends it. ]]
-export type Tools = {
-	Push: (op: number, id: number, a: number?, b: number?, c: number?, d: number?) -> (),
-	Hurt: (p: Prey, amount: number, now: number, from: Vector3, burstOf: number?) -> (),
-	Siege: (amount: number) -> (),
-	Face: (enemy: any, dx: number, dz: number, dt: number) -> (),
-	Speed: (enemy: any) -> number,
-	Lane: (enemy: any, s: number, lane: number) -> (number, number),
-	Ground: (x: number, y: number, z: number) -> number?,
-	RoadLength: (enemy: any) -> number,
-	Prowl: (enemy: any, now: number, dt: number, prey: { Prey }) -> (),
-	World: RaycastParams,
-}
-
-export type State = {
-	Move: string?, At: number, Fired: number,
-	Target: Player?, Aim: Vector3?, -- no Target means the ward
-	Rate: number, Angry: boolean, Arrived: boolean,
-	RestUntil: number, ReadyAt: { [string]: number },
-	WardNext: boolean,
-}
-
-type Shell = { LandAt: number, Position: Vector3, Damage: number, Radius: number }
-type Wave = {
-	From: Vector3, At: number, Speed: number, Reach: number, Damage: number,
-	Done: { [Player]: boolean }, InAir: { [Player]: number },
-}
-local shells: { Shell } = {}
-local waves: { Wave } = {}
-
-export type Call = { Kind: string, S: number, At: Vector3?, Options: any }
-local calls: { Call } = {}
-
--- Events go this much early, so the client can wait for the right frame.
-local EARLY = 1 / EnemyNet.Rate
+local EARLY = BossKit.Early
 -- How high he holds the rifle.
 local GUN_HEIGHT = 5.4
--- A root stands about 3 up. Higher than this and the shockwave goes under.
-local JUMPED = 4.2
--- A jump still counts this long after, because what we see of players is late.
-local JUMP_GRACE = 0.2
 
-function BossBrain.New(): State
-	return {
-		Move = nil, At = 0, Fired = 0, Target = nil, Aim = nil,
-		Rate = 1, Angry = false, Arrived = false,
-		RestUntil = 0, ReadyAt = {}, WardNext = true,
-	}
-end
+local begin, here, find = BossKit.Begin, BossKit.Here, BossKit.Find
 
-local function begin(enemy: any, boss: State, move: string, target: Player?, now: number, tools: Tools)
-	boss.Move, boss.Target = move, target
-	boss.At, boss.Fired, boss.Aim = now, 0, nil
-	local number = table.find(EnemyAnimation.MoveOrder, move) :: number
-	tools.Push(EnemyNet.Op.Act, enemy.Id, number, boss.Rate, if boss.Angry then 1 else 0)
-end
+local STYLES = { BoneLord = BoneLordBrain, Alpha = AlphaBrain, MegaSlime = MegaSlimeBrain } :: { [string]: any }
 
-local function here(enemy: any): Vector3
-	return Vector3.new(enemy.X, enemy.Y, enemy.Z)
-end
+BossBrain.New = BossKit.New
+BossBrain.Tick = BossKit.Tick
+BossBrain.TakeCalls = BossKit.TakeCalls
+BossBrain.Clear = BossKit.Clear
 
-local function find(prey: { Prey }, player: Player?): Prey?
-	for _, p in ipairs(prey) do
-		if p.Player == player then
-			return p
-		end
-	end
-	return nil
-end
-
---[[ Somewhere on the ward, and the damage one shot of several does to it. ]]
 local function hitWard(enemy: any, config: EnemyConfig.Boss, shots: number, tools: Tools): Vector3
-	tools.Siege(config.Siege * enemy.Damage / shots)
-	local out = WaveConfig.WardFacing
-	return WaveConfig.WardPosition + Vector3.new(-out.Z, 0, out.X) * random:NextNumber(-6, 6)
-		+ Vector3.new(0, random:NextNumber(-5, 3), 0)
+	return BossKit.HitWard(enemy, config.Siege, shots, tools)
 end
 
 --========================================================================
@@ -198,10 +146,7 @@ local function lob(enemy: any, boss: State, config: EnemyConfig.Boss, t: number,
 			local off = if boss.Fired < #near then 0 else random:NextNumber(0.6, 1) * nades.Scatter
 			local x, z = p.Position.X + lead.X + math.cos(angle) * off, p.Position.Z + lead.Z + math.sin(angle) * off
 			at = Vector3.new(x, tools.Ground(x, p.Position.Y - 3, z) or p.Position.Y - 3, z)
-			table.insert(shells, {
-				LandAt = boss.At + (shot.First + boss.Fired * shot.Gap) / boss.Rate + flight,
-				Position = at, Damage = nades.Damage * enemy.Damage, Radius = nades.Radius,
-			})
+			BossKit.Shell(boss.At + (shot.First + boss.Fired * shot.Gap) / boss.Rate + flight, at, nades.Damage * enemy.Damage, nades.Radius)
 		end
 		tools.Push(EnemyNet.Op.Shell, enemy.Id, at.X, at.Y, at.Z, if boss.Target then boss.Fired else boss.Fired + 100)
 		boss.Fired += 1
@@ -216,10 +161,7 @@ local function slam(enemy: any, boss: State, config: EnemyConfig.Boss, t: number
 	end
 	if boss.Fired == 0 and t >= impact then
 		boss.Fired = 1
-		table.insert(waves, {
-			From = here(enemy), At = boss.At + impact / boss.Rate, Speed = config.Slam.Speed, Reach = config.Slam.Reach,
-			Damage = config.Slam.Damage * enemy.Damage, Done = {}, InAir = {},
-		})
+		BossKit.Wave(enemy, here(enemy), boss.At + impact / boss.Rate, config.Slam.Speed, config.Slam.Reach, config.Slam.Damage * enemy.Damage, tools, true)
 	end
 end
 
@@ -280,6 +222,11 @@ end
 function BossBrain.Step(enemy: any, now: number, dt: number, prey: { Prey }, tools: Tools)
 	local boss = enemy.Boss :: State
 	local config = enemy.Definition.Boss :: EnemyConfig.Boss
+	local style = config.Style and STYLES[config.Style]
+	if style then
+		style.Step(enemy, now, dt, prey, tools)
+		return
+	end
 	if enemy.Lair and #prey == 0 and not boss.Move then
 		tools.Prowl(enemy, now, dt, prey)
 		return
@@ -319,7 +266,7 @@ function BossBrain.Step(enemy: any, now: number, dt: number, prey: { Prey }, too
 				local angle = 2 * math.pi * i / count
 				at = here(enemy) + Vector3.new(math.cos(angle), 0, math.sin(angle)) * 8
 			end
-			table.insert(calls, { Kind = config.Anger.Call, S = math.max(enemy.S - 4 - i * 2, 0), At = at, Options = enemy.Options })
+			BossKit.Call({ Kind = config.Anger.Call, S = math.max(enemy.S - 4 - i * 2, 0), At = at, Options = enemy.Options })
 		end
 		return
 	end
@@ -332,83 +279,20 @@ function BossBrain.Step(enemy: any, now: number, dt: number, prey: { Prey }, too
 		return
 	end
 
-	-- On down the middle of the road.
-	local left = tools.RoadLength(enemy) - config.SiegeReach - enemy.S
-	if left <= 0 then
-		enemy.State = "Siege"
-		local out = WaveConfig.WardFacing
-		tools.Face(enemy, -out.X, -out.Z, dt)
-		return
-	end
-	enemy.State = "March"
-	local x, z = tools.Lane(enemy, enemy.S + 6, 0)
-	local dx, dz = x - enemy.X, z - enemy.Z
-	local distance = math.sqrt(dx * dx + dz * dz)
-	if distance > 0.3 then
-		local step = math.min(distance, tools.Speed(enemy) * dt)
-		enemy.X += dx / distance * step
-		enemy.Z += dz / distance * step
-		tools.Face(enemy, dx, dz, dt * 0.5)
-	end
+	BossKit.March(enemy, config.SiegeReach, now, dt, tools)
 end
 
---========================================================================
--- Grenades landing and shockwaves spreading. These outlive whoever sent them
---========================================================================
-
-function BossBrain.Tick(now: number, prey: { Prey }, tools: Tools)
-	for i = #shells, 1, -1 do
-		local shell = shells[i]
-		if now >= shell.LandAt then
-			table.remove(shells, i)
-			for _, p in ipairs(prey) do
-				local gap = p.Position - shell.Position
-				local out = math.sqrt(gap.X * gap.X + gap.Z * gap.Z)
-				if out <= shell.Radius and gap.Y > -4 and gap.Y < shell.Radius + 2 then
-					tools.Hurt(p, shell.Damage * (if out <= shell.Radius * 0.6 then 1 else 0.6), now, shell.Position)
-				end
-			end
-		end
-	end
-
-	for i = #waves, 1, -1 do
-		local wave = waves[i]
-		local radius = (now - wave.At) * wave.Speed
-		for _, p in ipairs(prey) do
-			local gap = p.Position - wave.From
-			local out = math.sqrt(gap.X * gap.X + gap.Z * gap.Z)
-			local ground = tools.Ground(p.Position.X, p.Position.Y - 3, p.Position.Z)
-			if not ground or p.Position.Y - ground > JUMPED then
-				wave.InAir[p.Player] = now
-			end
-			if not wave.Done[p.Player] and out <= math.min(radius, wave.Reach) then
-				wave.Done[p.Player] = true
-				local knee = wave.From + Vector3.new(0, 1.5, 0)
-				if now - (wave.InAir[p.Player] or 0) > JUMP_GRACE
-					and math.abs(gap.Y - 3) < 7
-					and not Workspace:Raycast(knee, p.Position - knee, tools.World)
-				then
-					tools.Hurt(p, wave.Damage, now, wave.From)
-				end
-			end
-		end
-		if radius >= wave.Reach then
-			table.remove(waves, i)
-		end
-	end
+--[[ Something that belongs to a boss and thinks through it: the Bone Lord's hands. ]]
+function BossBrain.StepPuppet(enemy: any, now: number, dt: number, prey: { Prey }, tools: Tools)
+	BoneLordBrain.StepHand(enemy, now, dt, prey, tools)
 end
 
---[[ Helpers called for since last time, for EnemyService to spawn. ]]
-function BossBrain.TakeCalls(): { Call }
-	local list = calls
-	calls = {}
-	return list
-end
-
-function BossBrain.Clear()
-	table.clear(shells)
-	table.clear(waves)
-	table.clear(calls)
+--[[ A boss that leaps has come down. ]]
+function BossBrain.Landed(enemy: any, now: number, tools: Tools)
+	local style = STYLES[enemy.Definition.Boss.Style or ""]
+	if style and style.Landed then
+		style.Landed(enemy, now, tools)
+	end
 end
 
 return BossBrain

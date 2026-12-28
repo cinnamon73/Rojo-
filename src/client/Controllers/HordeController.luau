@@ -59,10 +59,12 @@ type Body = {
 	Fling: Vector3?, -- set once dead
 	Lying: number?, -- set once dead if it plays its own death: seconds until gone
 	BurstAt: number?, -- seconds after death at which it still has to burst
+	Shape: string, -- which body: its kind, or that and the number of a later stage
 	Muzzle: Attachment?,
 	Dust: ParticleEmitter?, -- made the first time it lands from a leap
 	Leaping: boolean, -- it may be off the ground
 	Ground: number?, -- set if it died in the air: how high the ground below is
+	FallAfter: number, -- seconds after death that it starts to drop
 	DiedAt: number,
 	Spin: number,
 	Boss: EnemyConfig.Boss?,
@@ -71,6 +73,8 @@ type Body = {
 	Steady: number,
 	Fire: ParticleEmitter?, Frost: ParticleEmitter?, -- made the first time it burns or freezes
 }
+
+local BLUE = Color3.fromRGB(90, 190, 255)
 
 local folder: Folder
 local bodies: { [number]: Body } = {}
@@ -96,9 +100,9 @@ local frame = 0
 -- Bodies
 --========================================================================
 
-local function makeBody(kind: string): Body?
+local function makeBody(kind: string, shape: string): Body?
 	local store = ReplicatedStorage:FindFirstChild("EnemyBodies")
-	local template = store and store:FindFirstChild(kind)
+	local template = store and store:FindFirstChild(shape)
 	if not template then
 		return nil
 	end
@@ -110,6 +114,8 @@ local function makeBody(kind: string): Body?
 		Hitbox = model:FindFirstChild("Hitbox") :: BasePart,
 		Rigged = Animation.Rig(model),
 		Kind = kind,
+		Shape = shape,
+		FallAfter = 0,
 		Lift = ((model:GetAttribute("HipHeight") :: number?) or 1) + root.Size.Y / 2,
 		From = Vector3.zero, To = Vector3.zero, FromYaw = 0, ToYaw = 0, At = 0,
 		Position = Vector3.zero,
@@ -120,13 +126,26 @@ local function makeBody(kind: string): Body?
 	}
 end
 
+--[[ One that is spare, or a new one. ]]
+local function takeBody(kind: string, shape: string): Body?
+	local pool = spare[shape]
+	return if pool and #pool > 0 then table.remove(pool) else makeBody(kind, shape)
+end
+
+--[[ Puts one away for the next of its shape. ]]
+local function keepBody(body: Body)
+	body.Model.Parent = nil
+	body.Root.CFrame = STORAGE
+	spare[body.Shape] = spare[body.Shape] or {}
+	table.insert(spare[body.Shape], body)
+end
+
 local function spawn(id: number, typeNumber: number, position: Vector3)
 	if bodies[id] then
 		return
 	end
 	local kind = WaveConfig.Order[typeNumber]
-	local pool = spare[kind]
-	local body = if pool and #pool > 0 then table.remove(pool) else makeBody(kind)
+	local body = takeBody(kind, kind)
 	if not body then
 		return
 	end
@@ -139,6 +158,7 @@ local function spawn(id: number, typeNumber: number, position: Vector3)
 	body.Leaping = false
 	body.Ground = nil
 	body.Steady = 0
+	body.FallAfter = 0
 	body.Rigged.OneShot = nil
 	body.Rigged.Speed = 0
 	if body.Boss then
@@ -188,6 +208,40 @@ local function showStatus(body: Body, bits: number)
 	if body.Frost then
 		body.Frost.Enabled = frozen
 	end
+end
+
+local function statusOf(body: Body): number
+	return (if body.Fire and body.Fire.Enabled then ElementConfig.Burning else 0)
+		+ (if body.Frost and body.Frost.Enabled then ElementConfig.Frozen else 0)
+end
+
+--[[ A boss's next stage has a body of its own. It carries on from wherever this one is,
+     in the middle of the same move. ]]
+local function change(id: number, stage: number)
+	local old = bodies[id]
+	local shape = old.Kind .. (if stage > 1 then "_" .. stage else "")
+	if shape == old.Shape then
+		return
+	end
+	local body = takeBody(old.Kind, shape)
+	if not body then
+		return -- it has no other body, like the king
+	end
+	for _, name in ipairs({ "From", "To", "FromYaw", "ToYaw", "At", "Position", "Rate", "Quiet", "Steady", "Leaping" }) do
+		(body :: any)[name] = (old :: any)[name]
+	end
+	for _, name in ipairs({ "Phase", "Speed", "OneShot", "OneShotT", "OneShotLength", "Move" }) do
+		(body.Rigged :: any)[name] = (old.Rigged :: any)[name]
+	end
+	body.Fling, body.Lying, body.BurstAt, body.Ground, body.FallAfter = nil, nil, nil, nil, 0
+	body.Hitbox.CanQuery = true
+	body.Root.CFrame = old.Root.CFrame
+	body.Model:SetAttribute("EnemyId", id)
+	body.Model.Parent = folder
+	bodies[id] = body
+	showStatus(body, statusOf(old))
+	showStatus(old, 0)
+	keepBody(old)
 end
 
 local belowParams = RaycastParams.new()
@@ -290,7 +344,10 @@ local function die(id: number)
 		Boss.SetAngry(body.Hitbox, false)
 		VFX.Sound("Roar", body.Root)
 	end
-	if body.Rigged.Set.Heavy then
+	if body.Rigged.Set.Flies then
+		VFX.Sound("Slam", body.Root)
+		VFX.Burst(body.Position + Vector3.new(0, body.Lift, 0), Color3.fromRGB(255, 150, 60), 2)
+	elseif body.Rigged.Set.Heavy then
 		VFX.Sound("Slam", body.Root)
 		VFX.Burst(body.Position + Vector3.new(0, 3, 0), Color3.fromRGB(160, 104, 60), 2)
 	end
@@ -302,8 +359,9 @@ local function die(id: number)
 	away = Vector3.new(away.X, 0, away.Z)
 	body.DiedAt = os.clock()
 	table.insert(corpses, body)
-	if away.Magnitude < DEATH_DISTANCE and Animation.Die(body.Rigged) then
-		if body.Leaping then
+	if (body.Boss or away.Magnitude < DEATH_DISTANCE) and Animation.Die(body.Rigged) then
+		body.FallAfter = body.Rigged.Set.FallAfter or 0
+		if body.Leaping or body.Rigged.Set.Flies then
 			body.Ground = groundUnder(body.Position)
 		end
 		body.Lying = (body.Rigged.Set.DeathDuration or 1) + LIE_SECONDS + SINK_SECONDS
@@ -376,18 +434,52 @@ local function shootOnKick(id: number, finish: Vector3, shot: number)
 end
 
 --[[ A boss starts a move. ]]
-local function act(id: number, number: number, rate: number, angry: boolean)
+local function act(id: number, number: number, rate: number, worse: number)
 	local body = bodies[id]
 	local config = body.Boss
 	local set = body.Rigged.Set
 	local name = EnemyAnimation.MoveOrder[number]
 	local move = set.Moves and set.Moves[name]
-	if not config or not move then
+	if not move then
 		return
 	end
 	body.Rate = rate
 	Animation.Play(body.Rigged, move.Play, move.Seconds / rate)
-	Boss.SetAngry(body.Hitbox, angry)
+	if not config then
+		return -- a boss's hand
+	end
+	-- The others show it in their bodies.
+	Boss.SetAngry(body.Hitbox, worse > 0 and not config.Style)
+	if move.SwapAt then
+		task.delay(move.SwapAt / rate, function()
+			if bodies[id] == body then
+				change(id, worse + 1)
+				local now = bodies[id]
+				VFX.Sound("Roar", now.Root, { 0.8, 1.4 })
+				VFX.Blast(now.Position + Vector3.new(0, now.Lift, 0), 12, if worse > 1 and name ~= "Gulp" then BLUE else nil)
+			end
+		end)
+	elseif name == "Howl" or name == "Split" then
+		task.delay(move.Seconds * 0.35 / rate, function()
+			if bodies[id] == body then
+				VFX.Sound("Roar", body.Root, if name == "Howl" then { 1.5, 1.1 } else { 0.7, 1.2 })
+			end
+		end)
+		if name == "Split" then
+			task.delay(move.Seconds * 0.92 / rate, function()
+				if bodies[id] == body then
+					Goo.Burst(body.Position + Vector3.new(0, 4, 0), 24, 30)
+					VFX.Sound("Splat", body.Root)
+				end
+			end)
+		end
+	elseif name == "Hop" then
+		task.delay(move.Seconds * 0.35 / rate, function()
+			if bodies[id] == body then
+				VFX.Sound("Leap", body.Root)
+			end
+		end)
+	end
 	if name == "Roar" then
 		task.delay(move.Seconds * 0.3 / rate, function()
 			if bodies[id] == body then
@@ -414,6 +506,7 @@ local function cast(id: number, number: number, position: Vector3)
 	end
 	local camera = Workspace.CurrentCamera
 	local near = camera ~= nil and (position - camera.CFrame.Position).Magnitude < 200
+	local style = if body.Boss then Skulls.Spirit else Skulls.Warlock
 	if name == "Rise" then
 		-- Under the ground before anyone sees it standing there.
 		move.Play(body.Rigged.Joints, 0)
@@ -441,7 +534,7 @@ local function cast(id: number, number: number, position: Vector3)
 		task.delay(if name == "Vanish" then move.Seconds * 0.5 else move.Seconds * 0.25, function()
 			if bodies[id] == body then
 				VFX.Sound("SkullCast", body.Root)
-				Skulls.Shatter(body.Position + Vector3.new(0, 1.2, 0), 15, Skulls.Warlock)
+				Skulls.Shatter(body.Position + Vector3.new(0, if body.Boss then 4 else 1.2, 0), 15, style)
 			end
 		end)
 	end
@@ -460,7 +553,7 @@ local function lobShell(id: number, to: Vector3, shot: number)
 	if body.Rigged.OneShot == "Move" then
 		wait = math.clamp((lobs.First + (shot % 100) * lobs.Gap) / body.Rate - body.Rigged.OneShotT, 0, 0.25)
 	end
-	local muzzle = body.Model:FindFirstChild("LauncherMuzzle", true) :: Attachment?
+	local muzzle = (body.Model:FindFirstChild("LauncherMuzzle", true) or body.Muzzle) :: Attachment?
 	Boss.Shell(function()
 		return if muzzle then muzzle.WorldPosition else body.Position + Vector3.new(0, 7, 0)
 	end, to, wait, config.Grenades.Flight, config.Grenades.Radius, not atWard)
@@ -601,13 +694,10 @@ local function step(dt: number)
 		end
 		if age > (lying or CORPSE_SECONDS) then
 			table.remove(corpses, i)
-			body.Model.Parent = nil
-			body.Root.CFrame = STORAGE
 			if lying then
 				Animation.Reset(body.Rigged)
 			end
-			spare[body.Kind] = spare[body.Kind] or {}
-			table.insert(spare[body.Kind], body)
+			keepBody(body)
 		elseif lying then
 			local burstAt = body.BurstAt
 			if burstAt and age >= burstAt then
@@ -620,7 +710,8 @@ local function step(dt: number)
 			local sink = math.max(0, age - (lying - SINK_SECONDS)) / SINK_SECONDS
 			local fallen = body.Position
 			if body.Ground then
-				fallen = Vector3.new(fallen.X, math.max(math.min(body.Ground, fallen.Y), fallen.Y - 40 * age * age), fallen.Z)
+				local falling = math.max(age - body.FallAfter, 0)
+				fallen = Vector3.new(fallen.X, math.max(math.min(body.Ground, fallen.Y), fallen.Y - 40 * falling * falling), fallen.Z)
 			end
 			body.Root.CFrame = CFrame.new(fallen + Vector3.new(0, body.Lift - sink * sink * (if body.Boss then 6 else math.max(2.4, body.Hitbox.Size.Y * 0.5)), 0))
 				* CFrame.Angles(0, yaw, 0)
@@ -809,7 +900,21 @@ function HordeController.Start()
 				end
 			elseif op == Op.Act then
 				if bodies[id] then
-					act(id, a, list[i + 3], list[i + 4] == 1)
+					act(id, a, list[i + 3], list[i + 4])
+				end
+			elseif op == Op.Stage then
+				if bodies[id] then
+					change(id, a)
+				end
+			elseif op == Op.Mark or op == Op.Wave or op == Op.Burn then
+				local at = Vector3.new(a, list[i + 3], list[i + 4])
+				local first, second = EnemyNet.UnpackPair(list[i + 5])
+				if op == Op.Mark then
+					Boss.Mark(at, first, second)
+				elseif op == Op.Wave then
+					Boss.Slam(at, second, first)
+				else
+					Boss.Burn(at, first, second)
 				end
 			elseif op == Op.Cast then
 				if bodies[id] then
@@ -824,7 +929,8 @@ function HordeController.Start()
 					leap(bodies[id], a, list[i + 3])
 				end
 			elseif op == Op.Skull then
-				Skulls.Spawn(id, Vector3.new(a, list[i + 3], list[i + 4]), WaveConfig.Order[list[i + 5]])
+				local style = list[i + 5]
+				Skulls.Spawn(id, Vector3.new(a, list[i + 3], list[i + 4]), WaveConfig.Order[style % 100], style >= 100)
 			elseif op == Op.Pop then
 				Skulls.Pop(id, Vector3.new(a, list[i + 3], list[i + 4]))
 			elseif op == Op.Hurt then

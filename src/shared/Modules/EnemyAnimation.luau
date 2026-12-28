@@ -3,16 +3,20 @@
 	EnemyAnimation — looks up the animation set for an articulated enemy.
 
 	The poses live in their own modules: GunGoblinMoves, SpitSlimeMoves, MageMoves,
-	WarWolfMoves, SmgWarriorMoves, KingMoves, WarlockMoves and BonelingMoves. GoblinMoves, SkeletonMoves and WolfMoves belong to the old
+	WarWolfMoves, SmgWarriorMoves, KingMoves, WarlockMoves, BonelingMoves, BoneLordMoves,
+	AlphaMoves and MegaSlimeMoves. GoblinMoves, SkeletonMoves and WolfMoves belong to the old
 	bodies, and nothing plays them. Each poses its rig as an offset from the `RestC0` attribute
 	stored on every joint, never by compounding onto the live value.
 ]]
 
+local AlphaMoves = require(script.Parent.AlphaMoves)
+local BoneLordMoves = require(script.Parent.BoneLordMoves)
 local BonelingMoves = require(script.Parent.BonelingMoves)
 local CatapultMoves = require(script.Parent.CatapultMoves)
 local GunGoblinMoves = require(script.Parent.GunGoblinMoves)
 local KingMoves = require(script.Parent.KingMoves)
 local MageMoves = require(script.Parent.MageMoves)
+local MegaSlimeMoves = require(script.Parent.MegaSlimeMoves)
 local SmgWarriorMoves = require(script.Parent.SmgWarriorMoves)
 local SpitSlimeMoves = require(script.Parent.SpitSlimeMoves)
 local WarWolfMoves = require(script.Parent.WarWolfMoves)
@@ -41,7 +45,8 @@ export type Set = {
 	Burst: { Shots: number, Gap: number, First: number? }?,
 	-- For bosses, which have several attacks. See BossBrain. First is seconds into
 	-- the move that the first shot goes, and SlamAt when the slam lands.
-	Moves: { [string]: { Play: (Joints, number) -> (), Seconds: number } }?,
+	-- SwapAt is when it becomes its next stage's body, in seconds.
+	Moves: { [string]: { Play: (Joints, number) -> (), Seconds: number, SwapAt: number? } }?,
 	Lobs: { Shots: number, Gap: number, First: number }?,
 	SlamAt: number?,
 	-- For spellcasters, whose spells are Moves too. See SpellBrain. RaiseAt is when
@@ -64,6 +69,9 @@ export type Set = {
 	Thrown: { Fly: (Joints, number) -> (), Land: (Joints, number) -> (), LandSeconds: number }?,
 	-- A machine: does not spin round to fall away from you, nor jump at every bullet.
 	Heavy: boolean?,
+	-- Never on the ground. FallAfter is how long into its death it drops out of the air.
+	Flies: boolean?,
+	FallAfter: number?,
 }
 
 --[[
@@ -210,8 +218,99 @@ local CatapultSet: Set = {
 	Heavy = true,
 }
 
+local BoneLordSet: Set = {
+	Idle = BoneLordMoves.Idle,
+	Walk = BoneLordMoves.Walk,
+	WalkRate = 1,
+	Attack = BoneLordMoves.Spit,
+	AttackDuration = BoneLordMoves.SpitDuration,
+	AttackImpactPhase = BoneLordMoves.SpitFirst / BoneLordMoves.SpitDuration,
+	Flinch = BoneLordMoves.Flinch,
+	FlinchSeconds = 0.6,
+	Moves = {
+		Spit = { Play = BoneLordMoves.Spit, Seconds = BoneLordMoves.SpitDuration },
+		Roar = { Play = BoneLordMoves.Roar, Seconds = BoneLordMoves.RoarDuration },
+		Swoop = { Play = BoneLordMoves.Swoop, Seconds = BoneLordMoves.SwoopDuration },
+		Ring = { Play = BoneLordMoves.Ring, Seconds = BoneLordMoves.RingDuration },
+		Change = { Play = BoneLordMoves.Change, Seconds = BoneLordMoves.ChangeDuration, SwapAt = BoneLordMoves.ChangeDuration * 0.52 },
+	},
+	Death = BoneLordMoves.Death,
+	DeathDuration = BoneLordMoves.DeathDuration,
+	Flies = true,
+	FallAfter = BoneLordMoves.DeathDuration * 0.32,
+}
+local BoneHandSet: Set = {
+	Idle = BoneLordMoves.HandIdle,
+	Walk = BoneLordMoves.HandWalk,
+	WalkRate = 1,
+	Attack = BoneLordMoves.HandSlam,
+	AttackDuration = BoneLordMoves.SlamDuration,
+	AttackImpactPhase = BoneLordMoves.SlamImpactPhase,
+	Flinch = BoneLordMoves.HandFlinch,
+	FlinchSeconds = 0.5,
+	Moves = {
+		Pound = { Play = BoneLordMoves.HandSlam, Seconds = BoneLordMoves.SlamDuration },
+		Palm = { Play = BoneLordMoves.HandPalm, Seconds = BoneLordMoves.PalmDuration },
+	},
+	Death = BoneLordMoves.HandDeath,
+	DeathDuration = BoneLordMoves.HandDeathDuration,
+	Heavy = true,
+	Flies = true,
+	FallAfter = BoneLordMoves.HandDeathDuration * 0.36,
+}
+
+local AlphaSet: Set = {
+	Idle = AlphaMoves.Idle,
+	Walk = AlphaMoves.Walk,
+	WalkRate = 9 / AlphaMoves.StepStuds, -- its WalkSpeed in EnemyConfig, so its paws do not slide
+	Attack = AlphaMoves.Slash,
+	AttackDuration = AlphaMoves.SlashDuration,
+	AttackImpactPhase = AlphaMoves.SlashAt / AlphaMoves.SlashDuration,
+	Flinch = AlphaMoves.Flinch,
+	FlinchSeconds = 0.6,
+	Pounce = {
+		Ready = AlphaMoves.PounceReady, Fly = AlphaMoves.PounceFly,
+		Land = AlphaMoves.PounceLand, Knocked = AlphaMoves.Knocked,
+		ReadySeconds = AlphaMoves.ReadySeconds, LandSeconds = AlphaMoves.LandSeconds,
+		KnockedSeconds = AlphaMoves.KnockedSeconds,
+	},
+	Moves = {
+		Slash = { Play = AlphaMoves.Slash, Seconds = AlphaMoves.SlashDuration },
+		Howl = { Play = AlphaMoves.Howl, Seconds = AlphaMoves.HowlDuration },
+		Ignite = { Play = AlphaMoves.Ignite, Seconds = AlphaMoves.IgniteDuration, SwapAt = AlphaMoves.IgniteAt },
+		Arise = { Play = AlphaMoves.Arise, Seconds = AlphaMoves.AriseDuration, SwapAt = AlphaMoves.AriseAt },
+		Vanish = { Play = AlphaMoves.Vanish, Seconds = AlphaMoves.VanishDuration },
+		Appear = { Play = AlphaMoves.Appear, Seconds = AlphaMoves.AppearDuration },
+	},
+	Death = AlphaMoves.Death,
+	DeathDuration = AlphaMoves.DeathDuration,
+}
+
+local MegaSlimeSet: Set = {
+	Idle = MegaSlimeMoves.Idle,
+	Walk = MegaSlimeMoves.Walk,
+	WalkRate = 1,
+	Attack = MegaSlimeMoves.Spit,
+	AttackDuration = MegaSlimeMoves.SpitDuration,
+	AttackImpactPhase = MegaSlimeMoves.SpitFirst / MegaSlimeMoves.SpitDuration,
+	Lobs = { Shots = MegaSlimeMoves.SpitShots, Gap = MegaSlimeMoves.SpitGap, First = MegaSlimeMoves.SpitFirst },
+	Flinch = MegaSlimeMoves.Flinch,
+	FlinchSeconds = 0.6,
+	Moves = {
+		Hop = { Play = MegaSlimeMoves.Hop, Seconds = MegaSlimeMoves.HopDuration },
+		Spit = { Play = MegaSlimeMoves.Spit, Seconds = MegaSlimeMoves.SpitDuration },
+		Roar = { Play = MegaSlimeMoves.Roar, Seconds = MegaSlimeMoves.RoarDuration },
+		Gulp = { Play = MegaSlimeMoves.Gulp, Seconds = MegaSlimeMoves.GulpDuration, SwapAt = MegaSlimeMoves.GulpAt },
+		Split = { Play = MegaSlimeMoves.Split, Seconds = MegaSlimeMoves.SplitDuration },
+	},
+	Death = MegaSlimeMoves.Death,
+	DeathDuration = MegaSlimeMoves.DeathDuration,
+	BurstPhase = MegaSlimeMoves.BurstPhase,
+}
+
 -- The wire format of bosses' moves and of spells, so add to the end.
-EnemyAnimation.MoveOrder = { "Rifle", "Lob", "Slam", "Roar", "Raise", "Vanish", "Appear", "Rise" }
+EnemyAnimation.MoveOrder = { "Rifle", "Lob", "Slam", "Roar", "Raise", "Vanish", "Appear", "Rise",
+	"Spit", "Swoop", "Ring", "Change", "Pound", "Palm", "Slash", "Howl", "Ignite", "Arise", "Hop", "Gulp", "Split" }
 
 EnemyAnimation.Sets = {
 	Goblin = GoblinSet,
@@ -223,6 +322,12 @@ EnemyAnimation.Sets = {
 	BoneWarlock = WarlockSet,
 	Boneling = BonelingSet,
 	Catapult = CatapultSet,
+	BoneLord = BoneLordSet,
+	BoneHandR = BoneHandSet,
+	BoneHandL = BoneHandSet,
+	Alpha = AlphaSet,
+	MegaSlime = MegaSlimeSet,
+	MegaSlimeSplit = MegaSlimeSet,
 }
 
 --[[

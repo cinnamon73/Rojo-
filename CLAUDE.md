@@ -171,7 +171,8 @@ never saved.
 | Minimap | `MinimapController`, with the town outline measured by `MapService` |
 | Drawing enemies and crystals | `HordeController` |
 | Slime balls and splats; homing skulls, on the client | `GooController`; `SkullController` |
-| How the Goblin King fights; what he leaves in the world | `BossBrain`; `BossController` |
+| How the bosses fight; what they leave in the world | `BossBrain` (the king, and hands the rest on by `Boss.Style`), `BoneLordBrain`, `AlphaBrain`, `MegaSlimeBrain`, and `BossKit`, which they share; `BossController` |
+| The three staged bosses' bodies | Modelled by `tools/blender_bonelord.py`, `blender_alpha.py`, `blender_megaslime.py`, packed by `tools/pack_bosses.py` into `BossMeshData`, uploaded by `BossPublisher`: `require(game.ServerScriptService.BossPublisher:Clone()).Run()` in the command bar, game stopped |
 | The Bone Warlock's raising and teleporting; his magic circles | `SpellBrain`; `CircleController` |
 | Damage numbers | `DamageNumbers` |
 
@@ -234,8 +235,19 @@ the ward's position, the enemy mix, the scaling and the crystals.
   `Post`, state `Guard`, does not count in `CountAlive` or `GetBoss`, and can only be
   hurt from inside the ring (`EnemyService.CanHurt`). A new lair boss needs `Prowl`,
   not the road, for walking.
-- **The Goblin King comes every fifth wave**, sent by `WaveService`, never by the mix. He
-  stays on the road and his walk speed ignores the wave's speed-up.
+- **A boss comes every fifth wave**, sent by `WaveService`, never by the mix. The Goblin
+  King, the Bone Lord, the Alpha and the Gorger (`WaveConfig.Bosses`) take turns in an order
+  shuffled for each run. One whose body is missing from `EnemyModels` is left out. A boss's
+  walk speed ignores the wave's speed-up.
+- **Never a boss on the road and one in the camp at once; the user asked for that.** An
+  empty camp shuts when a road boss is due (`LairService.MakeWay`). If someone is fighting in
+  the camp, the road boss waits until that is over. The camp does not open while there is
+  a boss on the road.
+- **A staged boss cannot be hurt past the end of its stage** (`enemy.Floor`), and not at all
+  while it changes (`Boss.Shield`). Each stage has a body of its own, `Alpha`, `Alpha_2`,
+  `Alpha_3`, and `HordeController` swaps them in the middle of the move (`SwapAt`).
+- **One boss can be several enemies**: the Bone Lord's hands, the Gorger's three pieces. A
+  `Group` shares one health bar and pays once.
 - **Chasing enemies steer round solid things** (`wayRound` in `EnemyService`): a short
   ray ahead at knee height, then a turn to whichever side is open. If every
   way is shut they go straight on rather than get stuck. On the road they do
@@ -243,7 +255,8 @@ the ward's position, the enemy mix, the scaling and the crystals.
 - **There are six routes** (`WaveConfig.Routes`), and each enemy takes one at random. `Never`
   lists kinds that would look silly on one: no Goblin King or wolves up the siege tower. The
   castle gate and doors are shut on purpose, so players cannot hide inside.
-- **For testing in Studio**, set `CatapultAsk`, `TownAsk` or `EndAsk` on `RunState` from the server.
+- **For testing in Studio**, set `CatapultAsk`, `TownAsk`, `EndAsk` or
+  `BossAsk` (`"BoneLord"`, `"Alpha"`, `"MegaSlime"`, `"GoblinKing"`) on `RunState` from the server.
 - **The road's width is measured at start** with raycasts to both sides, so the
   horde fills the street. If the streets or the castle gate move, redo
   `WaveConfig.Routes` and `WardPosition`: they are coordinates, not references.
@@ -251,11 +264,13 @@ the ward's position, the enemy mix, the scaling and the crystals.
 
 ## Articulated enemies
 
-**All nine are done: `Goblin`, `Slime`, `Skeleton`, `Wolf`, `GoblinWarrior`,
+**Nine are done: `Goblin`, `Slime`, `Skeleton`, `Wolf`, `GoblinWarrior`,
 `GoblinKing`, `BoneWarlock`, `Boneling`, `Catapult`.** They are chunky low-poly bodies made in
-December 2026 to one style, and that is the style for any new one. The Elite
-Goblin was scrapped. The user wants these next, names not final: a skeleton grim
-reaper boss, a mega slime, an alpha wolf, a bomber. **Do not start one unasked.**
+December 2026 to one style, and that is the style for any new one. The three staged bosses,
+`BoneLord` (a flying skull and two hands, no body: the user was firm on that), `Alpha` and
+`MegaSlime`, have the same style with more polygons, which the user asked for. The Elite
+Goblin was scrapped and the grim reaper rejected. A bomber was wanted once.
+**Do not start one unasked.**
 
 | Piece | Where |
 |---|---|
@@ -279,6 +294,9 @@ What each one does. Numbers are in `EnemyConfig`:
 | Boneling | Runs in and swings a club | Shoot it, it is weak |
 | Catapult | `CatapultBrain`. Stops in the field and throws goblins into the town. Main road only, the user asked for that | Destroy it |
 | Goblin King | Rifle, grenades, slam, roar (`Boss` in `EnemyConfig`) | Leave the red circles, jump the shockwave |
+| Bone Lord | Spits fireballs; its hands punch and fire. 2: no hands, swoops. 3: burns blue, rings of fire | Shoot the fireballs. Break both hands to skip stage 1 |
+| Alpha | Slashes, leaps with a shockwave, howls for wolves. 2: on fire, leaps twice. 3: a ghost that appears beside you | Shoot it hard while it leaps: it falls and lies stunned, taking half as much again |
+| Gorger | Hops onto people, spits goo, sheds slimes. 2: burning goo. 3: bursts into three | Leave the circles, jump the shockwave |
 
 - **A skull shares the enemies' id numbers** and travels in `EnemyMoved`, so a
   bullet can name either. `EnemyService.freeId` keeps them apart.
@@ -570,8 +588,8 @@ src/
 │   ├── Config/      Designer-tunable values. No magic numbers in services.
 │   └── Modules/     Shared utilities, types, the remote manifest
 ├── server/          → ServerScriptService
-│   └── Services/    22: BossBrain, CatapultBrain, Character, Combat, Crystal, Data, Element, Enemy, Event,
-│                       Hurt, Insight, Lair, Leaderboard, Loadout, Lobby, Map, NetGuard, Power,
+│   └── Services/    26: AlphaBrain, BoneLordBrain, BossBrain, BossKit, CatapultBrain, Character, Combat, Crystal, Data, Element, Enemy, Event,
+│                       Hurt, Insight, Lair, Leaderboard, Loadout, Lobby, Map, MegaSlimeBrain, NetGuard, Power,
 │                       Replication, SpellBrain, Stats, Wave
 └── client/          → StarterPlayerScripts
     └── Controllers/ 28: Ability, Atmosphere, Boss, Camera, CharmRack, Circle, DamageNumbers, Down, EnemyAnimation,
@@ -606,7 +624,7 @@ Rojo suffix conventions: `.server.luau` → `Script`, `.client.luau` →
 - **Nothing spends coins.** Kills pay them; there is no sink. The coin shop on the lobby
   island is a set with COMING SOON across it.
 - **One idle player holds up the whole lobby**: a run starts only once everyone is on the dais.
-- **The boss arena is unused.** The Goblin King marches down the road instead.
+- **The boss arena is unused.** Bosses march down the road instead.
 - **Audio is only stock Roblox gun, hook and card sounds.** Every uploaded id in
   `AssetConfig` is `0`.
 - **Other players do not see your arm tilt with your aim.** Bullets go where you look.

@@ -27,10 +27,12 @@ WaveConfig.PerExtraPlayer = 0.6 -- more enemies per extra player
 -- The most alive at once. Later arrivals queue. This is the performance dial.
 WaveConfig.MaxAlive = 150
 
--- Every fifth wave is goblins only, a lot more of them, and their king.
+-- Every fifth wave is goblins only, a lot more of them, and a boss.
 WaveConfig.HordeEvery = 5
 WaveConfig.HordeSize = 1.5
-WaveConfig.Boss = "GoblinKing"
+-- They take turns, in an order that is different every run, and all have had one before
+-- any comes again. One whose body is not in the place yet is left out.
+WaveConfig.Bosses = { "GoblinKing", "BoneLord", "Alpha", "MegaSlime" }
 
 -- A horde enemy is weaker than the EnemyConfig numbers, which were set for camps.
 WaveConfig.HealthBase = 0.4
@@ -56,7 +58,8 @@ type Entry = {
 
 -- Only enemies with sculpted, animated bodies. Order is the wire format's type
 -- number (see Modules/EnemyNet), so add to the end.
-WaveConfig.Order = { "Goblin", "Slime", "Skeleton", "Wolf", "GoblinWarrior", "GoblinKing", "BoneWarlock", "Boneling", "Catapult" }
+WaveConfig.Order = { "Goblin", "Slime", "Skeleton", "Wolf", "GoblinWarrior", "GoblinKing", "BoneWarlock", "Boneling", "Catapult",
+	"BoneLord", "BoneHandR", "BoneHandL", "Alpha", "MegaSlime", "MegaSlimeSplit" }
 WaveConfig.Enemies = {
 	Goblin = { FromWave = 1, Weight = 14, Aggro = 42, Radius = 1.4, Crystal = 1 },
 	Slime = { FromWave = 1, Weight = 3, Aggro = 34, Radius = 2.0, Crystal = 1 },
@@ -66,12 +69,19 @@ WaveConfig.Enemies = {
 	BoneWarlock = { FromWave = 6, Weight = 0.6, Aggro = 64, Radius = 2.1, Crystal = 10 },
 	-- Only ever raised by a warlock. No crystal, or standing by one would be a farm.
 	Boneling = { FromWave = math.huge, Weight = 0, Aggro = 60, Radius = 1.1, Crystal = 0 },
-	-- Neither of these is ever in the ordinary mix. WaveService sends them.
+	-- None of these is ever in the ordinary mix. WaveService sends them.
 	Catapult = { FromWave = math.huge, Weight = 0, Aggro = 0, Radius = 3.6, Crystal = 8 },
 	GoblinKing = { FromWave = math.huge, Weight = 0, Aggro = 0, Radius = 3.6, Crystal = 40 },
+	BoneLord = { FromWave = math.huge, Weight = 0, Aggro = 0, Radius = 4, Crystal = 40 },
+	Alpha = { FromWave = math.huge, Weight = 0, Aggro = 0, Radius = 4, Crystal = 40 },
+	MegaSlime = { FromWave = math.huge, Weight = 0, Aggro = 0, Radius = 6.5, Crystal = 40 },
+	-- These belong to a boss, and come with it.
+	BoneHandR = { FromWave = math.huge, Weight = 0, Aggro = 0, Radius = 3, Crystal = 8 },
+	BoneHandL = { FromWave = math.huge, Weight = 0, Aggro = 0, Radius = 3, Crystal = 8 },
+	MegaSlimeSplit = { FromWave = math.huge, Weight = 0, Aggro = 0, Radius = 4, Crystal = 5 },
 } :: { [string]: Entry }
 
--- Always one on wave From, then by Chance each wave the Goblin King is not in. A third
+-- Always one on wave From, then by Chance each wave a boss is not in. A third
 -- can only come when there are three or more of you.
 WaveConfig.Catapults = { From = 4, Chance = 0.5, Most = 2, MostWithThree = 3 }
 
@@ -82,7 +92,7 @@ WaveConfig.IgnoreSeconds = 4
 
 --[[
 	The ways in, as x,z points from the forest to the castle gate. Each enemy takes one
-	at random, so nobody can hold the whole horde from one spot. The Goblin King keeps
+	at random, so nobody can hold the whole horde from one spot. Bosses keep
 	to the first.
 
 	NOT taken from Village._PathRoutes: that record predates the town rebuild
@@ -156,7 +166,7 @@ WaveConfig.Routes = {
 		8, 352, -16, 368, -37, 374, -48, 388, -52, 404, -68, 420, -84, 436, -96, 456, -103.3, 465.3,
 	}) },
 	-- Out of the trees on the other side, up the old siege tower, along the wall and down the stairs to the farm.
-	{ Name = "Tower", Weight = 7, Exact = true, Never = { "Wolf", "GoblinKing" }, Points = path({
+	{ Name = "Tower", Weight = 7, Exact = true, Never = { "Wolf", "GoblinKing", "Alpha", "MegaSlime", "MegaSlimeSplit" }, Points = path({
 		-58, -54, -64, -42, -84, -30, -102, -18, -112, -2, -114, 20, -118, 38,
 		-120, 50, -119.4, 58.7, -116.9, 66.3, -110.2, 87.2, -103.4, 85.2, -109.4, 66.4, -116.3, 68.4,
 		-110.4, 87.2, -106.5, 99.3, -105.2, 103.2, -112, 104, -120, 105, -128, 108, -136, 111, -144, 114,

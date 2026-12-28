@@ -63,12 +63,13 @@ export type Chase = { Speed: number, Turn: number, Seconds: number, MaxPerPlayer
 	are heading (1 is all of it), so turning or stopping dodges it. Reach is how
 	close its claws must pass. Shot in the air, it crashes and lies there stunned
 	for as long as its Knocked animation lasts. MaxPerPlayer caps how many can be
-	leaping at one person.
+	leaping at one person. For a boss, one bullet is not enough: it takes Stagger of its
+	health from the crouch to the landing. Claws is how far in front of it they are.
 ]]
 export type Pounce = {
 	MinRange: number, Range: number, Cooldown: number,
 	Speed: number, Height: number, Lead: number,
-	Reach: number, DamageScale: number, MaxPerPlayer: number,
+	Reach: number, DamageScale: number, MaxPerPlayer: number, Stagger: number?, Claws: number?,
 }
 
 --[[
@@ -78,8 +79,15 @@ export type Pounce = {
 	for. Slam: Range is how close someone must be to set it off, and the shockwave
 	runs out to Reach at Speed. Siege is what one whole move does to the ward.
 	Anger starts Below a share of health: everything Rate times faster.
+
+	That is the Goblin King. A boss with a Style has a brain of its own by that name,
+	and settings only that brain reads; each says what they are in its own entry. Stages
+	is the share of health at which its second and third stage start, Rate and Rest are
+	for each stage in turn, and Cries what goes across the screen as each begins.
 ]]
 export type Boss = {
+	Style: string?,
+	Cries: { string }?,
 	Rifle: { Range: number, Cooldown: number, Damage: number, AimLock: number, Dodge: number, Track: number },
 	Grenades: {
 		MinRange: number, Range: number, Cooldown: number, Damage: number,
@@ -498,6 +506,99 @@ define({
 	},
 	IsBoss = true,
 })
+
+--========================================================================
+-- The other bosses. Damage multiplies the damage of each move, as for the king
+--========================================================================
+
+local function boss(id: string, name: string, health: number, defense: number, speed: number, rig: string, hitbox: Vector3, color: Color3, config: any, more: any?)
+	local definition: any = {
+		Id = id, Name = name, Level = 15, Health = health, Damage = 1, Defense = defense,
+		WalkSpeed = speed, AggroRange = 60, LeashRange = 200, AttackRange = 10, AttackCooldown = 2.2,
+		Boss = config, XPReward = 1400, CoinReward = 1200, LootChance = 1, RespawnSeconds = 120,
+		Appearance = {
+			-- Sculpted bodies from ServerStorage.EnemyModels, one for each stage. BossPublisher makes them.
+			Rig = rig, Hitbox = hitbox, Build = "Biped", BodyColor = color, AccentColor = color,
+			Material = Enum.Material.SmoothPlastic, Scale = 1,
+		},
+		IsBoss = true,
+	}
+	for key, value in pairs(more or {}) do
+		definition[key] = value
+	end
+	define(definition)
+end
+
+-- See BoneLordBrain. Ball is a fireball: Turn, Speed and Seconds as in Chase, Reach how
+-- close is a hit. Hover is how far up it keeps. Open is how many times the usual damage it
+-- takes with its mouth wide.
+boss("BoneLord", "Bone Lord", 5600, 6, 5.5, "BoneLord", Vector3.new(9, 10.8, 9), Color3.fromRGB(226, 214, 190), {
+	Style = "BoneLord",
+	Stages = { 0.66, 0.33 }, Rate = { 1, 1.15, 1.35 }, Rest = { 1.8, 1.2, 0.7 },
+	Cries = { "THE BONE LORD LOSES ITS HANDS", "THE BONE LORD BURNS BLUE" },
+	Hover = 9, Glide = 22,
+	Ball = { Speed = 36, Turn = 1, Seconds = 4.5, Damage = 13, Reach = 2.8, Range = 120, Cooldown = 4 },
+	Hands = { Out = 11, Height = 15, Speed = 34, Warning = 0.75, Radius = 7, Damage = 28, WaveSpeed = 24, Reach = 18, Rest = 2.4, Range = 90 },
+	Swoop = { Cooldown = 9, Range = 95, Damage = 32, Reach = 6, Low = 0.8, Lead = 0.35, Past = 26, Open = 1.75 },
+	Ring = { Cooldown = 11, Range = 34, Count = 3, Gap = 0.5, Speed = 24, Reach = 38, Damage = 24 },
+	Burn = { Radius = 6, Seconds = 5, Damage = 6 },
+	Siege = 420, SiegeReach = 26,
+})
+for _, hand in ipairs({ "BoneHandR", "BoneHandL" }) do
+	boss(hand, "Bone Lord's Hand", 850, 4, 6, hand, Vector3.new(6.4, 6, 7), Color3.fromRGB(226, 214, 190), nil,
+		{ IsBoss = false, CoinReward = 60, XPReward = 100 })
+end
+
+-- See AlphaBrain. Cone is how far round to each side its claws reach: 1 is straight ahead
+-- only, 0 all of what is in front. Land is the shockwave it comes down with. Blink is how
+-- far from someone its ghost comes out of nowhere. Leaps are its Pounce.
+boss("Alpha", "Alpha", 6200, 6, 9, "Alpha", Vector3.new(9, 9.5, 11), Color3.fromRGB(120, 130, 150), {
+	Style = "Alpha",
+	Stages = { 0.66, 0.33 }, Rate = { 1, 1.15, 1.3 }, Rest = { 1.3, 1, 0.8 },
+	Cries = { "THE ALPHA IS ON FIRE", "THE ALPHA WILL NOT STAY DEAD" },
+	Slash = { Range = 13, Reach = 15, Cone = 0.2, Damage = 26, Cooldown = 3 },
+	LeapEvery = 6,
+	Land = { Damage = 22, Speed = 26, Reach = 22 },
+	Burn = { Radius = 8, Seconds = 6, Damage = 6 },
+	Howl = { Kind = "Wolf", Count = 3, PerExtraPlayer = 1, Most = 6, Cooldown = 22 },
+	Blink = { Cooldown = 9, Range = 110, Near = 18, Far = 28 },
+	Siege = 420, SiegeReach = 20,
+}, {
+	Standoff = 6,
+	Pounce = {
+		MinRange = 0, Range = 62, Cooldown = 0, Speed = 46, Height = 11, Lead = 0.5,
+		Reach = 6, DamageScale = 34, MaxPerPlayer = 99, Stagger = 0.035, Claws = 7,
+	},
+})
+
+-- See MegaSlimeBrain. Hop: Radius is the circle it lands on, Damage what that does and
+-- Wave what the shockwave does. Shed is the little ones that fall off it, Count of them
+-- for Every share of its health. Grenades work as the king's do.
+local function hop(size: number): any
+	return {
+		Range = 34 * size + 8, Height = 10 + 6 * size, Lead = 0.45, Cooldown = 4.5,
+		Radius = 9.5 * size, Damage = 38 * size, Wave = 24 * size, Speed = 24, Reach = 14 + 16 * size,
+	}
+end
+local GOO = { Range = 110, Cooldown = 7, Damage = 26, Radius = 7.5, Flight = 1.5, Lead = 0.5, Scatter = 13 }
+boss("MegaSlime", "Gorger", 7200, 4, 5, "MegaSlime", Vector3.new(14, 9, 14), Color3.fromRGB(160, 70, 200), {
+	Style = "MegaSlime",
+	Stages = { 0.66, 0.33 }, Rate = { 1, 1.15, 1.2 }, Rest = { 1.7, 1.2 },
+	Cries = { "THE GORGER BOILS OVER", "THE GORGER BURSTS IN THREE" },
+	Hop = hop(1),
+	Grenades = GOO,
+	Burn = { Seconds = 6, Damage = 6 },
+	Shed = { Kind = "Slime", Every = 0.08, Count = 2, Most = 12 },
+	Split = { Kind = "MegaSlimeSplit", Count = 3, Out = 7 },
+	Siege = 420, SiegeReach = 24,
+})
+boss("MegaSlimeSplit", "Gorger", 1000, 4, 6.5, "MegaSlimeSplit", Vector3.new(8.4, 5.6, 8.4), Color3.fromRGB(160, 70, 200), {
+	Style = "MegaSlime", Piece = true,
+	Rate = { 1.2 }, Rest = { 1.4 },
+	Hop = hop(0.6),
+	Grenades = GOO, -- only at the castle: a piece never gets to stage 2
+	Siege = 160, SiegeReach = 20,
+}, { IsBoss = false, CoinReward = 0, XPReward = 0 })
 
 --========================================================================
 -- Lookups

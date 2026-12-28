@@ -32,6 +32,7 @@ local WaveConfig = require(Config.WaveConfig)
 
 local EnemyService = require(script.Parent.EnemyService)
 local HurtService = require(script.Parent.HurtService)
+local LairService = require(script.Parent.LairService)
 local LoadoutService = require(script.Parent.LoadoutService)
 
 local log = Logger.new("EventService")
@@ -433,7 +434,7 @@ end
 function EventService.SetWave(wave: number)
 	waveNow = wave
 	-- A boss, or a lair, is enough for one wave.
-	if wave >= nextWave and not current and not WaveConfig.IsHorde(wave) and not LairConfig.OpensOn(wave) then
+	if wave >= nextWave and not current and not WaveConfig.IsHorde(wave) and not LairService.IsBusy() then
 		nextWave = wave + random:NextInteger(EventConfig.Gap.Min, EventConfig.Gap.Max)
 		dueAt = os.clock() + EventConfig.Delay
 	end
