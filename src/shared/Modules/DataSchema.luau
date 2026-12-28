@@ -85,6 +85,14 @@ DataSchema.Default = {
 		Current = "VerdantFields",
 	},
 
+	-- See PetService.
+	Pets = {
+		Owned = {},
+		Equipped = {},
+		Eggs = 0,
+		Pity = 0,
+	},
+
 	Titles = {
 		Owned = {},
 		Equipped = "",

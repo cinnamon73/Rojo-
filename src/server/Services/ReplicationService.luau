@@ -37,6 +37,7 @@ function ReplicationService.BuildView(profile: any): any
 		Boosts = TableUtil.DeepCopy(profile.Boosts),
 		Stats = TableUtil.DeepCopy(profile.Stats),
 		Zones = TableUtil.DeepCopy(profile.Zones),
+		Pets = TableUtil.DeepCopy(profile.Pets),
 		Settings = TableUtil.DeepCopy(profile.Settings),
 		Tutorial = TableUtil.DeepCopy(profile.Tutorial),
 	}

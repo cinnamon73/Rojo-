@@ -77,14 +77,14 @@ missing floors and never wipes.
 
 ## The world as it stands
 
-Censused 28 Dec 2026: `Workspace.World` holds `Village` (7,030 parts) and
-`StarterZone` (2,698) — 9,728 parts, over half of them MeshParts, and 353 light
+Censused 28 Dec 2026: `Workspace.World` holds `Village` (7,064 parts) and
+`StarterZone` (2,760) — 9,824 parts, over half of them MeshParts, and 435 light
 sources, 5 of which cast shadows.
 
 **The lobby island is `Workspace.LobbyIsland`**, with terrain of its own at
 `(0, 500, 5000)`, away from `World` so nothing of one shows from the other. It is live
 content that exists only in the place: never delete it. Code finds its parts by name
-(`Portal`, `Dais`, `Boards`, `Range`, `Shop` with its invisible `Keeper`), and
+(`Portal`, `Dais`, `Boards`, `Range`, `Shop` with its invisible `Keeper`, `Hatchery` with a `Spot` for each egg), and
 `LobbyConfig` holds the spots. If it is missing, `LobbyService` starts runs by itself.
 
 **The town was rebuilt from scratch, on purpose, with an uneven layout.** 24
@@ -126,8 +126,9 @@ with stairs inside), `SiegeCamp` and `Graveyard`. **Keep the road clear:** nothi
 solid within 15 studs of `x = 0`, because the horde fills it. Things you should
 not trip on (arrows, ropes, cloth, grave mounds) have `CanCollide` off.
 
-**`ServerStorage.EnemyModels` and `ServerStorage.Villagers` (the townspeople and the
-shopkeeper) are live game content — never delete them.** The
+**`ServerStorage.EnemyModels`, `Villagers` (the townspeople and the shopkeeper), `PetModels`
+(pets and eggs) and `Moon` are live game content — never delete them.** `Workspace.temphawk_Sun`
+is a test of the model in `tools/meshes/sun`, and nothing uses it. The
 `temphawk_*` items beside it are hawkwonder's session's kits and backups; leave
 those alone too. Loose `goblin` models directly under `Workspace` are not part
 of the world and their owner is not known.
@@ -164,6 +165,10 @@ never saved.
 | **How far beta players get** | `InsightService`, to Roblox analytics. Never renumber its funnel steps |
 | **The lobby island** | `LobbyConfig` (where), `LobbyService` holds the run back and moves everyone between island and town, `LobbyController` draws the shrines, portal, dais and travel screen |
 | Its shooting range, its shopkeeper | `RangeController`, `MerchantController`. Both are client only, and nothing in them is kept |
+| **Pets and eggs** | `PetConfig` (every number), `PetService` hatches, saves and fights, `PetController` draws everyone's, `PetMenuController` is the hatchery and its window. Who has which out is the `Pets` attribute on the Player. Models: `tools/blender_pets.py`; there is no uploader in the repo, they were uploaded by a one-off script |
+| An enemy frozen solid | `ElementService.Freeze`, `enemy.SolidUntil`. Never bosses, their hands or catapults |
+| A window that needs the mouse | `CameraController.SetFree`. Guns hold fire meanwhile |
+| The evil moon | `MoonController`, numbers in `AtmosphereConfig.Moon`, model by `tools/blender_moon.py` |
 | **Town events** | `EventConfig`, `EventService` runs them, `EventController` draws them and the people (`VillagerMoves`) |
 | What other players see you carry | `RigController`, from the `Rig` attribute `LoadoutService` writes |
 | **Lairs in the forest and their relics** | `LairConfig` (where, when, who guards it), `RelicConfig`, `LairService` runs them, `LairController` draws the beam, ring and relic. `Relief` makes the horde falter meanwhile, or a lone player loses the castle: measured, do not remove it |
@@ -256,7 +261,9 @@ the ward's position, the enemy mix, the scaling and the crystals.
   lists kinds that would look silly on one: no Goblin King or wolves up the siege tower. The
   castle gate and doors are shut on purpose, so players cannot hide inside.
 - **For testing in Studio**, set `CatapultAsk`, `TownAsk`, `EndAsk` or
-  `BossAsk` (`"BoneLord"`, `"Alpha"`, `"MegaSlime"`, `"GoblinKing"`) on `RunState` from the server.
+  `BossAsk` (`"BoneLord"`, `"Alpha"`, `"MegaSlime"`, `"GoblinKing"`) on `RunState` from the server. `PetAsk` (`"Yeti:3,Fox:1"`) gives everyone those
+  pets and `EggAsk` (`true`) opens eggs for nothing, and neither touches a save: Studio plays on
+  your real one.
 - **The road's width is measured at start** with raycasts to both sides, so the
   horde fills the street. If the streets or the castle gate move, redo
   `WaveConfig.Routes` and `WardPosition`: they are coordinates, not references.
@@ -563,7 +570,7 @@ top-down view has hidden almost every bug above.
 
 ## Lighting and atmosphere
 
-`Lighting` is a dark overcast afternoon (`ClockTime 13.8`, `Brightness 1.5`) in
+`Lighting` is night (`ClockTime 23.4`, `Brightness 2`) in
 the Edit datamodel — that is what the place saves. The town is deliberately a
 little brighter than the forest. **`AtmosphereController` applies profiles at runtime**,
 blending fog and ambient by player position across `AtmosphereConfig.BoundaryZ`.
@@ -575,8 +582,8 @@ two of them fight.
 
 **Fog must keep enemies visible at engagement range.** Guns
 reach 80 to 500 studs, and only the near half of that has been tested. An early Wilds profile (`Density 0.72 / Offset 0.40`) hid everything past ~40
-studs. Wilds is now `0.54 / 0.02`, tested against reference blocks at
-30/60/90/95 studs, and Village is `0.38 / 0.02`.
+studs. At night Wilds is `0.39 / 0` and Village `0.36 / 0`. The blocks at 30/60/90/95 studs
+were tested on the older daytime fog; at night only wave 1 and 2 have been looked at.
 `Offset` is the dial that pulls fog toward the camera — lower it to buy back the
 near field. Re-run that test if you retune.
 
@@ -588,12 +595,12 @@ src/
 │   ├── Config/      Designer-tunable values. No magic numbers in services.
 │   └── Modules/     Shared utilities, types, the remote manifest
 ├── server/          → ServerScriptService
-│   └── Services/    26: AlphaBrain, BoneLordBrain, BossBrain, BossKit, CatapultBrain, Character, Combat, Crystal, Data, Element, Enemy, Event,
-│                       Hurt, Insight, Lair, Leaderboard, Loadout, Lobby, Map, MegaSlimeBrain, NetGuard, Power,
+│   └── Services/    27: AlphaBrain, BoneLordBrain, BossBrain, BossKit, CatapultBrain, Character, Combat, Crystal, Data, Element, Enemy, Event,
+│                       Hurt, Insight, Lair, Leaderboard, Loadout, Lobby, Map, MegaSlimeBrain, NetGuard, Pet, Power,
 │                       Replication, SpellBrain, Stats, Wave
 └── client/          → StarterPlayerScripts
-    └── Controllers/ 28: Ability, Atmosphere, Boss, Camera, CharmRack, Circle, DamageNumbers, Down, EnemyAnimation,
-                        Event, FX, Goo, Gun, Horde, Hurt, Lair, Lobby, Merchant, Minimap, Movement, Power,
+    └── Controllers/ 31: Ability, Atmosphere, Boss, Camera, CharmRack, Circle, DamageNumbers, Down, EnemyAnimation,
+                        Event, FX, Goo, Gun, Horde, Hurt, Lair, Lobby, Merchant, Minimap, Moon, Movement, Pet, PetMenu, Power,
                         Range, Rig, RunHud, Skull, Stats, UI, ViewModel
 ```
 
@@ -621,7 +628,7 @@ Rojo suffix conventions: `.server.luau` → `Script`, `.client.luau` →
 
 - **Both zone gates are decorative.** The village gate and the Zone 2 gate carry
   `RequiresPower = 1200`; nothing reads it, so players walk through.
-- **Nothing spends coins.** Kills pay them; there is no sink. The coin shop on the lobby
+- **Coins only hatch pets.** The coin shop on the lobby
   island is a set with COMING SOON across it.
 - **One idle player holds up the whole lobby**: a run starts only once everyone is on the dais.
 - **The boss arena is unused.** Bosses march down the road instead.

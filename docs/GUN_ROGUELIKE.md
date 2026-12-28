@@ -52,7 +52,7 @@ battlefield in front of the gate.
 **Damage numbers** are whole numbers. Quick hits on one enemy add up in a single
 number: white is a hit, gold a critical, red the kill.
 
-Nothing in a run is saved except coins, kill counts and the best wave.
+Nothing in a run is saved except coins, pets, kill counts and the best wave.
 
 **First person only.** You see everything you carry; other players see your
 character holding the newest gun.
@@ -178,6 +178,23 @@ shooting range with a 30 second challenge, for fun only; stepping stones to a lo
 the coin shop. The shop is not open yet, and Fergus Pennywhistle tells you so (E to talk).
 What he says is `Merchant` in `LobbyConfig`.
 
+## Pets and eggs
+
+At the hatchery, right of where you arrive, E at an egg or P anywhere on the island opens the
+window. The Forest Egg costs 1,000 coins and the first is free; the Blood Moon Egg costs 6,000,
+has better odds and no commons. The odds are on screen, and there is an Epic or better within
+25 eggs. Pets are kept for good, copies take one to level 5, and two come along on a run.
+
+| Pet | Does |
+|---|---|
+| Cinder, Waddles, Nibbles, Buttoncap (Common) | Burns / slows / bites / heals you and friends |
+| Hootspark, King Gloop, Sir Oinks (Rare) | Chain lightning / sticky goo / more coins per kill |
+| Brrrutus, Boulderdash (Epic) | Freezes a crowd solid / jumps on it |
+| Scorch, Ashes (Legendary) | Fire breath / saves your life once a run |
+| Lil' Lunatic (Mythic) | Meteors |
+
+Bosses only slow down; they never freeze solid. Everything is in `PetConfig`.
+
 ## Playing together
 
 - **Down, not out.** With a friend standing, a killing blow puts you down for 12
@@ -213,7 +230,8 @@ A red arc round the crosshair points at whatever hurt you and turns as you do.
 | Shift | Sprint |
 | Space | Jump, again in the air for a double jump, on the rope to let go |
 | Mouse 1 / Mouse 2 | Fire everything / zoom in with tighter spread |
-| E | Talk to the shopkeeper on the lobby island |
+| E | Talk to the shopkeeper or use an egg on the lobby island |
+| P | Pets and eggs, on the lobby island |
 | R | Reload every gun. Empty ones reload by themselves |
 | T | Automatic fire on or off |
 | 1-4 | Pick a class, or take a card |
@@ -250,7 +268,8 @@ players take is goblin gunfire.
 - The server does not check walls between shooter and target.
 - The later enemies have not been balanced with real players, nor have evolutions,
   revives or team combos. None of these four has been seen in a running session yet.
-- Nothing spends coins: the shop has nothing to sell yet.
+- The coin shop has nothing to sell yet. Coins only hatch pets.
+- Pets have only been seen in waves 1 and 2, with one player.
 - Nobody has tried the ready-up on the lobby island with two or more players.
 
 ## Beta

@@ -30,8 +30,9 @@ of it has been balanced by real players yet.
 
 | System | State |
 |---|---|
-| World | Walled town, castle and a dark forest zone on voxel terrain. 9,728 parts, 353 light sources. Between runs everyone is on a floating lobby island, a world of its own |
+| World | Walled town, castle and a dark forest zone on voxel terrain. 9,824 parts, 435 light sources, at night under an evil moon. Between runs everyone is on a floating lobby island, a world of its own |
 | Lobby | Four class shrines, a dais in front of a portal (5 seconds after **everyone** stands on it, the run starts), leaderboards, a shooting range, a lookout and a coin shop that is not open yet, kept by Fergus Pennywhistle |
+| Pets | 12 of them, hatched from two eggs with coins at the hatchery on the island and kept for good. Two come along on a run and burn, slow, freeze, smash, heal or earn more coins. Copies level them up |
 | Waves | Hordes of up to 150 at once march to the shut castle gate with no break between waves, over six routes: four through the streets, one through a hole in the wall and one over a siege tower. The run ends when the ward falls |
 | Town events | Every few waves goblins raid Mad Barnaby's cabbages, or a family shut in their house. Save them for a card each and a heal or a castle repair |
 | Levels | Enemies drop crystals; the team shares the experience; each level is a card for everyone |
@@ -49,7 +50,7 @@ of it has been balanced by real players yet.
 | Atmosphere | Fog and ambient blended by player position, village vs wilds |
 | Anti-exploit | Server decides every outcome; token-bucket limits on all remotes |
 
-**Not built yet:** defenses, a use for coins, real
+**Not built yet:** defenses, a shop that sells anything, real
 audio, monetization.
 
 **The enemy remake is finished.** The Elite Goblin was scrapped. Wanted next, names
@@ -58,29 +59,31 @@ not final: a skeleton grim reaper boss, a mega slime, an alpha wolf and a bomber
 **Enemy bodies live in the place, not in this repo**, under
 `ServerStorage.EnemyModels`. Do not delete that folder: without it the horde
 is invisible. The same goes for `ServerStorage.Villagers` (the townspeople and the
-shopkeeper) and `Workspace.LobbyIsland` with the terrain under it.
+shopkeeper), `ServerStorage.PetModels` (pets and eggs), `ServerStorage.Moon` and
+`Workspace.LobbyIsland` with the terrain under it.
 
 **Rolling is gone.** `RNGService`, `EquipmentService`, `ItemConfig`,
 `ItemInstance`, `RarityConfig`, `ModifierConfig`, `MultiplierConfig` and the
 roll, inventory and gear controllers are deleted. Do not reintroduce them — if
-the game wants a reward economy, design one around waves.
+the game wants a reward economy, design one around waves. The pet eggs are a new thing of
+their own and use none of it.
 
 **The eight melee classes are gone too**, with their weapons, minions and join menu.
 The four gun classes in `ClassConfig` are new and share nothing with them. Levels last one run; kills pay coins.
 
 **Still open:** whether zone travel and zone gates survive at all, and what
-coins are for.
+the coin shop will sell. Coins hatch pets.
 
 ---
 
 ## The world
 
 The town and the forest sit under `Workspace.World`. Ground is voxel Terrain throughout.
-The lobby island is `Workspace.LobbyIsland` (510 parts, 71 light sources), 5,000 studs
+The lobby island is `Workspace.LobbyIsland` 5,000 studs
 away at `(0, 500, 5000)` so that nothing of either can be seen from the other.
 
 ```
-Village/                        7,030 parts   <- the thing you defend
+Village/                        7,064 parts   <- the thing you defend
   Fortifications/  2,379  curtain wall, 11 towers, gatehouse, stairs
   Foliage/         1,264  trees, shrubs, ground cover
   Castle/          1,109  walls, 4 corner towers, keep and royal house
@@ -91,16 +94,18 @@ Village/                        7,030 parts   <- the thing you defend
   Streets/           221  street dressing
   Torches/           120  wall and gate torches
   Market/  Plaza/  Outbuildings/   six stalls, the fountain, the windmill
+  Crystals/                glowing crystals
   _WallLine  _WallTowers  _WallGate    the wall geometry - do not delete
   _PathRoutes  _PathMask  _LampSpots   roads and lanterns - do not delete
 
-StarterZone/                    2,698 parts   <- where they come from
+StarterZone/                    2,760 parts   <- where they come from
   Vegetation/      1,336  the forest
   Structures/        812  camps, watchtowers, river, slime pool, wolf den,
                           boss arena, the gate to Zone 2, and the
                           battlefield in front of the walls (346)
   Props/             409  boulders, fallen logs, stumps
   Lights/            127  hanging lanterns, shrines, glowing fungus
+  Crystals/                glowing crystals
   EnemySpawns/        14  spawn markers (three more sit in the camps)
   _ZonePaths  _ForestPaths             the forest paths - do not delete
 ```
@@ -164,18 +169,15 @@ painted with something else on purpose.
 
 ## Lighting and air
 
-**It is a dark overcast afternoon** — `ClockTime 13.8`, `Brightness 1.50`, soft
-shadows and a desaturated grade. The sun stays high enough that it cannot read
-as evening; the gloom comes from ambient, atmosphere and colour grading.
+**It is night, under an evil moon** — `ClockTime 23.4`, `Brightness 2`, soft shadows,
+stars and a violet haze. The moon is a real model, `ServerStorage.Moon`, that
+`MoonController` keeps in the sky over the forest: its eyes follow you, and it laughs when
+the castle falls. It was made by `tools/blender_moon.py`.
 
-There are 353 light sources in the world: 255 in the village (room lights, street and door
-lanterns, torches) and 98 in the zone (hanging lanterns, shrines, glowing
+There are 435 light sources in the world: 282 in the village (room lights, street and door
+lanterns, torches, crystals) and 153 in the zone (hanging lanterns, shrines, glowing
 fungus, camp fires). **Only 5 cast shadows**, on purpose, because shadow-casting
 lights are expensive.
-
-**The sky is the one thing that does not match.** `Sky` is a clear-blue asset,
-so the zenith stays blue however grey the rest is. Fixing it properly needs a
-cloudy skybox uploaded (six images) and its ids put into the `Sky` object.
 
 **Fog is not static.** `AtmosphereController` blends fog and ambient by player
 position across `BoundaryZ = -10`, so the wilds read heavier than the village.
@@ -190,10 +192,10 @@ Two traps documented in that config: an `Atmosphere` object **overrides legacy
 
 **Fog density is tested, not guessed.** An early profile at
 `Density 0.72 / Offset 0.40` hid everything past about 40 studs, which made
-enemies invisible at fighting range. Village now runs `0.38 / 0.02`, a little brighter than the forest, and Wilds
-`0.54 / 0.02`. The lobby island has a night sky of its own (`Island` in that config). `Offset` is the dial that pulls fog
+enemies invisible at fighting range. At night Village runs `0.36 / 0`, a little brighter than the forest, and Wilds
+`0.39 / 0`. The lobby island has a night sky of its own (`Island` in that config). `Offset` is the dial that pulls fog
 toward the camera, so it stays near zero and density can carry the distance.
-The test: reference blocks at 30/60/90/95 studs down the road from the gate,
+The test, last run on the daytime fog: reference blocks at 30/60/90/95 studs down the road from the gate,
 with the Wilds profile applied, all four still clearly readable.
 
 ---

@@ -85,6 +85,11 @@ the original build; the README has the current ones.
 - **Catapults** that throw goblins over the walls, and **town events**.
 - Other players see everything you carry, and crystals go after two minutes.
 
+### Night, moon and pets — done, 28 December 2026
+
+- The town and forest are at night, with crystals and an evil moon that watches you.
+- **Pets**: 12, from two eggs bought with coins at the island's hatchery. Two fight beside you.
+
 ### Enemy rework — done
 
 Every enemy was rebuilt in one chunky low-poly style, with animations made
@@ -141,7 +146,7 @@ He is in the game and comes every fifth wave.
 ### Phase 9 — something to keep between runs
 
 The coin shop is built on the lobby island and has a shopkeeper, with COMING SOON across
-it: it needs something to sell. Kills pay coins and nothing spends them. Permanent unlocks, starting guns or
+it: it needs something to sell. Until then coins only hatch pets. Permanent unlocks, starting guns or
 cosmetics are the obvious uses. Quests, dailies and zone travel may not survive.
 
 ### Phase 10 — polish
@@ -193,8 +198,8 @@ for but never tested on hardware.
 - **Nothing animates beyond 220 studs**, so the zone looks frozen from the
   village spawn. Deliberate, but it reads as broken.
 - **Both zone gates are decorative** — the attribute exists, nothing reads it.
-- **Nothing spends coins.** Kills pay them, there is no sink.
-- **Mobile is untested on hardware**, and the world is now 9,728 parts with 353 light sources.
+- **Pets are only tested in waves 1 and 2, by one player**: not late waves, bosses or together.
+- **Mobile is untested on hardware**, and the world is now 9,824 parts with 435 light sources.
 - **Only stock sounds**, and only for guns, the hook and cards.
 
 ---

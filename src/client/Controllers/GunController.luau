@@ -286,7 +286,7 @@ end
 local function step(dt: number)
 	local now = os.clock()
 	local camera = Workspace.CurrentCamera
-	local firing = (triggerHeld or automatic and not resting()) and alive() and camera ~= nil
+	local firing = (triggerHeld or automatic and not resting()) and alive() and camera ~= nil and not CameraController.IsFree()
 	if firing then
 		ignoreBodies()
 	end

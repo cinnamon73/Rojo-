@@ -21,6 +21,7 @@ local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
 local Config = ReplicatedStorage:WaitForChild("Config")
@@ -130,6 +131,52 @@ local function applySky(z: number): boolean
 	return true
 end
 
+--[[ One emitter for each colour, in a box that is moved along with the camera. ]]
+local function startMotes()
+	local motes = AtmosphereConfig.Motes
+	local box = Instance.new("Part")
+	box.Name = "Motes"
+	box.Size = motes.Box
+	box.Transparency = 1
+	box.Anchored = true
+	box.CanCollide = false
+	box.CanTouch = false
+	box.CanQuery = false
+	box.CastShadow = false
+	for _, color in motes.Colors do
+		local emitter = Instance.new("ParticleEmitter")
+		emitter.Color = ColorSequence.new(color)
+		emitter.Size = NumberSequence.new(motes.Size)
+		emitter.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.25, 0.15),
+			NumberSequenceKeypoint.new(0.7, 0.3), NumberSequenceKeypoint.new(1, 1),
+		})
+		emitter.LightEmission = motes.Glow
+		emitter.LightInfluence = 0
+		emitter.Lifetime = motes.Life
+		emitter.Speed = NumberRange.new(0.4, 1.6)
+		emitter.SpreadAngle = Vector2.new(180, 180)
+		emitter.Acceleration = Vector3.new(0.12, 0.16, 0)
+		emitter.Shape = Enum.ParticleEmitterShape.Box
+		emitter.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
+		emitter.Rate = motes.Rate / #motes.Colors
+		emitter.Parent = box
+	end
+	box.Parent = Workspace
+	task.spawn(function()
+		while true do
+			local camera = Workspace.CurrentCamera
+			if camera then
+				box.CFrame = CFrame.new(camera.CFrame.Position + Vector3.new(0, motes.Box.Y * 0.2, 0))
+			end
+			for _, emitter in box:GetChildren() do
+				(emitter :: ParticleEmitter).Enabled = not reducedEffects()
+			end
+			task.wait(0.25)
+		end
+	end)
+end
+
 local function applyImmediate(values: { [string]: any })
 	current = values
 
@@ -195,6 +242,8 @@ function AtmosphereController.Start(clientState: any)
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	AtmosphereController.SnapTo(if root then (root :: BasePart).Position.Z else 200)
+
+	startMotes()
 
 	task.spawn(function()
 		while true do

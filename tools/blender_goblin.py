@@ -39,7 +39,7 @@ J = {  # joint: (parent bone, bone, position)
 }
 GLOWS = {"GunGlow"}; PLAIN = {"GunGlow", "Gun"}  # painted by the game; not split up
 BRIGHT = {AMBER, WHITE, TUSK}  # colours that shadows barely darken
-EDGE = {}; LENS = 62; CENTRE = 2.75  # how bright a bone's bevels are (1.14 if not listed); where the camera looks
+EDGE = {}; LENS = 62; CENTRE = 2.75; FAR = 1  # how bright a bone's bevels are (1.14 if not listed); where the camera looks, and from how far
 pieces = []; bone = ""; place = Matrix.Identity(4)
 
 
@@ -320,7 +320,7 @@ def render(data, path, tweak=None):
     cam = bpy.data.cameras.new("c"); co = bpy.data.objects.new("c", cam); sc.collection.objects.link(co); sc.camera = co; cam.lens = LENS
     sc.render.resolution_x = 700; sc.render.resolution_y = 740
     for name, d in dict(front=(.05, 11, 1.2), quarter=(-4, 10.2, 1.8), side=(11, 1.0, 1), back=(-4.5, -10, 2.4)).items():
-        c = V((.1, .3, CENTRE)); co.location = c + V(d); co.rotation_euler = (-V(d)).to_track_quat("-Z", "Y").to_euler(); sc.render.filepath = os.path.join(path, name + ".png"); bpy.ops.render.render(write_still=True)
+        c = V((.1, .3, CENTRE)); co.location = c + V(d) * FAR; co.rotation_euler = (-V(d)).to_track_quat("-Z", "Y").to_euler(); sc.render.filepath = os.path.join(path, name + ".png"); bpy.ops.render.render(write_still=True)
 
 
 def main():

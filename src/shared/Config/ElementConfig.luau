@@ -50,6 +50,7 @@ ElementConfig.ConductJumps = 3
 -- Bits, as sent to clients.
 ElementConfig.Burning = 1
 ElementConfig.Frozen = 2
+ElementConfig.Solid = 4 -- cannot move at all
 
 local elements: { [string]: Element } = {
 	Fire = {

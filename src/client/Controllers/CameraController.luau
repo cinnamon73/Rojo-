@@ -36,10 +36,22 @@ local fov = BASE_FOV
 local height: number? = nil -- smoothed height of the body
 local sunk = 0 -- 0 standing, 1 down
 
+local free = false -- a window is open and wants the mouse
+
 local align: AlignOrientation? = nil
 
 function CameraController.SetAiming(on: boolean)
 	aiming = on
+end
+
+--[[ Lets go of the mouse for a window with things to click, and takes it back. Guns do
+     not fire meanwhile. The window needs a button with Modal on as well. ]]
+function CameraController.SetFree(on: boolean)
+	free = on
+end
+
+function CameraController.IsFree(): boolean
+	return free
 end
 
 function CameraController.IsAiming(): boolean
@@ -82,8 +94,8 @@ local function step(dt: number)
 	end
 
 	if UserInputService.MouseEnabled then
-		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
-		UserInputService.MouseIconEnabled = false
+		UserInputService.MouseBehavior = if free then Enum.MouseBehavior.Default else Enum.MouseBehavior.LockCenter
+		UserInputService.MouseIconEnabled = free
 	end
 
 	-- Recoil climbs fast and settles slowly. The stock camera reads its angle

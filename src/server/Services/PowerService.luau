@@ -80,6 +80,10 @@ local function targets(player: Player, aim: Aim, range: number, count: number, l
 	return found
 end
 
+-- PetService aims the same way.
+PowerService.AimOf = aimOf
+PowerService.Targets = targets
+
 local function announce(player: Player, id: string, cooldown: number, body: any)
 	body.Kind = "Cast"
 	body.UserId = player.UserId

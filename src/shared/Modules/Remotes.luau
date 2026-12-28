@@ -160,6 +160,22 @@ Remotes.Definitions = {
 		RefillPerSecond = 6,
 	},
 
+	HatchRequest = {
+		Kind = "Function" :: RemoteKind,
+		Direction = "C->S",
+		Description = "Buys and opens eggs: which egg and how many. The server takes the coins, rolls, and answers with what hatched.",
+		Burst = 3,
+		RefillPerSecond = 1,
+	},
+
+	PetRequest = {
+		Kind = "Event" :: RemoteKind,
+		Direction = "C->S",
+		Description = "Takes a pet along or leaves it behind, by id. Only in the lobby.",
+		Burst = 8,
+		RefillPerSecond = 4,
+	},
+
 	QuestRequest = {
 		Kind = "Function" :: RemoteKind,
 		Direction = "C->S",

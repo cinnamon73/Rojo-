@@ -90,6 +90,7 @@ export type Enemy = {
 	-- See ElementService.
 	Burn: number, BurnBy: Player?, NextBurnAt: number,
 	FrostUntil: number, FrostBy: Player?, Slow: number, Status: number,
+	SolidUntil: number?,
 	Boss: BossBrain.State?, -- see BossBrain
 	Floor: number?, -- its health stops here until its boss's brain says so
 	Open: number?, -- how many times the usual damage it takes just now
@@ -504,7 +505,7 @@ end
 
 --[[ Where its feet will be in a moment, if it keeps going. ]]
 function EnemyService.Ahead(enemy: Enemy, seconds: number): Vector3
-	local go = if enemy.State == "Siege" or enemy.LandAt or enemy.Leap or enemy.Thrown
+	local go = if enemy.State == "Siege" or enemy.LandAt or enemy.Leap or enemy.Thrown or os.clock() < (enemy.SolidUntil or 0)
 		or enemy.Boss and enemy.Boss.Move or enemy.Magic and enemy.Magic.Cast then 0 else speedOf(enemy) * seconds
 	return Vector3.new(enemy.X - math.sin(enemy.Yaw) * go, enemy.Y, enemy.Z - math.cos(enemy.Yaw) * go)
 end
@@ -1586,6 +1587,9 @@ local function step(enemy: Enemy, now: number, dt: number, prey: { Prey })
 	local leap = enemy.Leap
 	if leap then
 		stepLeap(enemy, leap, now, dt, prey)
+		return
+	end
+	if now < (enemy.SolidUntil or 0) then
 		return
 	end
 	if enemy.Magic and SpellBrain.Step(enemy, now, dt, prey, spellTools) then

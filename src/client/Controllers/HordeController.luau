@@ -62,6 +62,7 @@ type Body = {
 	Shape: string, -- which body: its kind, or that and the number of a later stage
 	Muzzle: Attachment?,
 	Dust: ParticleEmitter?, -- made the first time it lands from a leap
+	Ice: BasePart?, -- made the first time it freezes solid
 	Leaping: boolean, -- it may be off the ground
 	Ground: number?, -- set if it died in the air: how high the ground below is
 	FallAfter: number, -- seconds after death that it starts to drop
@@ -196,6 +197,25 @@ end
 local function showStatus(body: Body, bits: number)
 	local burning = bit32.band(bits, ElementConfig.Burning) ~= 0
 	local frozen = bit32.band(bits, ElementConfig.Frozen) ~= 0
+	local solid = bit32.band(bits, ElementConfig.Solid) ~= 0
+	if solid and not body.Ice then
+		local ice = Instance.new("Part")
+		ice.Name = "Ice"
+		ice.Size = body.Hitbox.Size * 1.08 + Vector3.one * 0.4
+		ice.Color = Color3.fromRGB(84, 176, 255)
+		ice.Material = Enum.Material.SmoothPlastic
+		ice.Anchored = true
+		ice.CanCollide, ice.CanQuery, ice.CanTouch, ice.CastShadow = false, false, false, false
+		ice.Parent = body.Model
+		body.Ice = ice
+	end
+	if body.Ice then
+		if body.Ice.Transparency < 1 ~= solid then
+			VFX.Burst(body.Hitbox.Position, body.Ice.Color, 1.2)
+		end
+		body.Ice.Transparency = if solid then 0.45 else 1
+		body.Ice.CFrame = body.Hitbox.CFrame
+	end
 	if burning and not body.Fire then
 		body.Fire = emitter(body, "Fire")
 	end
@@ -213,6 +233,7 @@ end
 local function statusOf(body: Body): number
 	return (if body.Fire and body.Fire.Enabled then ElementConfig.Burning else 0)
 		+ (if body.Frost and body.Frost.Enabled then ElementConfig.Frozen else 0)
+		+ (if body.Ice and body.Ice.Transparency < 1 then ElementConfig.Solid else 0)
 end
 
 --[[ A boss's next stage has a body of its own. It carries on from wherever this one is,
@@ -682,7 +703,12 @@ local function step(dt: number)
 			body.Root.CFrame = CFrame.new(body.Position + Vector3.new(0, body.Lift, 0)) * CFrame.Angles(0, yaw, 0)
 		end
 		-- A boss is big enough to see from further off.
-		Animation.Pose(body.Rigged, if body.Boss then distance * 0.5 else distance, dt)
+		local ice = body.Ice
+		if ice and ice.Transparency < 1 then
+			ice.CFrame = body.Hitbox.CFrame -- and it holds whatever pose it was in
+		else
+			Animation.Pose(body.Rigged, if body.Boss then distance * 0.5 else distance, dt)
+		end
 	end
 
 	for i = #corpses, 1, -1 do

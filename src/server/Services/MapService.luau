@@ -11,6 +11,7 @@
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
 local Workspace = game:GetService("Workspace")
 
 local Logger = require(ReplicatedStorage:WaitForChild("Modules").Logger)
@@ -118,6 +119,12 @@ function MapService.Start()
 		return
 	end
 	started = true
+
+	-- The moon is part of the view too: MoonController hangs it up on each client.
+	local moon = ServerStorage:FindFirstChild("Moon")
+	if moon and not ReplicatedStorage:FindFirstChild("Moon") then
+		moon:Clone().Parent = ReplicatedStorage
+	end
 
 	local world = Workspace:FindFirstChild("World")
 	local village = world and world:FindFirstChild("Village")

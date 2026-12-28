@@ -20,6 +20,7 @@ local Workspace = game:GetService("Workspace")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
 local GameConfig = require(ReplicatedStorage:WaitForChild("Config").GameConfig)
+local PetConfig = require(ReplicatedStorage:WaitForChild("Config").PetConfig)
 local Logger = require(Modules.Logger)
 local Remotes = require(Modules.Remotes)
 
@@ -37,6 +38,13 @@ type Down = { Character: Model, Humanoid: Humanoid, Until: number, Revive: numbe
 local downs: { [Player]: Down } = {}
 -- Just picked up, so not to be knocked straight down again.
 local safeUntil: { [Player]: number } = {}
+
+local saver: ((Player) -> boolean)? = nil
+
+--[[ Asked when a blow would kill. True means they live. ]]
+function HurtService.SetSaver(ask: (Player) -> boolean)
+	saver = ask
+end
 
 function HurtService.IsDown(player: Player): boolean
 	local down = downs[player]
@@ -96,7 +104,10 @@ function HurtService.Hurt(prey: Prey, amount: number, from: Vector3)
 		return
 	end
 	local share = amount / math.max(humanoid.MaxHealth, 1)
-	if amount >= humanoid.Health and friendStanding(player) then
+	if amount >= humanoid.Health and saver and saver(player) then
+		humanoid.Health = humanoid.MaxHealth * PetConfig.RebornHealth
+		safeUntil[player] = os.clock() + config.SafeSeconds
+	elseif amount >= humanoid.Health and friendStanding(player) then
 		putDown(player, humanoid)
 	else
 		humanoid:TakeDamage(amount)

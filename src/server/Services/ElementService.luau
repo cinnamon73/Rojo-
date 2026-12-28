@@ -6,7 +6,8 @@
 	  Burn         damage still to come, dealt a share at a time
 	  BurnBy       who gets the credit
 	  FrostUntil   slowed until then, by Slow (EnemyService does the slowing)
-  FrostBy      who froze it, for team combos (see CombatService)
+	  FrostBy      who froze it, for team combos (see CombatService)
+	  SolidUntil   cannot move or attack at all until then
 
 	Shock has no after-effect, so it lives in CombatService with the hits.
 	Numbers are in ElementConfig, and the upgrades to them in UpgradeConfig.
@@ -33,6 +34,7 @@ local hurt: Hurt
 local function showStatus(enemy: Enemy, now: number)
 	local bits = (if enemy.Burn > 0 then ElementConfig.Burning else 0)
 		+ (if enemy.FrostUntil > now then ElementConfig.Frozen else 0)
+		+ (if (enemy.SolidUntil or 0) > now then ElementConfig.Solid else 0)
 	if bits ~= enemy.Status then
 		enemy.Status = bits
 		EnemyService.PushEvent(EnemyNet.Op.Status, enemy.Id, bits)
@@ -68,6 +70,24 @@ function ElementService.Apply(player: Player, enemy: Enemy, element: string?, da
 	else
 		return
 	end
+	showStatus(enemy, now)
+end
+
+--[[ Freezes one solid: it cannot move or attack. A boss, its hands and a catapult only slow
+     down, and so does something in the middle of a leap. ]]
+function ElementService.Freeze(player: Player, enemy: Enemy, seconds: number)
+	if enemy.Health <= 0 then
+		return
+	end
+	ElementService.Apply(player, enemy, "Frost", 0, 0.6)
+	if enemy.Boss or enemy.Master or enemy.Machine or enemy.Leap or enemy.Thrown then
+		return
+	end
+	local now = os.clock()
+	enemy.SolidUntil = now + seconds
+	enemy.FrostUntil = math.max(enemy.FrostUntil, now + seconds)
+	enemy.LandAt, enemy.LandOn, enemy.Fired = nil, nil, 0 -- whatever blow it was about to land
+	affected[enemy] = true
 	showStatus(enemy, now)
 end
 
