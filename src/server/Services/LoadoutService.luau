@@ -174,6 +174,7 @@ end
 --[[ The gun other players see in your right hand. RigController draws the rest. ]]
 local function showGun(player: Player, state: State)
 	local gun = state.Guns[1]
+	CharacterService.WearClass(player, state.Class) -- first, because it moves the hand
 	if gun then
 		CharacterService.EquipGun(player, gun.Id, gun.Element, #state.Guns == 1)
 	end

@@ -41,7 +41,8 @@ of it has been balanced by real players yet.
 | Classes | Scout, Sheriff, Gunner and Warlock, picked at the start of each run: a first gun, a passive and an F ability |
 | Elements | Guns can come with fire, frost or shock; four spell books, each a gun built round a book, take a gun slot |
 | Upgrades | 24 stacking upgrades; some appear only when they would be useful |
-| Minimap | Round, top left, turns with you: road, buildings, enemies, crystals, teammates and the castle |
+| Your build | Hold Tab: class, guns and what they evolve into, spells, upgrades, pacts and relics |
+| Minimap | Round, top right, turns with you: road, buildings, enemies, crystals, teammates and the castle |
 | Movement | Fast momentum-keeping run, **Shift** sprint, double jump; the Scout holds **F** to grapple |
 | Combat | 9 enemy types that march, chase and siege, each with its own attack; crits, piercing, explosions; quick hits on one enemy add up in one damage number |
 | Enemies | **All 9 sculpted and animated**: Goblin (shoots), Slime (spits goo that slows you), Skeleton (a mage whose skull hunts you until you shoot it), Wolf (leaps at you; shoot it out of the air), Goblin Warrior (SMG bursts), Bone Warlock (three skulls at once, raises helpers, teleports), Boneling (his helpers: they run in and club you), the Catapult (throws goblins over the walls from wave 4 until you destroy it) and the Goblin King. Chasing enemies walk round walls and props |

@@ -379,6 +379,8 @@ function GunController.Start(clientState: any)
 		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
 		-- RunHudController draws health.
 		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Health, false)
+		-- Its key is Tab, and its place is the minimap's. See BuildController.
+		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)
 	end)
 
 	DamageNumbers.Start()

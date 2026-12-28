@@ -1,11 +1,15 @@
 --!strict
 --[[
 	RunHudController — everything on screen about the run: castle, wave, health,
-	ammo, powers, crosshair, the class picker, the card picker and the end screen.
+	ammo, crosshair, the class picker, the level-up choices and the end screen.
+
+	The fight screen is kept bare on purpose; the user asked for it to be as limited
+	as an old console game. Before adding to it, ask whether it belongs on the page
+	you hold Tab for instead (BuildController). Its look is Worn and Theme.Worn.
 
 	In the lobby LobbyController does the talking. Joining a run already under way
 	opens with the classes side by side: a number key picks one.
-	Levelling up shows three cards along the bottom without stopping the fight:
+	Levelling up shows three choices along the bottom without stopping the fight:
 	1, 2 or 3 takes one, or a tap on a touch screen. They wait until you do.
 ]]
 
@@ -22,11 +26,13 @@ local UIModules = Modules:WaitForChild("UI")
 
 local Create = require(UIModules.Create)
 local Theme = require(UIModules.Theme)
+local Worn = require(UIModules.Worn)
+local CharmConfig = require(Config.CharmConfig)
 local ClassConfig = require(Config.ClassConfig)
 local ElementConfig = require(Config.ElementConfig)
 local EnemyConfig = require(Config.EnemyConfig)
-local EvolutionConfig = require(Config.EvolutionConfig)
 local EventConfig = require(Config.EventConfig)
+local EvolutionConfig = require(Config.EvolutionConfig)
 local LairConfig = require(Config.LairConfig)
 local PactConfig = require(Config.PactConfig)
 local RelicConfig = require(Config.RelicConfig)
@@ -38,6 +44,7 @@ local UpgradeConfig = require(Config.UpgradeConfig)
 local VFX = require(Modules.VFX)
 
 local AbilityController = require(script.Parent.AbilityController)
+local BuildController = require(script.Parent.BuildController)
 local CameraController = require(script.Parent.CameraController)
 local GunController = require(script.Parent.GunController)
 local LairController = require(script.Parent.LairController)
@@ -56,13 +63,12 @@ local shownOffer: any = nil
 local shownAt = 0
 local choosing = false
 local choosingRun = 0
-local ownClass = "" -- what the panel above the health bar is drawn for
 local lastLevel = 1
 
 -- Shown during the first wave.
 local CONTROLS = {
-	Keys = "F %s   Shift sprint   Space twice double jump   Right click zoom   R reload   T automatic fire   L stats",
-	Pad = "L1 %s   Push the stick to sprint   A twice double jump   L2 zoom   X reload   Y automatic fire",
+	Keys = "F %s   Shift sprint   Space twice double jump   Right click zoom   R reload   T automatic fire   Hold Tab your build",
+	Pad = "L1 %s   Push the stick to sprint   A twice double jump   L2 zoom   X reload   Y automatic fire   Hold down your build",
 	Touch = "Push the stick to sprint   Jump twice double jump   %s has its own button",
 }
 -- What takes a card, and which. The D-pad's fourth is only for the fourth class.
@@ -74,9 +80,17 @@ local PICKS = {
 local PICK_DELAY = 0.35
 
 local CENTRE = Enum.TextXAlignment.Center
--- Tall enough for a line along the bottom about evolving.
-local CARD_HEIGHT = 114
-local EVOLVED = Color3.fromRGB(255, 205, 80)
+local LOOK = Theme.Worn
+-- The next wave is only counted down when it is this close.
+local WARN_SECONDS = 10
+-- How long turning automatic fire on or off stays on screen.
+local AUTO_SECONDS = 2
+-- One level-up choice.
+local CHOICE_WIDTH, CHOICE_GAP, PICTURE = 300, 14, 104
+-- On a phone the choices go above the health bar instead of beside it, so the
+-- pictures are smaller to stay clear of the crosshair.
+local NARROW, NARROW_PICTURE = 1800, 54
+local LOW, ABOVE_HEALTH = 28, 90
 
 --========================================================================
 -- Pieces
@@ -104,89 +118,78 @@ local function device(): string
 	return "Keys"
 end
 
---[[ A bar with a fill. Returns the fill, to be resized by scale. ]]
-local function bar(name: string, parent: Instance, size: UDim2, position: UDim2, color: Color3): Frame
-	local fill = Create.new("Frame", {
-		Name = "Fill", Size = UDim2.fromScale(1, 1), BackgroundColor3 = color, BorderSizePixel = 0,
-	}, { Create.Corner(Theme.Radius.Small) }) :: Frame
-	Create.new("Frame", {
-		Name = name, Size = size, Position = position, BackgroundColor3 = Theme.Color.Backdrop,
-		BackgroundTransparency = 0.25, BorderSizePixel = 0, Parent = parent,
-	}, { Create.Corner(Theme.Radius.Small), Create.Stroke(Theme.Color.Divider), fill })
-	return fill
-end
-
 local function build()
 	gui = Create.new("ScreenGui", {
 		Name = "RunHud", ResetOnSpawn = false, IgnoreGuiInset = true,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	}) :: ScreenGui
 
-	-- Top: wave and castle.
+	-- Everything but the crosshair is laid out as if on a 1920 by 1080 screen.
+	local sheet = Worn.Sheet(gui, function(width, top)
+		task.defer(function()
+			ui.top.Position = UDim2.fromOffset(52, top + 20)
+			ui.narrow = width < NARROW
+			local up = if ui.narrow then ABOVE_HEALTH else LOW
+			ui.cards.Position = UDim2.new(0.5, 0, 1, -up)
+			ui.cards.Size = UDim2.fromOffset(1060, if ui.narrow then 182 else 232)
+			-- The shadow always reaches the bottom of the screen.
+			ui.cardShade.Position = UDim2.new(0.5, 0, 1, up)
+			ui.cardShade.Size = UDim2.new(1, 160, 1, up + 62)
+		end)
+	end)
+
+	-- Top left: wave and castle.
 	local top = Create.new("Frame", {
-		Name = "Top", Size = UDim2.fromOffset(420, 90), Position = UDim2.new(0.5, -210, 0, 14),
-		BackgroundTransparency = 1, Parent = gui,
+		Name = "Top", Size = UDim2.fromOffset(260, 60), Position = UDim2.fromOffset(52, 78), BackgroundTransparency = 1, Parent = sheet,
 	})
 	ui.top = top
-	ui.wave = text("Wave", top, UDim2.new(1, 0, 0, 28), UDim2.new(), 24, { Font = Theme.Font.Display, TextXAlignment = CENTRE })
-	ui.castleFill = bar("Castle", top, UDim2.new(1, 0, 0, 16), UDim2.fromOffset(0, 34), Color3.fromRGB(90, 190, 255))
-	ui.castleBar = ui.castleFill.Parent
-	ui.castle = text("CastleText", top, UDim2.new(1, 0, 0, 16), UDim2.fromOffset(0, 34), 12, { TextXAlignment = CENTRE, ZIndex = 3 })
-	ui.status = text("Status", top, UDim2.new(1, 0, 0, 20), UDim2.fromOffset(0, 56), 15,
-		{ TextXAlignment = CENTRE, TextColor3 = Theme.Color.TextMuted })
+	ui.wave = Worn.Line("Wave", top, UDim2.new(1, 0, 0, 34), UDim2.new(), 30)
+	ui.castleBar, ui.castleFill = Worn.Bar("Castle", top, 210, 9, UDim2.fromOffset(0, 42), LOOK.Castle)
 
-	-- Under it: the boss, while there is one.
+	-- Top middle: the boss, while there is one.
 	local boss = Create.new("Frame", {
-		Name = "Boss", AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.new(0.44, 0, 0, 50), Position = UDim2.new(0.5, 0, 0, 98),
-		BackgroundTransparency = 1, Visible = false, Parent = gui,
-	}, { Create.new("UISizeConstraint", { MaxSize = Vector2.new(720, 50) }) })
+		Name = "Boss", AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromOffset(480, 60), Position = UDim2.new(0.5, 0, 0, 32),
+		BackgroundTransparency = 1, Visible = false, Parent = sheet,
+	})
 	ui.boss = boss
-	ui.bossName = text("Name", boss, UDim2.new(1, 0, 0, 24), UDim2.new(), 22,
-		{ TextXAlignment = CENTRE, Font = Theme.Font.Display, TextColor3 = Color3.fromRGB(255, 205, 90) })
-	ui.bossFill = bar("Bar", boss, UDim2.new(1, 0, 0, 18), UDim2.fromOffset(0, 27), Color3.fromRGB(214, 52, 44))
+	ui.bossName = Worn.Line("Name", boss, UDim2.new(1, 0, 0, 38), UDim2.new(), 34, { TextXAlignment = CENTRE })
+	local bossBar
+	bossBar, ui.bossFill = Worn.Bar("Bar", boss, 480, 11, UDim2.fromOffset(0, 44), LOOK.Boss)
 	-- Where the king loses his temper, or the others go on to their next stage.
 	ui.bossMarks = {}
 	for i = 1, 2 do
 		ui.bossMarks[i] = Create.new("Frame", {
-			Name = "Mark" .. i, AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromOffset(2, 18), Position = UDim2.new(0.5, 0, 0, 27),
-			BackgroundColor3 = Color3.fromRGB(255, 205, 90), BackgroundTransparency = 0.35, BorderSizePixel = 0, ZIndex = 3, Parent = boss,
+			Name = "Mark" .. i, AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.new(0, 2, 1, 0),
+			BackgroundColor3 = LOOK.Bone, BorderSizePixel = 0, ZIndex = 4, Parent = bossBar,
 		})
 	end
+	-- Under it: the odd word about what is coming.
+	ui.status = Worn.Line("Status", sheet, UDim2.fromOffset(900, 32), UDim2.new(0.5, -450, 0, 104), 26, { TextXAlignment = CENTRE })
 
-	-- Bottom left: health.
-	local left = Create.new("Frame", {
-		Name = "Health", Size = UDim2.fromOffset(260, 44), Position = UDim2.new(0, 20, 1, -64),
-		BackgroundTransparency = 1, Parent = gui,
+	-- Bottom left: health, how far to the next level, and F.
+	local vitals = Create.new("Frame", {
+		Name = "Vitals", Size = UDim2.fromOffset(390, 44), Position = UDim2.new(0, 56, 1, -90), BackgroundTransparency = 1, Parent = sheet,
 	})
-	ui.health = text("Text", left, UDim2.new(1, 0, 0, 22), UDim2.new(), 18)
-	ui.healthFill = bar("Bar", left, UDim2.new(1, 0, 0, 14), UDim2.fromOffset(0, 26), Theme.Color.Positive)
-
-	-- Above it: your class, what its passive is worth now, and F.
-	local class = Create.new("Frame", {
-		Name = "Class", Size = UDim2.fromOffset(260, 66), Position = UDim2.new(0, 20, 1, -138),
-		BackgroundTransparency = 1, Visible = false, Parent = gui,
+	ui.vitals = vitals
+	local _
+	_, ui.healthFill = Worn.Bar("Health", vitals, 300, 17, UDim2.fromOffset(0, 5), LOOK.Health)
+	_, ui.levelFill = Worn.Bar("Level", vitals, 300, 4, UDim2.fromOffset(0, 33), LOOK.Experience)
+	-- A square on its corner that fills from the bottom as F comes back.
+	ui.ability = Create.new("Frame", {
+		Name = "Ability", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(354, 22), Size = UDim2.fromOffset(31, 31),
+		Rotation = 45, BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Parent = vitals,
 	})
-	ui.class = class
-	ui.className = text("Name", class, UDim2.new(1, 0, 0, 20), UDim2.new(), 17, { Font = Theme.Font.Display })
-	ui.classStatus = text("Status", class, UDim2.new(1, 0, 0, 16), UDim2.fromOffset(0, 20), 13,
-		{ TextColor3 = Theme.Color.TextMuted })
-	ui.ability = text("Ability", class, UDim2.new(1, 0, 0, 16), UDim2.fromOffset(0, 40), 14)
-	ui.abilityFill = bar("AbilityBar", class, UDim2.new(1, 0, 0, 6), UDim2.fromOffset(0, 58), Color3.new(1, 1, 1))
+	ui.abilityFill = Create.new("UIGradient", { Rotation = 45, Parent = ui.ability })
+	ui.abilityStroke = Create.Stroke(LOOK.Bone, 2)
+	ui.abilityStroke.Parent = ui.ability
+	ui.abilityKey = Worn.Line("Key", vitals, UDim2.fromOffset(44, 44), UDim2.fromOffset(332, 0), 26, { TextXAlignment = CENTRE, ZIndex = 2 })
 
-	-- Above that: the relics you carry and what they do.
-	ui.relic = text("Relic", gui, UDim2.fromOffset(420, 34), UDim2.new(0, 20, 1, -178), 14, { TextWrapped = true })
-
-	-- And the pacts you have made.
-	ui.pacts = text("Pacts", gui, UDim2.fromOffset(420, 18), UDim2.new(0, 20, 1, -160), 14, { RichText = true })
-
-	-- Ammo and charge are written on the things themselves; see drawTags.
+	-- Ammo is written on the guns themselves; see drawTags.
 	ui.tags = Create.new("Frame", {
-		Name = "Tags", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = gui,
+		Name = "Tags", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = sheet,
 	})
 	ui.gunTags = {}
-	ui.powerTags = {}
-	ui.auto = text("Auto", gui, UDim2.fromOffset(120, 18), UDim2.new(0.5, -60, 0.5, 34), 13,
-		{ TextXAlignment = CENTRE, TextColor3 = Theme.Color.Warning })
+	ui.auto = Worn.Line("Auto", sheet, UDim2.fromOffset(300, 28), UDim2.new(0.5, -150, 0.5, 46), 24, { TextXAlignment = CENTRE })
 
 	-- Crosshair.
 	local cross = Create.new("Frame", {
@@ -225,31 +228,33 @@ local function build()
 		})
 	end
 
-	-- Bottom middle: level.
-	local level = Create.new("Frame", {
-		Name = "Level", Size = UDim2.new(0.36, 0, 0, 34), Position = UDim2.new(0.32, 0, 1, -46),
-		BackgroundTransparency = 1, Parent = gui,
-	})
-	ui.level = text("Text", level, UDim2.new(1, 0, 0, 18), UDim2.new(), 15, { TextXAlignment = CENTRE })
-	ui.levelFill = bar("Bar", level, UDim2.new(1, 0, 0, 10), UDim2.fromOffset(0, 21), Color3.fromRGB(70, 190, 255))
+	ui.prompt = Worn.Line("Prompt", sheet, UDim2.new(1, 0, 0, 30), UDim2.new(0, 0, 1, -160), 24, { TextXAlignment = CENTRE, TextColor3 = LOOK.Dim })
+	ui.banner = Worn.Line("Banner", sheet, UDim2.new(1, 0, 0, 130), UDim2.new(0, 0, 0.2, 0), 58,
+		{ TextXAlignment = CENTRE, TextTransparency = 1, TextStrokeTransparency = 1 })
 
-	ui.prompt = text("Prompt", gui, UDim2.new(1, 0, 0, 26), UDim2.new(0, 0, 1, -82), 16,
-		{ TextXAlignment = CENTRE, TextColor3 = Theme.Color.TextMuted })
-	ui.banner = text("Banner", gui, UDim2.new(1, 0, 0, 60), UDim2.fromScale(0, 0.2), 46,
-		{ TextXAlignment = CENTRE, Font = Theme.Font.Display, TextTransparency = 1, TextStrokeTransparency = 1 })
-
-	-- Cards: low and small, so the fight stays in view.
+	-- Level-up choices: low, and with no boxes, so the fight stays in view.
 	ui.cards = Create.new("Frame", {
-		Name = "Cards", AnchorPoint = Vector2.new(0.5, 1), Size = UDim2.fromOffset(860, 32 + CARD_HEIGHT),
-		Position = UDim2.new(0.5, 0, 1, -58), BackgroundTransparency = 1, Visible = false, ZIndex = 10, Parent = gui,
+		Name = "Cards", AnchorPoint = Vector2.new(0.5, 1), Size = UDim2.fromOffset(1060, 232),
+		Position = UDim2.new(0.5, 0, 1, -LOW), BackgroundTransparency = 1, Visible = false, ZIndex = 10, Parent = sheet,
 	})
-	ui.cardTitle = text("Title", ui.cards, UDim2.new(1, 0, 0, 26), UDim2.new(), 20,
-		{ TextXAlignment = CENTRE, Font = Theme.Font.Display, TextColor3 = Theme.Color.Warning })
+	-- A shadow to read them against, gone before its edges. Only a CanvasGroup can fade both ways.
+	ui.cardShade = Create.new("CanvasGroup", {
+		Name = "Shade", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, LOW), Size = UDim2.new(1, 160, 1, 90),
+		BackgroundTransparency = 1, BorderSizePixel = 0, Parent = ui.cards,
+	}, {
+		Create.new("UIGradient", { Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.3, 0), NumberSequenceKeypoint.new(0.7, 0), NumberSequenceKeypoint.new(1, 1),
+		}) }),
+		Create.new("Frame", { Name = "Dark", Size = UDim2.fromScale(1, 1), BackgroundColor3 = LOOK.Pit, BorderSizePixel = 0 }, {
+			Create.new("UIGradient", { Rotation = 90, Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.35), NumberSequenceKeypoint.new(1, 0.15),
+			}) }),
+		}),
+	})
+	ui.cardTitle = Worn.Line("Title", ui.cards, UDim2.new(1, 0, 0, 30), UDim2.fromOffset(0, -32), 24, { TextXAlignment = CENTRE, ZIndex = 2 })
 	ui.cardRow = Create.new("Frame", {
-		Name = "Row", Size = UDim2.new(1, 0, 0, CARD_HEIGHT), Position = UDim2.fromOffset(0, 32),
-		BackgroundTransparency = 1, Parent = ui.cards,
+		Name = "Row", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 2, Parent = ui.cards,
 	})
-	ui.cardScale = Create.new("UIScale", { Parent = ui.cards })
 
 	-- Class picker: nothing is happening yet, so it can take the whole screen.
 	ui.classes = Create.new("Frame", {
@@ -392,29 +397,85 @@ local function showClasses()
 	ui.classes.Visible = choosing
 end
 
---[[ The line along the bottom of a card: what it could lead to, if anything. ]]
-local function pathOf(card: any): string?
-	local needed = EvolutionConfig.MarkFor(client.Loadout)
-	if card.Kind == "Pact" then
-		return nil
-	elseif card.Kind == "Gun" or card.Kind == "Mark" then
+--[[ Does this card bring one of your guns to where it evolves? ]]
+local function evolves(card: any): boolean
+	if card.Kind == "Evolve" then
+		return true
+	elseif card.Kind == "Mark" then
 		local evolution = EvolutionConfig.For(card.Id)
-		if evolution and EvolutionConfig.CanReach(card.Mark or 1, client.Loadout) then
-			local need = EvolutionConfig.NeedName(evolution)
-			local has = EvolutionConfig.HasNeed(evolution, client.Loadout)
-			return if has and (card.Mark or 1) >= needed then "Then evolves: " .. evolution.Name
-				elseif has then string.format("Mark %d = %s", needed, evolution.Name)
-				else string.format("Mark %d + %s = %s", needed, need, evolution.Name)
-		end
-	elseif card.Kind ~= "Evolve" then
+		return evolution ~= nil and card.Mark >= EvolutionConfig.MarkFor(client.Loadout) and EvolutionConfig.HasNeed(evolution, client.Loadout)
+	elseif card.Kind == "Upgrade" or card.Kind == "Power" then
 		local gun = EvolutionConfig.WaitingFor(card.Id, client.Loadout)
-		if gun and EvolutionConfig.CanReach(gun.Mark, client.Loadout) then
-			local name = (GunConfig.Get(gun.Id) :: GunConfig.Gun).Name
-			return if gun.Mark >= needed then "Evolves your " .. name
-				else string.format("Evolves your %s at Mark %d", name, needed)
-		end
+		return gun ~= nil and gun.Mark >= EvolutionConfig.MarkFor(client.Loadout)
 	end
-	return nil
+	return false
+end
+
+type Choice = { Title: string, Line: string, Mesh: string?, Tint: Color3?, Front: boolean? }
+
+--[[ What a card says: a name, a line, and the model to show. ]]
+local function describe(card: any): Choice
+	if card.Kind == "Pact" then
+		local pact = PactConfig.Get(card.Id) :: PactConfig.Pact
+		return { Title = pact.Name, Line = pact.Blurb }
+	elseif card.Kind == "Evolve" then
+		return {
+			Title = GunConfig.NameOf(card.Id, card.Element), Line = (GunConfig.Get(card.Id) :: GunConfig.Gun).Blurb,
+			Mesh = card.Id, Tint = GunConfig.ColorOf(card.Id, card.Element),
+		}
+	elseif card.Kind == "Gun" or card.Kind == "Mark" then
+		local gun = GunConfig.Get(card.Id) :: GunConfig.Gun
+		local element = ElementConfig.Get(card.Element)
+		local title, line = GunConfig.NameOf(card.Id, card.Element), gun.Blurb
+		if card.Kind == "Mark" then
+			line = string.format("Mark %d, +%d%% damage", card.Mark, GunConfig.DamagePerMark * 100)
+		else
+			if PactConfig.Rule(client.Loadout, "DoubleGuns") and #client.Loadout.Guns < GunConfig.MaxGuns - 1 then
+				title ..= " x2"
+			end
+			-- A book's own words already say what its element does.
+			if element and not gun.Element then
+				line = element.Blurb
+			end
+		end
+		return { Title = title, Line = line, Mesh = card.Id, Tint = GunConfig.ColorOf(card.Id, card.Element) }
+	elseif card.Kind == "Power" then
+		local power = PowerConfig.Get(card.Id) :: PowerConfig.Power
+		local line = power.Blurb
+		if card.Mark > 1 then
+			line = string.format("Mark %d, +%d%% damage", card.Mark, PowerConfig.DamagePerMark * 100)
+				.. (if card.Mark == 3 or card.Mark == 5 then ", and one more each time" else "")
+		end
+		return { Title = power.Name, Line = line, Mesh = power.Thrown }
+	end
+	local upgrade = UpgradeConfig.Get(card.Id) :: UpgradeConfig.Upgrade
+	return { Title = upgrade.Name, Line = upgrade.Blurb, Mesh = CharmConfig.MeshOf(card.Id), Front = true }
+end
+
+--[[ A model on its own, filling the picture. Trinkets are made to be seen from the front, guns side on. ]]
+local function picture(choice: Choice, parent: Instance)
+	local size = Vector2.new(190, if ui.narrow then NARROW_PICTURE else PICTURE)
+	local viewport = Create.new("ViewportFrame", {
+		Name = "Picture", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0), Size = UDim2.fromOffset(size.X, size.Y),
+		BackgroundTransparency = 1, Ambient = Color3.fromRGB(150, 146, 140), LightColor = Color3.fromRGB(255, 244, 226),
+		LightDirection = Vector3.new(-1, -1, -0.6), Parent = parent,
+	}) :: ViewportFrame
+	local model = Instance.new("Model")
+	for _, part in ipairs(GunMeshes.Copy(choice.Mesh :: string, 1, CFrame.identity, choice.Tint)) do
+		part.Anchored = true
+		part.Parent = model
+	end
+	model.Parent = viewport
+
+	local centre, extents = model:GetBoundingBox()
+	local camera = Instance.new("Camera")
+	camera.FieldOfView = 20
+	local from = if choice.Front then Vector3.new(0.3, 0.2, 1).Unit else Vector3.new(1, 0.2, -0.2).Unit
+	local across = if choice.Front then extents.X + extents.Z * 0.3 else extents.Z + extents.X * 0.2
+	local reach = math.max(extents.Y * 1.1, across * size.Y / size.X) / 2 / math.tan(math.rad(10))
+	camera.CFrame = CFrame.lookAt(centre.Position + from * (reach * 1.06 + extents.Magnitude / 4), centre.Position)
+	camera.Parent = viewport
+	viewport.CurrentCamera = camera
 end
 
 local function drawCards(offer: { any })
@@ -422,97 +483,40 @@ local function drawCards(offer: { any })
 		child:Destroy()
 	end
 
-	local width, gap = 276, 14
-	local total = #offer * width + (#offer - 1) * gap
+	-- Pacts have no picture and more to say.
+	local pacts = offer[1].Kind == "Pact"
+	local width = if pacts then CHOICE_WIDTH + 30 else CHOICE_WIDTH
+	local below = if pacts then 40 else (if ui.narrow then NARROW_PICTURE else PICTURE) + 4
+	local total = #offer * width + (#offer - 1) * CHOICE_GAP
+	local keys = if device() == "Pad" then { "Left", "Up", "Right" } else { "1", "2", "3" }
 	for index, card in ipairs(offer) do
-		local title, blurb, tag, color
-		local picture: string?, tint: Color3? = nil, nil
-		local evolves = card.Kind == "Evolve"
-		local pact = if card.Kind == "Pact" then PactConfig.Get(card.Id) else nil
-		if pact then
-			title, blurb, color, tag = pact.Name, pact.Blurb, pact.Color, "PACT  " .. (if pact.Rules then "CHANGES THE RULES" else "FOR THE WHOLE RUN")
-		elseif evolves then
-			title, blurb = GunConfig.NameOf(card.Id, card.Element), (GunConfig.Get(card.Id) :: GunConfig.Gun).Blurb
-			color, picture, tag = EVOLVED, card.Id, "EVOLUTION"
-			tint = GunConfig.ColorOf(card.Id, card.Element)
-		elseif card.Kind == "Gun" or card.Kind == "Mark" then
-			local gun = GunConfig.Get(card.Id) :: GunConfig.Gun
-			local element = ElementConfig.Get(card.Element)
-			title, color = GunConfig.NameOf(card.Id, card.Element), GunConfig.ColorOf(card.Id, card.Element)
-			blurb, picture, tint = gun.Blurb, card.Id, color
-			if card.Kind == "Mark" then
-				tag = "MARK " .. card.Mark
-				blurb = string.format("One you carry gets stronger: +%d%% damage", GunConfig.DamagePerMark * 100)
-			else
-				local have = 0
-				for _, owned in ipairs(client.Loadout.Guns) do
-					have += if owned.Id == card.Id then 1 else 0
-				end
-				if PactConfig.Rule(client.Loadout, "DoubleGuns") and #client.Loadout.Guns < GunConfig.MaxGuns - 1 then
-					title ..= " x2"
-				end
-				tag = if have > 0 then "ANOTHER ONE" elseif gun.Book then "SPELL BOOK" else "NEW GUN"
-				if element then
-					tag ..= "  " .. element.Name
-					-- A book's own words already say what it does.
-					blurb = if gun.Element then blurb else element.Blurb
-				end
-			end
-		elseif card.Kind == "Power" then
-			local power = PowerConfig.Get(card.Id) :: PowerConfig.Power
-			title, blurb, color, picture = power.Name, power.Blurb, power.Color, power.Thrown
-			if card.Mark > 1 then
-				tag = "MARK " .. card.Mark
-				blurb = string.format("+%d%% damage", PowerConfig.DamagePerMark * 100)
-					.. (if card.Mark == 3 or card.Mark == 5 then ", and one more each time" else "")
-			else
-				tag = "FIRES BY ITSELF"
-			end
-		else
-			local upgrade = UpgradeConfig.Get(card.Id) :: UpgradeConfig.Upgrade
-			title, blurb, color = upgrade.Name, upgrade.Blurb, upgrade.Color
-			tag = string.format("UPGRADE  %d/%d", (client.Loadout.Upgrades[card.Id] or 0) + 1, upgrade.Max)
-		end
-
+		local choice = describe(card)
 		local button = Create.new("TextButton", {
-			Name = "Card" .. index, Text = "", AutoButtonColor = true, BorderSizePixel = 0,
-			Size = UDim2.fromOffset(width, CARD_HEIGHT),
-			Position = UDim2.new(0.5, -total / 2 + (index - 1) * (width + gap), 0, 0),
-			BackgroundColor3 = Theme.Color.Panel, BackgroundTransparency = 0.12, Parent = ui.cardRow,
-		}, { Create.Corner(Theme.Radius.Medium), Create.Stroke(if evolves then EVOLVED else color, if evolves then 4 else 2, if evolves then 0 else 0.2) }) :: TextButton
-
-		local left = 58
-		if picture then
-			left = 114
-			preview(picture, button, tint)
-		else
-			Create.new("Frame", {
-				Size = UDim2.fromOffset(24, 24), Position = UDim2.fromOffset(18, 36), Rotation = 45,
-				BackgroundColor3 = color, BorderSizePixel = 0, Parent = button,
-			}, { Create.Corner(Theme.Radius.Small) })
+			Name = "Card" .. index, Text = "", BackgroundTransparency = 1, Size = UDim2.new(0, width, 1, 0),
+			Position = UDim2.new(0.5, -total / 2 + (index - 1) * (width + CHOICE_GAP), 0, 0), Parent = ui.cardRow,
+		}) :: TextButton
+		if choice.Mesh and GunMeshes.Has(choice.Mesh) then
+			picture(choice, button)
 		end
-		local wide = UDim2.new(1, -left - 8, 0, 20)
-		text("Tag", button, wide, UDim2.fromOffset(left, 8), 12, { TextColor3 = color }).Text = tag
+		local title = choice.Title
+		if keys[index] and device() ~= "Touch" then
+			title = string.format('<font color="#%s">%s.</font> %s', LOOK.Dim:ToHex(), keys[index], title)
+		end
 		-- "Charged Siege Cannon" is longer than there is room for at full size.
-		text("Title", button, wide, UDim2.fromOffset(left, 26), 18, { TextScaled = true }).Text = title
-		text("Blurb", button, UDim2.new(1, -left - 8, 0, if pact then 60 else 38), UDim2.fromOffset(left, 49), 13, {
-			Font = Theme.Font.Medium, TextColor3 = Theme.Color.TextMuted, TextWrapped = true,
-			TextYAlignment = Enum.TextYAlignment.Top,
-		}).Text = blurb
-		local path = pathOf(card)
-		if path then
-			text("Path", button, UDim2.new(1, -16, 0, 15), UDim2.fromOffset(8, CARD_HEIGHT - 21), 13, {
-				TextColor3 = EVOLVED, TextScaled = true, TextXAlignment = CENTRE,
-			}).Text = path
-		end
-		text("Key", button, UDim2.fromOffset(30, 24), UDim2.new(1, -34, 0, 6), 20, {
-			Font = Theme.Font.Display, TextXAlignment = CENTRE,
-		}).Text = tostring(index)
+		local name = Worn.Line("Title", button, UDim2.new(1, 0, 0, 40), UDim2.fromOffset(0, below), 33, {
+			Text = title, TextXAlignment = CENTRE, TextColor3 = if evolves(card) then LOOK.Gold else LOOK.Bright, TextScaled = true,
+		})
+		Create.new("UITextSizeConstraint", { MaxTextSize = 33, Parent = name })
+		Worn.Line("Line", button, UDim2.new(1, -12, 0, 130), UDim2.fromOffset(6, below + 42), 22, {
+			Text = choice.Line, TextXAlignment = CENTRE, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true,
+		})
 
 		button.Activated:Connect(function()
 			choose(index)
 		end)
 	end
+	ui.cardRow.Position = UDim2.fromOffset(0, 18)
+	TweenService:Create(ui.cardRow, Theme.Tween.Normal, { Position = UDim2.new() }):Play()
 end
 
 local function showOffer()
@@ -545,13 +549,10 @@ local function drawRun()
 
 	-- Nothing to defend in the lobby.
 	local fighting = phase ~= "Lobby" and phase ~= "Waiting"
-	ui.castle.Visible = fighting
-	ui.castleBar.Visible = fighting
-	ui.castle.Text = string.format("CASTLE WARD  %d / %d", math.ceil(health), max)
+	ui.vitals.Visible = fighting
 	ui.castleFill.Size = UDim2.fromScale(math.clamp(health / max, 0, 1), 1)
-	ui.castleFill.BackgroundColor3 = Theme.Color.Negative:Lerp(Color3.fromRGB(90, 190, 255), math.clamp(health / max, 0, 1))
-	ui.wave.Text = if not fighting then "" elseif runState:GetAttribute("Horde") and (runState:GetAttribute("Boss") or "") ~= "" then string.format("WAVE %d  THE %s", wave, string.upper(runState:GetAttribute("Boss"))) else "WAVE " .. wave
-	ui.wave.TextColor3 = if runState:GetAttribute("Horde") then Theme.Color.Warning else Theme.Color.Text
+	ui.castleFill.BackgroundColor3 = LOOK.Health:Lerp(LOOK.Castle, math.clamp(health / max * 2, 0, 1))
+	ui.wave.Text = "Wave " .. wave
 
 	local boss, angry = runState:GetAttribute("Boss") or "", runState:GetAttribute("BossAngry") == true
 	local bossHealth, kind = runState:GetAttribute("BossHealth") or 0, runState:GetAttribute("BossKind") or ""
@@ -563,20 +564,19 @@ local function drawRun()
 		bossHealth, kind = runState:GetAttribute("LairHealth") or 0, lair.Boss
 	end
 	ui.boss.Visible = boss ~= "" and phase == "Wave"
-	ui.bossName.Text = string.upper(boss) .. (if angry then "  ENRAGED" else "")
+	ui.bossName.Text = "The " .. boss
+	ui.bossName.TextColor3 = if angry then LOOK.Ember else LOOK.Bone
 	ui.bossFill.Size = UDim2.fromScale(math.clamp(bossHealth, 0, 1), 1)
-	ui.bossFill.BackgroundColor3 = if angry then Color3.fromRGB(255, 96, 30) else Color3.fromRGB(214, 52, 44)
+	ui.bossFill.BackgroundColor3 = if angry then LOOK.Angry else LOOK.Boss
 	local definition = EnemyConfig.Get(kind)
 	local stages = definition and definition.Boss and (definition.Boss :: any).Stages or { 0.5 }
 	for i, mark in ipairs(ui.bossMarks) do
 		mark.Visible = stages[i] ~= nil and bossHealth > stages[i]
-		mark.Position = UDim2.new(stages[i] or 0, 0, 0, 27)
+		mark.Position = UDim2.fromScale(stages[i] or 0, 0)
 	end
 
-	local level = runState:GetAttribute("Level") or 1
 	local experience = runState:GetAttribute("Experience") or 0
 	local needed = math.max(runState:GetAttribute("ExperienceNeeded") or 1, 1)
-	ui.level.Text = "LEVEL " .. level
 	ui.levelFill.Size = UDim2.fromScale(math.clamp(experience / needed, 0, 1), 1)
 
 	ui.ended.Visible = phase == "Ended"
@@ -587,19 +587,36 @@ end
 
 type Tag = { Frame: Frame, Text: TextLabel, Fill: Frame }
 
---[[ A small number with a bar under it, centred on a point. ]]
-local function makeTag(name: string, color: Color3): Tag
+--[[ A small number, or a thin line in its place while reloading, centred on a point. ]]
+local function makeTag(name: string): Tag
 	local frame = Create.new("Frame", {
-		Name = name, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(46, 24),
+		Name = name, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(60, 40),
 		BackgroundTransparency = 1, Parent = ui.tags,
 	}) :: Frame
-	local label = text("Text", frame, UDim2.new(1, 0, 0, 17), UDim2.new(), 16, {
-		TextXAlignment = CENTRE, Font = Theme.Font.Display, TextStrokeTransparency = 0.25,
-	})
-	return { Frame = frame, Text = label, Fill = bar("Bar", frame, UDim2.new(1, 0, 0, 5), UDim2.fromOffset(0, 18), color) }
+	local label = Worn.Line("Text", frame, UDim2.fromScale(1, 1), UDim2.new(), 36, { TextXAlignment = CENTRE })
+	local fill = Create.new("Frame", {
+		Name = "Reload", Position = UDim2.new(0, 0, 0.5, -2), Size = UDim2.new(0, 0, 0, 4),
+		BackgroundColor3 = LOOK.Bone, BorderSizePixel = 0, Parent = frame,
+	}, { Create.Stroke(LOOK.Pit, 1, 0.3) }) :: Frame
+	return { Frame = frame, Text = label, Fill = fill }
 end
 
---[[ Ammo on each gun and charge under each power, wherever they are on screen. ]]
+--[[ How far down a number may go at `across` before it would sit on the controls line.
+     Both are shares of the screen. ]]
+local function lowest(across: number): number
+	local line, all = ui.prompt :: TextLabel, ui.tags :: Frame
+	local size = all.AbsoluteSize
+	if line.Text == "" or size.X <= 0 or size.Y <= 0 then
+		return 0.965
+	end
+	local middle = line.AbsolutePosition.X + line.AbsoluteSize.X / 2 - all.AbsolutePosition.X
+	if math.abs(across * size.X - middle) > line.TextBounds.X / 2 + 24 then
+		return 0.965
+	end
+	return math.min((line.AbsolutePosition.Y - all.AbsolutePosition.Y - 12) / size.Y, 0.965)
+end
+
+--[[ Ammo on each gun, wherever it is on screen. ]]
 local function drawTags(hidden: boolean)
 	ui.tags.Visible = not hidden
 	local guns = GunController.GetGuns()
@@ -607,7 +624,7 @@ local function drawTags(hidden: boolean)
 		local gun = guns[slot]
 		local tag: Tag? = ui.gunTags[slot]
 		if gun and not tag then
-			tag = makeTag("Gun" .. slot, Color3.new(1, 1, 1))
+			tag = makeTag("Gun" .. slot)
 			ui.gunTags[slot] = tag
 		end
 		if tag then
@@ -615,71 +632,66 @@ local function drawTags(hidden: boolean)
 			tag.Frame.Visible = at ~= nil
 			if gun and at then
 				-- Never pushed off the edge by zooming or a narrow screen.
-				tag.Frame.Position = UDim2.fromScale(math.clamp(at.X, 0.03, 0.97), math.clamp(at.Y, 0.05, 0.965))
+				tag.Frame.Position = UDim2.fromScale(math.clamp(at.X, 0.03, 0.97), math.clamp(at.Y, 0.05, lowest(at.X)))
 				-- One that never runs out has nothing to count.
 				local endless = (GunConfig.Get(gun.Id) :: GunConfig.Gun).Endless
 				tag.Text.Text = if gun.Reload or endless then "" else tostring(gun.Ammo)
-				tag.Text.TextColor3 = if gun.Ammo <= gun.Magazine * 0.25 then Theme.Color.Negative else Theme.Color.Text
-				tag.Fill.BackgroundColor3 = if gun.Reload then Theme.Color.Warning else GunConfig.ColorOf(gun.Id, gun.Element)
-				tag.Fill.Size = UDim2.fromScale(gun.Reload or gun.Ammo / gun.Magazine, 1)
-			end
-		end
-	end
-
-	for _, id in ipairs(PowerConfig.Order) do
-		local at = ViewModelController.PowerLabel(id)
-		local tag: Tag? = ui.powerTags[id]
-		if at and not tag then
-			tag = makeTag(id, (PowerConfig.Get(id) :: PowerConfig.Power).Color)
-			ui.powerTags[id] = tag
-		end
-		if tag then
-			tag.Frame.Visible = at ~= nil
-			if at then
-				tag.Frame.Position = UDim2.fromScale(math.clamp(at.X, 0.03, 0.97), math.clamp(at.Y, 0.05, 0.965))
-				tag.Fill.Size = UDim2.fromScale(ViewModelController.Charge(id), 1)
+				tag.Text.TextColor3 = if gun.Ammo <= gun.Magazine * 0.25 then LOOK.Ember else LOOK.Bone
+				tag.Fill.Visible = gun.Reload ~= nil
+				tag.Fill.Size = UDim2.new(gun.Reload or 0, 0, 0, 4)
 			end
 		end
 	end
 end
 
---[[ Your class, what its passive adds up to right now, and F. ]]
-local function drawClass()
+local ABILITY_KEYS = { Keys = "F", Pad = "L1", Touch = "" }
+local shownCharge = -1
+
+--[[ F: full and bright when it is ready, gold while it runs. ]]
+local function drawAbility()
 	local class = ClassConfig.Get(client.Loadout.Class)
-	ui.class.Visible = class ~= nil and not choosing
+	ui.ability.Visible = class ~= nil
+	ui.abilityKey.Visible = class ~= nil
 	if not class then
 		return
 	end
-	if ownClass ~= class.Id then
-		ownClass = class.Id
-		ui.className.Text = string.upper(class.Name)
-		ui.className.TextColor3 = class.Color
-	end
-	ui.classStatus.Text = class.Status(client.Stats, client.Loadout)
 	local active, charge = AbilityController.Active(), AbilityController.Charge()
-	ui.ability.Text = "F  " .. string.upper(class.Ability.Name)
-	ui.ability.TextColor3 = if active > 0 or charge >= 1 then Theme.Color.Text else Theme.Color.TextMuted
-	ui.abilityFill.BackgroundColor3 = if active > 0 then Theme.Color.Warning else class.Color
-	ui.abilityFill.Size = UDim2.fromScale(if active > 0 then active else charge, 1)
+	local ready = active > 0 or charge >= 1
+	ui.abilityKey.Text = ABILITY_KEYS[device()]
+	ui.abilityKey.TextColor3 = if ready then LOOK.Bright else LOOK.Dim
+	ui.abilityStroke.Color = if active > 0 then LOOK.Gold elseif ready then LOOK.Bone else LOOK.Metal
+	-- A gradient is rebuilt to change it, so only when it would show.
+	local share = math.clamp(math.floor((if active > 0 then active else charge) * 50) / 50, 0, 1)
+	if share ~= shownCharge then
+		shownCharge = share
+		local full, edge = Color3.fromRGB(158, 112, 46), math.clamp(1 - share, 0.001, 0.998)
+		ui.abilityFill.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, LOOK.Dark), ColorSequenceKeypoint.new(edge, if share >= 1 then full else LOOK.Dark),
+			ColorSequenceKeypoint.new(edge + 0.001, if share <= 0 then LOOK.Dark else full), ColorSequenceKeypoint.new(1, if share <= 0 then LOOK.Dark else full),
+		})
+	end
 end
+
+local autoWas = false
+local autoUntil = 0
 
 local hookCheckAt = 0
 
 local function step()
 	local now = os.clock()
 
-	-- Status line: the countdown needs a clock, not just attribute changes.
+	-- The countdown needs a clock, not just attribute changes.
 	local phase = runState:GetAttribute("Phase")
 	local endsAt = runState:GetAttribute("PhaseEndsAt") or 0
-	if phase == "Wave" then
-		ui.status.Text = string.format("%s%d enemies   next wave in %d",
-			if (runState:GetAttribute("Relief") or 0) > 0 then "The horde falters   " else "", runState:GetAttribute("Remaining") or 0, math.max(math.ceil(endsAt - Workspace:GetServerTimeNow()), 0))
-	elseif phase == "Starting" and endsAt > 0 then
-		ui.status.Text = string.format("Keep them out of the castle. They are coming in %d", math.max(math.ceil(endsAt - Workspace:GetServerTimeNow()), 0))
-	else
-		ui.status.Text = ""
-	end
-	drawClass()
+	local left = math.max(math.ceil(endsAt - Workspace:GetServerTimeNow()), 0)
+	ui.status.Text = if phase == "Starting" and endsAt > 0 then string.format("Keep them out of the castle. They are coming in %d", left)
+		elseif phase ~= "Wave" then ""
+		elseif (runState:GetAttribute("Relief") or 0) > 0 then "The horde falters"
+		elseif left > 0 and left <= WARN_SECONDS then string.format("Next wave in %d", left)
+		else ""
+	drawAbility()
+	-- The page is written over this corner.
+	ui.top.Visible = ui.vitals.Visible and not BuildController.IsOpen()
 	if LairController.Inside() ~= wasInside then
 		drawRun()
 	end
@@ -690,11 +702,14 @@ local function step()
 	if humanoid then
 		health, max = humanoid.Health, math.max(humanoid.MaxHealth, 1)
 	end
-	ui.health.Text = string.format("%d / %d", math.ceil(health), math.floor(max))
 	ui.healthFill.Size = UDim2.fromScale(math.clamp(health / max, 0, 1), 1)
 
-	drawTags(phase == "Ended" or health <= 0)
-	ui.auto.Text = if GunController.IsAutomatic() then (if device() == "Keys" then "AUTO FIRE  (T)" else "AUTO FIRE") else ""
+	drawTags(phase == "Ended" or health <= 0 or BuildController.IsOpen())
+	local auto = GunController.IsAutomatic()
+	if auto ~= autoWas then
+		autoWas, autoUntil = auto, now + AUTO_SECONDS
+	end
+	ui.auto.Text = if now >= autoUntil then "" elseif auto then "Automatic fire" else "Automatic fire off"
 
 	ui.cross.Visible = phase ~= "Ended" and not choosing
 	local aiming = CameraController.IsAiming()
@@ -720,11 +735,8 @@ local function step()
 	local picks = client.Loadout.Picks
 	local first = client.Loadout.Offer and client.Loadout.Offer[1]
 	local dealing = first ~= nil and first.Kind == "Pact"
-	ui.cardTitle.Text = if dealing then "MAKE A PACT   it lasts the whole run"
-		elseif picks > 1 then string.format("LEVEL UP   take a card   (%d waiting)", picks) else "LEVEL UP   take a card"
-	if device() == "Pad" then
-		ui.cardTitle.Text ..= "   (D-pad left, up, right)"
-	end
+	ui.cardTitle.Text = if dealing then "Make a pact. It lasts the whole run."
+		elseif picks > 1 then string.format("%d more after this", picks - 1) else ""
 	local class = ClassConfig.Get(client.Loadout.Class)
 	local help = class and runState:GetAttribute("Wave") == 1 and phase ~= "Ended" and not ui.cards.Visible
 	ui.prompt.Text = if class and help then string.format(CONTROLS[device()], if device() == "Touch" then class.Ability.Name else string.lower(class.Ability.Name)) else ""
@@ -751,8 +763,9 @@ local bannerToken = 0
 local function banner(message: string, color: Color3)
 	bannerToken += 1
 	local token = bannerToken
-	ui.banner.Text = message
-	ui.banner.TextColor3 = color
+	ui.banner.Text = Worn.Calm(message)
+	-- Colours made for the old look are softened towards this one.
+	ui.banner.TextColor3 = color:Lerp(LOOK.Bone, 0.35)
 	TweenService:Create(ui.banner, TweenInfo.new(0.15), { TextTransparency = 0, TextStrokeTransparency = 0.4 }):Play()
 	task.delay(1.6, function()
 		if token == bannerToken then
@@ -769,7 +782,7 @@ local function noticeEvolved()
 	for slot, owned in ipairs(client.Loadout.Guns) do
 		local gun = GunConfig.Get(owned.Id)
 		if gun and gun.Base and lastGuns[slot] ~= owned.Id then
-			banner(string.upper(gun.Name), EVOLVED)
+			banner(gun.Name, LOOK.Gold)
 			VFX.Sound("LevelUp", Workspace.CurrentCamera)
 		end
 	end
@@ -784,19 +797,10 @@ local toldRelics = 0
 
 local function noticeRelic()
 	local relics: { string } = client.Loadout.Relics or {}
-	local lines = {}
-	for _, id in ipairs(relics) do
-		local relic = RelicConfig.Get(id)
-		if relic then
-			table.insert(lines, string.upper(relic.Name) .. "\n" .. relic.Short)
-			ui.relic.TextColor3 = relic.Color
-		end
-	end
-	ui.relic.Text = table.concat(lines, "\n")
 	if #relics > toldRelics then
 		local relic = RelicConfig.Get(relics[#relics])
 		if relic then
-			banner(string.upper(relic.Name), relic.Color)
+			banner(relic.Name .. "\n" .. relic.Short, relic.Color)
 			VFX.Sound("LevelUp", Workspace.CurrentCamera)
 		end
 	end
@@ -808,20 +812,10 @@ local toldPacts = 0
 
 local function noticePact()
 	local pacts: { string } = client.Loadout.Pacts or {}
-	local names = {}
-	for _, id in ipairs(pacts) do
-		local pact = PactConfig.Get(id)
-		if pact then
-			table.insert(names, string.format('<font color="#%s">%s</font>', pact.Color:ToHex(), string.upper(pact.Name)))
-		end
-	end
-	ui.pacts.Text = table.concat(names, "   ")
-	-- Above the relics, if there are any.
-	ui.pacts.Position = UDim2.new(0, 20, 1, if ui.relic.Text == "" then -160 else -198)
 	if #pacts > toldPacts then
 		local pact = PactConfig.Get(pacts[#pacts])
 		if pact then
-			banner(string.upper(pact.Name), pact.Color)
+			banner(pact.Name, pact.Color)
 			VFX.Sound("LevelUp", Workspace.CurrentCamera)
 		end
 	end
@@ -959,7 +953,6 @@ function RunHudController.Start(clientState: any)
 	GunController.HitConfirmed:Connect(showHit)
 
 	local function rescale()
-		ui.cardScale.Scale = math.clamp(gui.AbsoluteSize.X / 900, 0.55, 1)
 		ui.classBox.Fit.Scale = math.clamp(math.min(gui.AbsoluteSize.X / 1320, gui.AbsoluteSize.Y / 470), 0.4, 1.25)
 	end
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(rescale)

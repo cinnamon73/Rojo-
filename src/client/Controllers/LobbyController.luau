@@ -2,8 +2,8 @@
 --[[
 	LobbyController — brings the lobby island to life on your screen.
 
-	The island is in the place (Workspace.LobbyIsland). This adds what moves: the gun
-	over each class shrine, the portal, and the dais that
+	The island is in the place (Workspace.LobbyIsland). This adds what moves: the
+	class on each shrine, or just its gun until ClassPublisher has uploaded the bodies, the portal, and the dais that
 	lights up as people get ready. Walking up to a shrine asks to be that class, and so
 	does its number key. It also covers the screen while you travel. LobbyService and
 	LoadoutService decide everything.
@@ -20,6 +20,8 @@ local Modules = ReplicatedStorage:WaitForChild("Modules")
 local Config = ReplicatedStorage:WaitForChild("Config")
 local UIModules = Modules:WaitForChild("UI")
 
+local ClassBody = require(Modules.ClassBody)
+local ClassBodyConfig = require(Config.ClassBodyConfig)
 local ClassConfig = require(Config.ClassConfig)
 local Create = require(UIModules.Create)
 local GunConfig = require(Config.GunConfig)
@@ -40,9 +42,18 @@ local VEIL, VEIL_READY = Color3.fromRGB(92, 58, 190), Color3.fromRGB(70, 190, 13
 local GEMS = 5
 local GUN_LENGTH = 4.6 -- every gun is shown about this big
 local GUN_HEIGHT = 3.6
+local STEP = -0.65 -- the top of a shrine's step, from its place in LobbyConfig
+local FIGURE = 1.65 -- how much bigger than a player the class on a shrine is
+local SIGN = 11.4 -- the middle of a shrine's sign, clear of the tallest hat
 
 type Stand = {
 	Class: string, Base: Vector3, Color: Color3, Light: PointLight, Tag: TextLabel,
+	Gun: { { Part: BasePart, Offset: CFrame } },
+	Figure: Figure?,
+}
+-- The class itself, standing there with its gun.
+type Figure = {
+	At: CFrame, Skin: BasePart?, Bones: { [string]: Bone }, Pieces: { { Part: BasePart, Limb: string, Offset: CFrame } },
 	Gun: { { Part: BasePart, Offset: CFrame } },
 }
 
@@ -103,10 +114,59 @@ local function sign(at: Vector3, size: Vector2, far: number, panel: boolean?): (
 	end
 end
 
+--[[ Stands the class on its shrine, once its body and gun are here. False until then. ]]
+local function pose(stand: Stand): boolean
+	local hold = ClassBodyConfig.Stands[stand.Class]
+	local body = ClassBody.Find(ReplicatedStorage, stand.Class)
+	if stand.Figure or not body or not hold or not GunMeshes.Has(hold.Gun) then
+		return stand.Figure ~= nil
+	end
+	local feet = stand.Base + Vector3.new(0, STEP, 0)
+	local middle = LobbyConfig.Origin + Vector3.new(0, 0, 14) -- they look in at you
+	local figure: Figure = {
+		At = CFrame.lookAt(feet, Vector3.new(middle.X, feet.Y, middle.Z)), Skin = nil, Bones = {}, Pieces = {}, Gun = {},
+	}
+	local copy = body:Clone()
+	copy.Name = stand.Class .. "Figure"
+	copy:ScaleTo(FIGURE) -- the bones too, which changing Size would leave behind
+	for _, piece in ipairs(copy:GetChildren()) do
+		if piece:IsA("BasePart") then
+			local offset = CFrame.new((piece:GetAttribute("Offset") :: Vector3) * FIGURE)
+			if piece.Name == "Skin" then
+				figure.Skin, figure.Bones = piece, ClassBody.Bones(piece)
+				piece.CFrame = figure.At * offset
+			else
+				table.insert(figure.Pieces, { Part = piece, Limb = piece:GetAttribute("Limb") :: string, Offset = offset })
+			end
+		end
+	end
+	copy.Parent = folder
+	for _, piece in ipairs(GunMeshes.Copy(hold.Gun, hold.GunSize * FIGURE, CFrame.identity)) do
+		table.insert(figure.Gun, { Part = piece, Offset = piece.CFrame })
+		piece.Anchored = true
+		piece.CanCollide = false
+		piece.CanQuery = false
+		piece.CanTouch = false
+		piece.Parent = copy
+	end
+	-- So you walk up to them and not into them.
+	local solid = part("Solid", Color3.new(), Enum.Material.SmoothPlastic, 1)
+	solid.Size = Vector3.new(2.4, 5.4, 2.4) * FIGURE
+	solid.CFrame = figure.At * CFrame.new(0, 2.7 * FIGURE, 0)
+	solid.CanCollide = true
+	-- The gun is in their hands now.
+	for _, piece in ipairs(stand.Gun) do
+		piece.Part:Destroy()
+	end
+	table.clear(stand.Gun)
+	stand.Figure = figure
+	return true
+end
+
 --[[ Puts the class's gun over its stand, once its model is here. ]]
 local function hang(stand: Stand)
 	local class = ClassConfig.Get(stand.Class) :: ClassConfig.Class
-	if #stand.Gun > 0 or not GunMeshes.Has(class.Gun) then
+	if pose(stand) or #stand.Gun > 0 or not GunMeshes.Has(class.Gun) then
 		return
 	end
 	local low, high = Vector3.one * math.huge, -Vector3.one * math.huge
@@ -163,7 +223,7 @@ local function build()
 		light.Range = 16
 		light.Parent = lamp
 
-		local write = sign(base + Vector3.new(0, 8.8, 0), Vector2.new(9.6, 4.6), 95, true)
+		local write = sign(base + Vector3.new(0, SIGN, 0), Vector2.new(9.6, 4.6), 95, true)
 		write("Name", 0, 0.28, class.Color, Theme.Font.Display).Text = string.format("%d  %s", index, string.upper(class.Name))
 		write("Gun", 0.29, 0.14, Theme.Color.Text, Theme.Font.Bold).Text = string.format("%s   F %s", gun.Name, class.Ability.Name)
 		write("Passive", 0.45, 0.4, Theme.Color.Text, Theme.Font.Medium).Text = class.Passive
@@ -307,9 +367,25 @@ local function step(dt: number)
 		stand.Tag.Text = if yours then "THIS IS YOU" else ""
 		local at = CFrame.new(stand.Base + Vector3.new(0, GUN_HEIGHT + math.sin(now * 1.6 + index) * 0.18, 0))
 			* CFrame.Angles(0, now * (if yours then 1.5 else 0.6) + index, 0)
+		pose(stand) -- its body may still have been on the way
 		for _, piece in ipairs(stand.Gun) do
 			table.insert(moved, piece.Part)
 			table.insert(places, at * piece.Offset)
+		end
+		local figure = stand.Figure
+		if figure then
+			local joints, grip = ClassBody.Stand(stand.Class, figure.At, math.sin(now * 1.5 + index * 1.7), FIGURE)
+			if figure.Skin then
+				ClassBody.Bend(figure.Skin, figure.Bones, joints)
+			end
+			for _, piece in ipairs(figure.Pieces) do
+				table.insert(moved, piece.Part)
+				table.insert(places, joints[piece.Limb] * piece.Offset)
+			end
+			for _, piece in ipairs(figure.Gun) do
+				table.insert(moved, piece.Part)
+				table.insert(places, grip * piece.Offset)
+			end
 		end
 	end
 	if #moved > 0 then

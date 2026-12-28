@@ -21,9 +21,11 @@ local UIModules = Modules:WaitForChild("UI")
 local Create = require(UIModules.Create)
 local EventConfig = require(Config.EventConfig)
 local Theme = require(UIModules.Theme)
+local Worn = require(UIModules.Worn)
 local VFX = require(Modules.VFX)
 local Moves: any = require(Modules.VillagerMoves)
 
+local BuildController = require(script.Parent.BuildController)
 local HordeController = require(script.Parent.HordeController)
 
 local EventController = {}
@@ -425,12 +427,12 @@ local function step(dt: number)
 		end
 	end
 	local on = shownPhase == "On"
-	panel.Frame.Visible = on
+	panel.Frame.Visible = on and not BuildController.IsOpen()
 	if on then
 		local left = runState:GetAttribute("TownLeft") or 0
 		panel.Fill.Size = UDim2.fromScale(math.clamp(health, 0, 1), 1)
-		panel.Fill.BackgroundColor3 = if health < 0.35 then Color3.fromRGB(230, 70, 50) else event.Color
-		panel.Left.Text = string.format("%s   %d %s left", event.Health, left, if left == 1 then "raider" else "raiders")
+		panel.Fill.BackgroundColor3 = if health < 0.35 then Theme.Worn.Health else event.Color:Lerp(Theme.Worn.Bone, 0.35)
+		panel.Left.Text = string.format("%d %s left", left, if left == 1 then "raider" else "raiders")
 		if health < lastHealth - 0.001 then
 			panel.Title.TextColor3 = Color3.new(1, 1, 1)
 		else
@@ -468,7 +470,7 @@ local function onChanged()
 	if id ~= shown then
 		shown = id
 		lastHealth = 1
-		panel.Title.Text = string.upper(event.Name)
+		panel.Title.Text = event.Name
 		panel.Task.Text = event.Task
 		build(event)
 	end
@@ -492,24 +494,17 @@ end
 
 local function buildPanel()
 	local gui = Create.new("ScreenGui", { Name = "TownHud", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 1 }) :: ScreenGui
-	-- Under the map.
+	-- Top left, under the castle's own bar.
 	local frame = Create.new("Frame", {
-		Name = "Panel", Size = UDim2.fromOffset(232, 74), Position = UDim2.fromOffset(18, 292), BackgroundTransparency = 1, Visible = false, Parent = gui,
+		Name = "Panel", Size = UDim2.fromOffset(300, 110), Position = UDim2.fromOffset(52, 158), BackgroundTransparency = 1, Visible = false,
 	}) :: Frame
-	local function text(name: string, y: number, height: number, size: number, color: Color3): TextLabel
-		return Create.new("TextLabel", {
-			Name = name, Size = UDim2.new(1, 0, 0, height), Position = UDim2.fromOffset(0, y), BackgroundTransparency = 1, Font = Theme.Font.Display,
-			TextSize = size, TextColor3 = color, TextStrokeTransparency = 0.4, TextXAlignment = Enum.TextXAlignment.Left, Text = "", Parent = frame,
-		}) :: TextLabel
-	end
-	local title = text("Title", 0, 22, 18, Color3.new(1, 1, 1))
-	local task_ = text("Task", 20, 18, 15, Color3.fromRGB(225, 225, 230))
-	local fill = Create.new("Frame", { Name = "Fill", Size = UDim2.fromScale(1, 1), BorderSizePixel = 0 }, { Create.Corner(Theme.Radius.Small) }) :: Frame
-	Create.new("Frame", {
-		Name = "Bar", Size = UDim2.new(1, 0, 0, 11), Position = UDim2.fromOffset(0, 41), BackgroundColor3 = Theme.Color.Backdrop,
-		BackgroundTransparency = 0.25, BorderSizePixel = 0, Parent = frame,
-	}, { Create.Corner(Theme.Radius.Small), Create.Stroke(Theme.Color.Divider), fill })
-	local left = text("Left", 54, 18, 14, Color3.fromRGB(225, 225, 230))
+	frame.Parent = Worn.Sheet(gui, function(_, top)
+		frame.Position = UDim2.fromOffset(52, top + 100)
+	end)
+	local title = Worn.Line("Title", frame, UDim2.new(1, 0, 0, 30), UDim2.new(), 26)
+	local task_ = Worn.Line("Task", frame, UDim2.new(1, 0, 0, 25), UDim2.fromOffset(0, 29), 21)
+	local _, fill = Worn.Bar("Bar", frame, 210, 9, UDim2.fromOffset(0, 62), Theme.Worn.Bone)
+	local left = Worn.Line("Left", frame, UDim2.new(1, 0, 0, 25), UDim2.fromOffset(0, 79), 21, { TextColor3 = Theme.Worn.Dim })
 	panel = { Frame = frame, Title = title, Task = task_, Fill = fill, Left = left }
 
 	local playerGui = player:WaitForChild("PlayerGui")

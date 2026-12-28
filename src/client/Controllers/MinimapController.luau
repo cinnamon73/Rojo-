@@ -1,6 +1,6 @@
 --!strict
 --[[
-	MinimapController — the round map in the top left.
+	MinimapController — the round map in the top right.
 
 	Up is always the way you are facing. Red dots are enemies, blue are crystals,
 	green are teammates, and the gold mark is the castle gate, which stays on the
@@ -18,8 +18,10 @@ local Workspace = game:GetService("Workspace")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
 local UIModules = Modules:WaitForChild("UI")
+local BuildController = require(script.Parent.BuildController)
 local Create = require(UIModules.Create)
 local Theme = require(UIModules.Theme)
+local Worn = require(UIModules.Worn)
 local WaveConfig = require(ReplicatedStorage:WaitForChild("Config").WaveConfig)
 
 local EventController = require(script.Parent.EventController)
@@ -30,18 +32,20 @@ local player = Players.LocalPlayer
 
 local MinimapController = {}
 
-local SIZE = 168
+local SIZE = 150
+local PLACE = UDim2.new(1, -44 - SIZE, 0, 40)
 local RANGE = 125 -- studs from the middle to the rim
 local SCALE = SIZE / 2 / RANGE
 local DOTS_PER_SECOND = 15
 
-local ENEMY = Color3.fromRGB(255, 74, 66)
-local CRYSTAL = Color3.fromRGB(96, 200, 255)
-local FRIEND = Color3.fromRGB(110, 235, 130)
+local ENEMY = Color3.fromRGB(214, 64, 50)
+local CRYSTAL = Color3.fromRGB(132, 180, 206)
+local FRIEND = Color3.fromRGB(156, 204, 118)
 local GOLD = Color3.fromRGB(255, 205, 92)
-local ROAD = Color3.fromRGB(150, 124, 92)
-local BUILDING = Color3.fromRGB(104, 110, 132)
+local ROAD = Color3.fromRGB(87, 74, 57)
+local BUILDING = Color3.fromRGB(58, 52, 44)
 
+local map: ScreenGui
 local face: CanvasGroup
 local turner: Frame -- turns with the view, about the middle of the map
 local sheet: Frame -- slides under it; its children are placed in world studs
@@ -98,10 +102,11 @@ local function build()
 		Name = "Minimap", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 1,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	}) :: ScreenGui
+	local paper = Worn.Sheet(gui)
 	-- A CanvasGroup, because only that clips what is inside it to a circle.
 	face = Create.new("CanvasGroup", {
-		Name = "Face", Size = UDim2.fromOffset(SIZE, SIZE), Position = UDim2.fromOffset(18, 64), BorderSizePixel = 0,
-		BackgroundColor3 = Color3.fromRGB(34, 44, 40), GroupTransparency = 0.08, Parent = gui,
+		Name = "Face", Size = UDim2.fromOffset(SIZE, SIZE), Position = PLACE, BorderSizePixel = 0,
+		BackgroundColor3 = Color3.fromRGB(33, 29, 24), GroupTransparency = 0.08, Parent = paper,
 	}, { Create.Corner(UDim.new(0.5, 0)) }) :: CanvasGroup
 	turner = box("Turner", face, { Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(), BackgroundTransparency = 1 })
 	sheet = box("Sheet", turner, { Size = UDim2.new(), BackgroundTransparency = 1 })
@@ -123,15 +128,16 @@ local function build()
 	lairMark, townMark = round("Lair"), round("Town")
 
 	Create.new("Frame", {
-		Name = "Rim", Size = UDim2.fromOffset(SIZE, SIZE), Position = UDim2.fromOffset(18, 64),
-		BackgroundTransparency = 1, ZIndex = 2, Parent = gui,
-	}, { Create.Corner(UDim.new(0.5, 0)), Create.Stroke(Color3.fromRGB(20, 22, 30), 4, 0) })
+		Name = "Rim", Size = UDim2.fromOffset(SIZE, SIZE), Position = PLACE,
+		BackgroundTransparency = 1, ZIndex = 2, Parent = paper,
+	}, { Create.Corner(UDim.new(0.5, 0)), Create.Stroke(Theme.Worn.Metal, 2, 0) })
 
 	local playerGui = player:WaitForChild("PlayerGui")
 	local old = playerGui:FindFirstChild("Minimap")
 	if old then
 		old:Destroy()
 	end
+	map = gui
 	gui.Parent = playerGui
 end
 
@@ -156,9 +162,9 @@ local dotsAt = 0
 
 local function step()
 	local camera = Workspace.CurrentCamera
-	-- The lobby island is not on the map.
-	local shown = ReplicatedStorage.RunState:GetAttribute("Phase") ~= "Lobby"
-	;(face.Parent :: ScreenGui).Enabled = shown
+	-- The lobby island is not on the map, and the page of your build is written over it.
+	local shown = ReplicatedStorage.RunState:GetAttribute("Phase") ~= "Lobby" and not BuildController.IsOpen()
+	map.Enabled = shown
 	if not camera or not shown then
 		return
 	end

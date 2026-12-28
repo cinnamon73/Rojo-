@@ -60,9 +60,14 @@ function BossPublisher.Read(folder: Instance, index: any): buffer
 	for _, mesh in ipairs(index.Meshes) do
 		size = math.max(size, mesh.At + mesh.Vertices * VERTEX_BYTES + mesh.Triangles * 6)
 	end
+	return BossPublisher.Unpack(folder, index.Chunks, size)
+end
+
+--[[ `size` bytes out of a folder of Blob modules. ClassPublisher uses this too. ]]
+function BossPublisher.Unpack(folder: Instance, chunks: number, size: number): buffer
 	local out = buffer.create(size)
 	local at = 0
-	for i = 1, index.Chunks do
+	for i = 1, chunks do
 		at = write(out, at, require((folder:FindFirstChild(string.format("Blob%02d", i)) :: any):Clone()) :: any)
 		task.wait() -- or Studio stops answering for a few seconds
 	end
@@ -114,6 +119,7 @@ local function insist(what: string, attempt: () -> any): any
 	end
 	error(what .. ": " .. problem, 0)
 end
+BossPublisher.Insist = insist
 
 --[[ Uploads one mesh and gives back a part with it. SunPublisher uses this too. ]]
 function BossPublisher.Publish(data: buffer, source: Mesh, prefix: string, about: string): MeshPart

@@ -24,6 +24,7 @@ local Modules = ReplicatedStorage:WaitForChild("Modules")
 local Config = ReplicatedStorage:WaitForChild("Config")
 
 local BodyConfig = require(Config.BodyConfig)
+local ClassBody = require(Modules.ClassBody)
 local GunConfig = require(Config.GunConfig)
 local GunModels = require(Modules.GunModels)
 local Logger = require(Modules.Logger)
@@ -129,6 +130,16 @@ end
 
 local LEFT_HAND_IK = "GunLeftHand"
 
+--[[ Gives a player the body of their class. Nothing happens until ClassPublisher has
+     uploaded them. Call it before EquipGun: the hand moves. ]]
+function CharacterService.WearClass(player: Player, class: string?)
+	local character = player.Character
+	local body = ClassBody.Find(ServerStorage, class)
+	if character and body and not ClassBody.Wear(character, body) then
+		log:Warn("could not put the %s body on %s", body.Name, player.Name)
+	end
+end
+
 --[[
 	Swaps the held gun. Destroys and rebuilds rather than keeping every owned
 	gun around: only one is ever visible, and nothing can be left behind.
@@ -230,6 +241,10 @@ local function shareGuns()
 		bodies:Clone().Parent = ReplicatedStorage
 	else
 		log:Warn("ServerStorage.GunBodies is missing; guns will be plain bars. See GunPublisher.")
+	end
+	local classes = ServerStorage:FindFirstChild(ClassBody.FOLDER)
+	if classes then
+		classes:Clone().Parent = ReplicatedStorage -- for the figures at the shrines
 	end
 end
 

@@ -158,7 +158,8 @@ never saved.
 | Trigger, reload, tracers | `GunController` |
 | Running, air control, grapple | `MovementController`, with the rules in `MoveMath` |
 | Mouse lock, aiming, recoil, field of view | `CameraController`, and nothing else touches the camera |
-| Run HUD, cards, end screen | `RunHudController` |
+| Run HUD, level-up choices, end screen | `RunHudController`. Kept bare on purpose; its look is `UI/Worn` and `Theme.Worn` |
+| Everything you carry, while Tab is held | `BuildController`. New run info goes here before it goes on the HUD |
 | The charms on your guns, one per upgrade | `CharmConfig` for the places and sizes, `CharmRack` decides which gun, `ViewModelController` draws and swings them. Models: `tools/blender_trinkets.py`, in the guns' own materials, then `GunPublisher`. (Relics: `tools/blender_charms.py`.) A new upgrade needs a `T_<Id>` function there |
 | **Pacts** | `PactConfig` (what each gives and costs), offered by `LoadoutService`. `Apply` changes numbers through `ClassConfig.Stats`, so both sides agree; `Rules` change what cards do, read with `PactConfig.Rule`. It must never require `GunConfig`: that is a loop |
 | **How far beta players get** | `InsightService`, to Roblox analytics. Never renumber its funnel steps |
@@ -178,6 +179,7 @@ never saved.
 | Slime balls and splats; homing skulls, on the client | `GooController`; `SkullController` |
 | How the bosses fight; what they leave in the world | `BossBrain` (the king, and hands the rest on by `Boss.Style`), `BoneLordBrain`, `AlphaBrain`, `MegaSlimeBrain`, and `BossKit`, which they share; `BossController` |
 | The three staged bosses' bodies | Modelled by `tools/blender_bonelord.py`, `blender_alpha.py`, `blender_megaslime.py`, packed by `tools/pack_bosses.py` into `BossMeshData`, uploaded by `BossPublisher`: `require(game.ServerScriptService.BossPublisher:Clone()).Run()` in the command bar, game stopped |
+| The bodies of the four classes | Realistic low poly with painted pixel textures. `ClassBody` puts one over the hidden avatar (`LoadoutService.showGun` asks), `ClassBodyController` bends it, `LobbyController` stands them on the shrines. Modelled by `tools/classes/` (`export.py` in Blender, then `pack.py`) into `ClassMeshData` and `ClassBodyConfig`, uploaded by `ClassPublisher`: `require(game.ServerScriptService.ClassPublisher:Clone()).Run()` in the command bar, game stopped. Until then everything looks as before |
 | The Bone Warlock's raising and teleporting; his magic circles | `SpellBrain`; `CircleController` |
 | Damage numbers | `DamageNumbers` |
 
@@ -599,7 +601,7 @@ src/
 │                       Hurt, Insight, Lair, Leaderboard, Loadout, Lobby, Map, MegaSlimeBrain, NetGuard, Pet, Power,
 │                       Replication, SpellBrain, Stats, Wave
 └── client/          → StarterPlayerScripts
-    └── Controllers/ 32: Ability, Atmosphere, Boss, Camera, CharmRack, Circle, DamageNumbers, Down, EnemyAnimation,
+    └── Controllers/ 33: Ability, Atmosphere, Boss, Build, Camera, CharmRack, Circle, DamageNumbers, Down, EnemyAnimation,
                         Event, FX, Goo, Gun, Horde, Hurt, Lair, Lobby, Merchant, Minimap, Moon, Movement, Pet, PetMenu, Power, Sun,
                         Range, Rig, RunHud, Skull, Stats, UI, ViewModel
 ```

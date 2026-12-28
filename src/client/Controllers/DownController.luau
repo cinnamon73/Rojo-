@@ -46,7 +46,7 @@ end
 local function label(parent: Instance, name: string, y: number, height: number, size: number, color: Color3): TextLabel
 	return Create.Label("", {
 		Name = name, Size = UDim2.new(1, 0, 0, height), Position = UDim2.fromOffset(0, y), TextSize = size,
-		Font = Theme.Font.Display, TextXAlignment = CENTRE, TextColor3 = color, TextStrokeTransparency = 0.4, Parent = parent,
+		Font = Theme.Worn.Font, TextXAlignment = CENTRE, TextColor3 = color, TextStrokeTransparency = 0.4, Parent = parent,
 	})
 end
 
@@ -110,7 +110,7 @@ local function step()
 	panel.Visible = down
 	if own and down then
 		local left, revive = read(own)
-		title.Text = if revive > 0 then "GETTING YOU UP" else string.format("YOU ARE DOWN  %d", math.ceil(left))
+		title.Text = if revive > 0 then "Getting you up" else string.format("You are down  %d", math.ceil(left))
 		title.TextColor3 = if revive > 0 then GREEN else RED
 		draw(fill, left, revive)
 	end
@@ -132,9 +132,9 @@ local function step()
 				end
 				local left, revive = read(character)
 				local away = (root.Position - eye.CFrame.Position).Magnitude
-				marker.Text.Text = if revive > 0 then "PICKING UP"
-					elseif away <= config.Radius then "STAY CLOSE"
-					else string.format("%s DOWN  %dm", string.upper(friend.Name), math.floor(away / 3.5))
+				marker.Text.Text = if revive > 0 then "Picking up"
+					elseif away <= config.Radius then "Stay close"
+					else string.format("%s is down  %dm", friend.Name, math.floor(away / 3.5))
 				marker.Text.TextColor3 = if revive > 0 then GREEN else RED
 				draw(marker.Fill, left, revive)
 			end
@@ -163,8 +163,7 @@ function DownController.Start()
 	}) :: Frame
 	title = label(panel, "Title", 0, 36, 30, RED)
 	fill = bar(panel, 42, 12)
-	hint = label(panel, "Hint", 62, 20, 15, Theme.Color.TextMuted)
-	hint.Font = Theme.Font.Bold
+	hint = label(panel, "Hint", 62, 22, 18, Theme.Worn.Dim)
 	hint.Text = "A friend standing by you gets you up.  G  respawn instead"
 	-- The hint is the button, for anyone with no G key.
 	local press = Create.new("TextButton", {

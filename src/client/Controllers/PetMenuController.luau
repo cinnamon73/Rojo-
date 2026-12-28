@@ -444,7 +444,7 @@ local function build()
 	gui = Create.new("ScreenGui", {
 		Name = "Pets", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 8, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	}) :: ScreenGui
-	hint = text("P   Pets and eggs", gui, UDim2.fromOffset(240, 24), UDim2.fromOffset(24, 302), 15, { TextStrokeTransparency = 0.5, Visible = false })
+	hint = text("P   Pets and eggs", gui, UDim2.fromOffset(240, 24), UDim2.fromOffset(24, 108), 15, { TextStrokeTransparency = 0.5, Visible = false })
 
 	local fit = Create.new("UIScale", { Name = "Fit" }) :: UIScale
 	panel = Create.new("Frame", {

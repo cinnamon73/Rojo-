@@ -50,6 +50,28 @@ Theme.Color = {
 	Scrim = Color3.fromRGB(0, 0, 0),
 }
 
+--[[
+	The fight screen's own look: bone lettering and thin bars in worn metal, like
+	an old console game. The user asked for few things on screen and no ornament.
+	Drawn by Worn. Menus still use the palette above.
+]]
+Theme.Worn = {
+	Font = Enum.Font.Fondamento,
+	Bone = Color3.fromRGB(216, 204, 176),
+	Bright = Color3.fromRGB(239, 229, 203),
+	Dim = Color3.fromRGB(176, 162, 130),
+	Gold = Color3.fromRGB(240, 199, 103),
+	Ember = Color3.fromRGB(255, 128, 98),
+	Metal = Color3.fromRGB(141, 128, 104),
+	Dark = Color3.fromRGB(23, 20, 15),
+	Pit = Color3.fromRGB(11, 8, 7),
+	Health = Color3.fromRGB(172, 50, 40),
+	Boss = Color3.fromRGB(166, 58, 44),
+	Angry = Color3.fromRGB(226, 92, 36),
+	Castle = Color3.fromRGB(150, 180, 196),
+	Experience = Color3.fromRGB(201, 185, 143),
+}
+
 Theme.Transparency = {
 	Scrim = 0.45,
 	Shadow = 0.75,
