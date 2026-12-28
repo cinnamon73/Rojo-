@@ -20,6 +20,7 @@ local Remotes = require(Modules.Remotes)
 local VFX = require(Modules.VFX)
 
 local HordeController = require(script.Parent.HordeController)
+local RigController = require(script.Parent.RigController)
 local ViewModelController = require(script.Parent.ViewModelController)
 
 local player = Players.LocalPlayer
@@ -90,7 +91,7 @@ local function step()
 	end
 end
 
---[[ Where a cast leaves from: our own hand, or near the other player's head. ]]
+--[[ Where a cast leaves from: our own hand, or the other player's. ]]
 local function sourceOf(userId: any, id: string): (Vector3?, boolean)
 	local caster = Players:GetPlayerByUserId(tonumber(userId) or 0)
 	if not caster then
@@ -100,6 +101,10 @@ local function sourceOf(userId: any, id: string): (Vector3?, boolean)
 		return ViewModelController.PowerTip(id), true
 	end
 	local character = caster.Character
+	local tip = RigController.Cast(userId, id)
+	if tip then
+		return tip, false
+	end
 	return if character then character:GetPivot().Position + Vector3.new(0, 2.5, 0) else nil, false
 end
 

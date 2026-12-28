@@ -102,6 +102,16 @@ export type Spells = {
 	BlinkEvery: number, BlinkCooldown: number, BlinkNear: number, BlinkFar: number,
 }
 
+--[[
+	For a war machine, run by CatapultBrain. Spots are the places in the field it can
+	set up, as x and z. Throws is which enemy it throws over the wall, every Cooldown
+	seconds. Arc and ArcPerStud are how high they go.
+]]
+export type Thrower = {
+	Throws: string, Cooldown: number, Spots: { Vector2 },
+	Arc: number, ArcPerStud: number, FlightSeconds: number, SecondsPerStud: number,
+}
+
 export type EnemyDefinition = {
 	Id: string,
 	Name: string,
@@ -128,6 +138,7 @@ export type EnemyDefinition = {
 	Pounce: Pounce?,
 	Boss: Boss?,
 	Spells: Spells?,
+	Thrower: Thrower?,
 	-- How far its middle stays from a player, so a long body is not in your face.
 	Standoff: number?,
 
@@ -368,6 +379,45 @@ define({
 		BodyColor = Color3.fromRGB(226, 222, 206),
 		AccentColor = Color3.fromRGB(70, 235, 90),
 		Material = Enum.Material.SmoothPlastic,
+		Scale = 1,
+	},
+	IsBoss = false,
+})
+
+--[[
+	Goblin Catapult — sets up in the field and throws goblins over the wall behind you
+	until someone goes out and breaks it. WaveConfig.Catapults says how often.
+]]
+define({
+	Id = "Catapult",
+	Name = "Goblin Catapult",
+	Level = 9,
+	Health = 1500,
+	Damage = 0,
+	Defense = 4,
+	WalkSpeed = 5,
+	AggroRange = 0,
+	LeashRange = 0,
+	AttackRange = 0,
+	AttackCooldown = 9,
+	Thrower = {
+		Throws = "Goblin", Cooldown = 9,
+		Spots = { Vector2.new(-6.5, 34), Vector2.new(6.5, 42), Vector2.new(6.5, 4) },
+		Arc = 30, ArcPerStud = 0.16, FlightSeconds = 1.3, SecondsPerStud = 0.009,
+	},
+	XPReward = 200,
+	CoinReward = 150,
+	LootChance = 0,
+	RespawnSeconds = 40,
+	Appearance = {
+		-- Sculpted body from ServerStorage.EnemyModels, posed by CatapultMoves.
+		Rig = "Catapult",
+		Hitbox = Vector3.new(6.4, 7, 7),
+		HitboxOffset = Vector3.new(0, 0.5, 0),
+		Build = "Quadruped",
+		BodyColor = Color3.fromRGB(92, 58, 38),
+		AccentColor = Color3.fromRGB(190, 40, 34),
+		Material = Enum.Material.Wood,
 		Scale = 1,
 	},
 	IsBoss = false,

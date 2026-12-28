@@ -77,9 +77,15 @@ missing floors and never wipes.
 
 ## The world as it stands
 
-Censused 26 Dec 2026: `Workspace.World` holds `Village` (6,981 parts) and
-`StarterZone` (2,619) — 9,600 parts, over half of them MeshParts, and 351 light
+Censused 28 Dec 2026: `Workspace.World` holds `Village` (7,030 parts) and
+`StarterZone` (2,698) — 9,728 parts, over half of them MeshParts, and 353 light
 sources, 5 of which cast shadows.
+
+**The lobby island is `Workspace.LobbyIsland`**, with terrain of its own at
+`(0, 500, 5000)`, away from `World` so nothing of one shows from the other. It is live
+content that exists only in the place: never delete it. Code finds its parts by name
+(`Portal`, `Dais`, `Boards`, `Range`, `Shop` with its invisible `Keeper`), and
+`LobbyConfig` holds the spots. If it is missing, `LobbyService` starts runs by itself.
 
 **The town was rebuilt from scratch, on purpose, with an uneven layout.** 24
 buildings (`Town`) sit at odd angles along winding streets off the market
@@ -107,7 +113,7 @@ ground everywhere it is painted.
 `_ZonePaths` and `_ForestPaths` on StarterZone. `_PathRoutes` is
 `kind|width|name|x,z;x,z;...`, `C` cobbled and `D` dirt. **It is out of date:**
 it predates the town rebuild and runs through two buildings. Enemies follow
-`WaveConfig.Route`, which was searched out of the real streets.
+`WaveConfig.Routes`, which were searched out of the real streets.
 
 **Zone 1** is a dark, mystic forest: rebuilt trees, rocks and logs, glowing
 fungus, hanging lanterns, shrines, a river, the goblin camp and outpost, three
@@ -120,7 +126,8 @@ with stairs inside), `SiegeCamp` and `Graveyard`. **Keep the road clear:** nothi
 solid within 15 studs of `x = 0`, because the horde fills it. Things you should
 not trip on (arrows, ropes, cloth, grave mounds) have `CanCollide` off.
 
-**`ServerStorage.EnemyModels` is live game content — never delete it.** The
+**`ServerStorage.EnemyModels` and `ServerStorage.Villagers` (the townspeople and the
+shopkeeper) are live game content — never delete them.** The
 `temphawk_*` items beside it are hawkwonder's session's kits and backups; leave
 those alone too. Loose `goblin` models directly under `Workspace` are not part
 of the world and their owner is not known.
@@ -155,7 +162,10 @@ never saved.
 | The charms on your guns, one per upgrade | `CharmConfig` for the places and sizes, `CharmRack` decides which gun, `ViewModelController` draws and swings them. Models: `tools/blender_trinkets.py`, in the guns' own materials, then `GunPublisher`. (Relics: `tools/blender_charms.py`.) A new upgrade needs a `T_<Id>` function there |
 | **Pacts** | `PactConfig` (what each gives and costs), offered by `LoadoutService`. `Apply` changes numbers through `ClassConfig.Stats`, so both sides agree; `Rules` change what cards do, read with `PactConfig.Rule`. It must never require `GunConfig`: that is a loop |
 | **How far beta players get** | `InsightService`, to Roblox analytics. Never renumber its funnel steps |
-| **The lobby** | `LobbyConfig` (where), `LobbyService` holds the run back, `LobbyController` draws the stands and ring on each client |
+| **The lobby island** | `LobbyConfig` (where), `LobbyService` holds the run back and moves everyone between island and town, `LobbyController` draws the shrines, portal, dais and travel screen |
+| Its shooting range, its shopkeeper | `RangeController`, `MerchantController`. Both are client only, and nothing in them is kept |
+| **Town events** | `EventConfig`, `EventService` runs them, `EventController` draws them and the people (`VillagerMoves`) |
+| What other players see you carry | `RigController`, from the `Rig` attribute `LoadoutService` writes |
 | **Lairs in the forest and their relics** | `LairConfig` (where, when, who guards it), `RelicConfig`, `LairService` runs them, `LairController` draws the beam, ring and relic. `Relief` makes the horde falter meanwhile, or a lone player loses the castle: measured, do not remove it |
 | Your own guns, hands and arms on screen | `ViewModelController` |
 | Minimap | `MinimapController`, with the town outline measured by `MapService` |
@@ -230,15 +240,19 @@ the ward's position, the enemy mix, the scaling and the crystals.
   ray ahead at knee height, then a turn to whichever side is open. If every
   way is shut they go straight on rather than get stuck. On the road they do
   not check, which is why it must stay clear.
+- **There are six routes** (`WaveConfig.Routes`), and each enemy takes one at random. `Never`
+  lists kinds that would look silly on one: no Goblin King or wolves up the siege tower. The
+  castle gate and doors are shut on purpose, so players cannot hide inside.
+- **For testing in Studio**, set `CatapultAsk`, `TownAsk` or `EndAsk` on `RunState` from the server.
 - **The road's width is measured at start** with raycasts to both sides, so the
   horde fills the street. If the streets or the castle gate move, redo
-  `WaveConfig.Route` and `WardPosition`: they are coordinates, not references.
+  `WaveConfig.Routes` and `WardPosition`: they are coordinates, not references.
 - `WaveConfig.MaxAlive` is the performance dial.
 
 ## Articulated enemies
 
-**All eight are done: `Goblin`, `Slime`, `Skeleton`, `Wolf`, `GoblinWarrior`,
-`GoblinKing`, `BoneWarlock`, `Boneling`.** They are chunky low-poly bodies made in
+**All nine are done: `Goblin`, `Slime`, `Skeleton`, `Wolf`, `GoblinWarrior`,
+`GoblinKing`, `BoneWarlock`, `Boneling`, `Catapult`.** They are chunky low-poly bodies made in
 December 2026 to one style, and that is the style for any new one. The Elite
 Goblin was scrapped. The user wants these next, names not final: a skeleton grim
 reaper boss, a mega slime, an alpha wolf, a bomber. **Do not start one unasked.**
@@ -246,8 +260,8 @@ reaper boss, a mega slime, an alpha wolf, a bomber. **Do not start one unasked.*
 | Piece | Where |
 |---|---|
 | Body | `ServerStorage.EnemyModels.<Name>` — **in the place, NOT in this repo** |
-| Poses | `GunGoblinMoves`, `SpitSlimeMoves`, `MageMoves`, `WarWolfMoves`, `SmgWarriorMoves`, `KingMoves`, `WarlockMoves`, `BonelingMoves` in `Modules/`: Idle, Walk, Attack, Flinch, Death and their timing numbers |
-| How a body was made | `tools/blender_goblin.py` (also the shared toolkit), `blender_slime.py`, `blender_skeleton.py`, `blender_wolf.py`, `blender_warrior.py`, `blender_king.py`, `blender_warlock.py` |
+| Poses | `GunGoblinMoves`, `SpitSlimeMoves`, `MageMoves`, `WarWolfMoves`, `SmgWarriorMoves`, `KingMoves`, `WarlockMoves`, `BonelingMoves`, `CatapultMoves` in `Modules/`: Idle, Walk, Attack, Flinch, Death and their timing numbers |
+| How a body was made | `tools/blender_goblin.py` (also the shared toolkit), `blender_slime.py`, `blender_skeleton.py`, `blender_wolf.py`, `blender_warrior.py`, `blender_king.py`, `blender_warlock.py`, `blender_catapult.py`. The townspeople: `blender_villagers.py` |
 | Lookup | `EnemyAnimation.Sets`, read through `EnemyAnimation.Get(rigName)` |
 | Sharing | `EnemyService.shareBodies` copies each one in `WaveConfig.Order` to `ReplicatedStorage.EnemyBodies` when the server starts |
 | Playback | `EnemyAnimationController`, told what to play by `HordeController` |
@@ -263,6 +277,7 @@ What each one does. Numbers are in `EnemyConfig`:
 | Goblin Warrior | Six-round SMG burst whose aim creeps after you | Keep moving, or use cover |
 | Bone Warlock | Three homing skulls; raises Bonelings; teleports when hurt | Shoot the skulls, kill him first: his Bonelings die with him |
 | Boneling | Runs in and swings a club | Shoot it, it is weak |
+| Catapult | `CatapultBrain`. Stops in the field and throws goblins into the town. Main road only, the user asked for that | Destroy it |
 | Goblin King | Rifle, grenades, slam, roar (`Boss` in `EnemyConfig`) | Leave the red circles, jump the shockwave |
 
 - **A skull shares the enemies' id numbers** and travels in `EnemyMoved`, so a
@@ -555,11 +570,13 @@ src/
 │   ├── Config/      Designer-tunable values. No magic numbers in services.
 │   └── Modules/     Shared utilities, types, the remote manifest
 ├── server/          → ServerScriptService
-│   └── Services/    14: BossBrain, Character, Combat, Crystal, Data, Element, Enemy, Loadout, Map,
-│                       NetGuard, Power, Replication, SpellBrain, Wave
+│   └── Services/    22: BossBrain, CatapultBrain, Character, Combat, Crystal, Data, Element, Enemy, Event,
+│                       Hurt, Insight, Lair, Leaderboard, Loadout, Lobby, Map, NetGuard, Power,
+│                       Replication, SpellBrain, Stats, Wave
 └── client/          → StarterPlayerScripts
-    └── Controllers/ 18: Ability, Atmosphere, Boss, Camera, Circle, DamageNumbers, EnemyAnimation, FX, Goo, Gun, Horde,
-                        Minimap, Movement, Power, RunHud, Skull, UI, ViewModel
+    └── Controllers/ 28: Ability, Atmosphere, Boss, Camera, CharmRack, Circle, DamageNumbers, Down, EnemyAnimation,
+                        Event, FX, Goo, Gun, Horde, Hurt, Lair, Lobby, Merchant, Minimap, Movement, Power,
+                        Range, Rig, RunHud, Skull, Stats, UI, ViewModel
 ```
 
 Rojo suffix conventions: `.server.luau` → `Script`, `.client.luau` →
@@ -586,12 +603,14 @@ Rojo suffix conventions: `.server.luau` → `Script`, `.client.luau` →
 
 - **Both zone gates are decorative.** The village gate and the Zone 2 gate carry
   `RequiresPower = 1200`; nothing reads it, so players walk through.
-- **Nothing spends coins.** Kills pay them; there is no sink.
+- **Nothing spends coins.** Kills pay them; there is no sink. The coin shop on the lobby
+  island is a set with COMING SOON across it.
+- **One idle player holds up the whole lobby**: a run starts only once everyone is on the dais.
 - **The boss arena is unused.** The Goblin King marches down the road instead.
 - **Audio is only stock Roblox gun, hook and card sounds.** Every uploaded id in
   `AssetConfig` is `0`.
 - **Other players do not see your arm tilt with your aim.** Bullets go where you look.
-- **The village has no NPCs.** Buildings are furnished but empty of people.
+- **The village has no NPCs** outside town events. Buildings are furnished but empty of people.
 - **Mobile is untested on hardware.**
 
 ## Outstanding manual steps

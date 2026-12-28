@@ -22,6 +22,7 @@ local Create = require(UIModules.Create)
 local Theme = require(UIModules.Theme)
 local WaveConfig = require(ReplicatedStorage:WaitForChild("Config").WaveConfig)
 
+local EventController = require(script.Parent.EventController)
 local HordeController = require(script.Parent.HordeController)
 local LairController = require(script.Parent.LairController)
 
@@ -46,6 +47,7 @@ local turner: Frame -- turns with the view, about the middle of the map
 local sheet: Frame -- slides under it; its children are placed in world studs
 local gate: Frame
 local lairMark: Frame
+local townMark: Frame
 local pools: { [string]: { Frame } } = {}
 local used: { [string]: number } = {}
 
@@ -62,8 +64,7 @@ local function place(x: number, z: number): UDim2
 	return UDim2.fromOffset(x * SCALE, z * SCALE)
 end
 
-local function drawRoad()
-	local route = WaveConfig.Route
+local function drawRoad(route: { Vector2 })
 	for i = 1, #route - 1 do
 		local from, to = route[i], route[i + 1]
 		local middle, along = (from + to) / 2, to - from
@@ -104,16 +105,22 @@ local function build()
 	}, { Create.Corner(UDim.new(0.5, 0)) }) :: CanvasGroup
 	turner = box("Turner", face, { Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(), BackgroundTransparency = 1 })
 	sheet = box("Sheet", turner, { Size = UDim2.new(), BackgroundTransparency = 1 })
-	drawRoad()
+	for _, route in ipairs(WaveConfig.Routes) do
+		drawRoad(route.Points)
+	end
 
 	-- You: a small arrowhead that never moves.
 	box("You", face, { Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(7, 7), Rotation = 45, BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 9 })
 	box("Ahead", face, { Position = UDim2.new(0.5, 0, 0.5, -7), Size = UDim2.fromOffset(2, 8), BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 9 })
 	gate = box("Gate", face, { Size = UDim2.fromOffset(11, 11), Rotation = 45, BackgroundColor3 = GOLD, ZIndex = 8 })
 	Create.Stroke(Color3.new(0, 0, 0), 1, 0.4).Parent = gate
-	lairMark = box("Lair", face, { Size = UDim2.fromOffset(13, 13), Visible = false, ZIndex = 8 })
-	Create.Corner(UDim.new(0.5, 0)).Parent = lairMark
-	Create.Stroke(Color3.new(0, 0, 0), 2, 0.2).Parent = lairMark
+	local function round(name: string): Frame
+		local mark = box(name, face, { Size = UDim2.fromOffset(13, 13), Visible = false, ZIndex = 8 })
+		Create.Corner(UDim.new(0.5, 0)).Parent = mark
+		Create.Stroke(Color3.new(0, 0, 0), 2, 0.2).Parent = mark
+		return mark
+	end
+	lairMark, townMark = round("Lair"), round("Town")
 
 	Create.new("Frame", {
 		Name = "Rim", Size = UDim2.fromOffset(SIZE, SIZE), Position = UDim2.fromOffset(18, 64),
@@ -149,7 +156,10 @@ local dotsAt = 0
 
 local function step()
 	local camera = Workspace.CurrentCamera
-	if not camera then
+	-- The lobby island is not on the map.
+	local shown = ReplicatedStorage.RunState:GetAttribute("Phase") ~= "Lobby"
+	;(face.Parent :: ScreenGui).Enabled = shown
+	if not camera or not shown then
 		return
 	end
 	local character = player.Character
@@ -171,12 +181,15 @@ local function step()
 		mark.Position = UDim2.new(0.5, (gx * c - gz * s) * fit, 0.5, (gx * s + gz * c) * fit)
 	end
 	pin(gate, WaveConfig.WardPosition)
-	local lair, color = LairController.Where()
-	lairMark.Visible = lair ~= nil
-	if lair and color then
-		lairMark.BackgroundColor3 = color
-		pin(lairMark, lair)
+	local function show(mark: Frame, at: Vector3?, color: Color3?)
+		mark.Visible = at ~= nil
+		if at and color then
+			mark.BackgroundColor3 = color
+			pin(mark, at)
+		end
 	end
+	show(lairMark, LairController.Where())
+	show(townMark, EventController.Where())
 
 	local now = os.clock()
 	if now < dotsAt then

@@ -33,7 +33,8 @@ local MAX_SHAPES = 420
 type Shape = { X: number, Z: number, Width: number, Depth: number, Angle: number }
 
 local function upright(part: Instance): boolean
-	return part:IsA("BasePart") and part.CanCollide and part.Size.Y >= MIN_HEIGHT and math.abs(part.CFrame.UpVector.Y) > 0.9
+	-- What rays pass through is only there to stop people, like the castle's KeepOut.
+	return part:IsA("BasePart") and part.CanCollide and part.CanQuery and part.Size.Y >= MIN_HEIGHT and math.abs(part.CFrame.UpVector.Y) > 0.9
 end
 
 local function angleOf(part: BasePart): number

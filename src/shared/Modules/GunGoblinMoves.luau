@@ -395,4 +395,53 @@ function G.Death(j, u)
 	G.Apply(j, o)
 end
 
+
+--[[ Thrown by a catapult. Two somersaults with everything flailing, opening out
+     just before he lands on his feet. `u` is how far through the flight he is. ]]
+local BALL = make({
+	p = V(0, 0.2, 0), w = V(-18, 0, 0), h = V(-8, 0, 0), G = V(0.3, 0.5, 0.1), A = V(30, -20, 0), L = V(-0.5, 0.9, -0.2), Lw = V(40, 0, 0),
+	FL = V(-0.1, 0.62, -0.3), FR = V(0.1, 0.5, -0.1), FLr = V(20, 0, 0), FRr = V(-20, 0, 0), k = 1, b = 1,
+}, STANCE)
+local REACHING = make({
+	p = V(0, 0.1, 0), pr = V(10, -8, 0), w = V(6, -4, 0), h = V(-14, 10, 0), G = V(0.5, 0.75, -0.1), A = V(24, -30, 0), L = V(-0.65, 0.95, -0.2), Lw = V(20, 0, -30),
+	FL = V(-0.2, 0.1, -0.35), FR = V(0.2, 0.05, 0), FLr = V(16, 8, 0), FRr = V(10, -14, 0), eL = V(0, -10, 34), eR = V(0, 10, -34), c = V(50, 0, 0), k = 1, b = 1,
+}, STANCE)
+function G.Fly(j, u)
+	u = math.clamp(u, 0, 1)
+	local o = mix(BALL, REACHING, smooth(math.clamp((u - 0.78) / 0.2, 0, 1)))
+	local loose = 1 - math.clamp((u - 0.7) / 0.2, 0, 1)
+	local kick = u * 46
+	o.pr += V(-720 * smooth(math.clamp(u / 0.9, 0, 1)), 0, math.sin(u * 9) * 10 * loose)
+	o.FL += V(0, 0, math.sin(kick) * 0.38 * loose)
+	o.FR += V(0, 0, -math.sin(kick) * 0.38 * loose)
+	o.L += V(0, math.sin(kick * 1.2) * 0.4, math.cos(kick * 1.2) * 0.35) * loose
+	o.G += V(0, math.cos(kick * 0.9) * 0.25, 0) * loose
+	o.eL += V(0, math.sin(kick * 1.3) * 20 * loose, 0)
+	o.eR += V(0, -math.sin(kick * 1.3) * 20 * loose, 0)
+	o.c += V(math.sin(kick) * 30 * loose, 0, 0)
+	G.Apply(j, o)
+end
+
+-- Down on one hand, shakes the stars out of his head, and up with the gun ready.
+G.LandSeconds = 0.95
+local LANDED = {
+	{ 0, make({ b = 0, k = 0.7, FL = V(-0.2, 0, -0.35), FR = V(0.2, 0, 0.1) }, REACHING), "s" },
+	{ 0.13, make({
+		p = V(0, -0.82, -0.1), pr = V(-30, -6, 0), w = V(-34, 0, 0), h = V(28, 0, 6), G = V(0.5, 0.3, 0.3), A = V(20, -50, 0), L = V(-0.1, -0.7, -0.95), Lw = V(60, 0, 0),
+		FL = V(-0.3, 0, -0.35), FR = V(0.3, 0, 0.45), FLr = V(0, 14, 0), FRr = V(-24, -16, 0), eL = V(0, 0, -36), eR = V(0, 0, 36), c = V(-10, 0, 0) }, STANCE), "o" },
+	{ 0.36, make({
+		p = V(0, -0.7, -0.08), pr = V(-24, -6, 0), w = V(-26, 0, 0), h = V(16, 0, -4), G = V(0.45, 0.2, 0.25), A = V(10, -44, 0), L = V(-0.1, -0.5, -0.85), Lw = V(60, 0, 0),
+		FL = V(-0.3, 0, -0.35), FR = V(0.3, 0, 0.45), FLr = V(0, 14, 0), FRr = V(-24, -16, 0), eL = V(0, 0, 14), eR = V(0, 0, -14) }, STANCE), "s" },
+	{ 0.75, make({ p = V(0, -0.02, 0), pr = V(0, -8, 0), w = V(2, -4, 0), h = V(2, 10, 0), G = V(0, 0.2, 0), A = V(8, -16, 0) }, STANCE), "s" },
+	{ 1, STANCE, "s" },
+}
+function G.Land(j, u)
+	local o = play(LANDED, math.min(u, 1))
+	local dizzy = bump(u, 0.26, 0.72)
+	o.h += V(0, math.sin(u * 48) * 22 * dizzy, 0)
+	o.eL += V(0, math.sin(u * 48 - 0.8) * 22 * dizzy, 0)
+	o.eR += V(0, math.sin(u * 48 - 0.8) * 22 * dizzy, 0)
+	G.Apply(j, o)
+end
+
 return G

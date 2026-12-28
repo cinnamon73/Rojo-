@@ -1,10 +1,16 @@
 --!strict
 --[[
-	LobbyService — holds a run back until people want it.
+	LobbyService — keeps everyone on the island until they are all ready, then sends
+	them to the town.
 
 	While RunState's Phase is "Lobby":
-	  Here, Ready    how many players there are, and how many are in the circle
-	  PhaseEndsAt    when it starts, in server time, or 0 while nobody is in it
+	  Here, Ready    how many players there are, and how many are on the dais
+	  PhaseEndsAt    when it starts, in server time, or 0 while someone is not on it
+
+	One loop puts anyone who is in the wrong place where they should be: the island
+	while it is open, the town while it is not. That covers spawning, joining late and
+	coming back after a run. A player's Travelling attribute is on while they are being
+	moved, and their screen is covered.
 ]]
 
 local Players = game:GetService("Players")
@@ -12,17 +18,102 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local LobbyConfig = require(ReplicatedStorage:WaitForChild("Config").LobbyConfig)
+local Logger = require(ReplicatedStorage:WaitForChild("Modules").Logger)
 
 local LoadoutService = require(script.Parent.LoadoutService)
 
+local log = Logger.new("LobbyService")
+
 local LobbyService = {}
+
+local STREAM_SECONDS = 6
+
+local open = true
+local island: Instance? = nil
+
+local function rootOf(player: Player): BasePart?
+	local character = player.Character
+	return character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+--[[ Where this player goes, so that nobody lands inside anybody. ]]
+local function placeFor(player: Player, toIsland: boolean): CFrame
+	local everyone = Players:GetPlayers()
+	local index = (table.find(everyone, player) or 1) - 1
+	if toIsland then
+		local across = (index % 5 - 2) * 3.2
+		return CFrame.new(LobbyConfig.Spawn + Vector3.new(across, 3.5, (index // 5) * 3))
+	end
+	local angle = 2 * math.pi * index / math.max(#everyone, 1)
+	local out = if #everyone > 1 then LobbyConfig.ArrivalRing else 0
+	return CFrame.new(LobbyConfig.Town + Vector3.new(math.cos(angle) * out, 3, math.sin(angle) * out))
+end
+
+local function travel(player: Player, toIsland: boolean)
+	player:SetAttribute("Travelling", true)
+	local ok, err = pcall(function()
+		local place = placeFor(player, toIsland)
+		local began = os.clock()
+		player:RequestStreamAroundAsync(place.Position, STREAM_SECONDS)
+		-- Not before their screen is covered.
+		task.wait(math.max(LobbyConfig.Fade + 0.2 - (os.clock() - began), 0))
+		local character, root = player.Character, rootOf(player)
+		if character and root and open == toIsland then
+			-- Held still until the ground is there on their side too.
+			root.Anchored = true
+			root.AssemblyLinearVelocity = Vector3.zero
+			character:PivotTo(place)
+			task.wait(0.35)
+			root.Anchored = false
+		end
+	end)
+	if not ok then
+		log:Warn("could not move %s: %s", player.Name, tostring(err))
+	end
+	if player.Parent then
+		player:SetAttribute("Travelling", nil)
+	end
+end
+
+local function settle()
+	for _, player in ipairs(Players:GetPlayers()) do
+		local root = rootOf(player)
+		if root and not player:GetAttribute("Travelling") then
+			local there = LobbyConfig.OnIsland(root.Position)
+			if there ~= open then
+				task.spawn(travel, player, open)
+			elseif there and root.Position.Y < LobbyConfig.FallenBelow then
+				root.AssemblyLinearVelocity = Vector3.zero
+				;(player.Character :: Model):PivotTo(placeFor(player, true))
+			end
+		end
+	end
+end
+
+local function setOpen(now: boolean)
+	open = now
+	local spawnHere = island and island:FindFirstChild("LobbySpawn")
+	if spawnHere then
+		(spawnHere :: SpawnLocation).Enabled = now
+	end
+	local town = Workspace:FindFirstChild("VillageSpawn", true)
+	if town then
+		(town :: SpawnLocation).Enabled = not now
+	end
+end
+
+--[[ From now on people belong on the island. Call it before they respawn. ]]
+function LobbyService.Open()
+	if island then
+		setOpen(true)
+	end
+end
 
 local function count(): (number, number)
 	local here, ready = 0, 0
 	for _, player in ipairs(Players:GetPlayers()) do
 		here += 1
-		local character = player.Character
-		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local root = rootOf(player)
 		if root and LobbyConfig.InCircle(root.Position) then
 			ready += 1
 		end
@@ -32,6 +123,7 @@ end
 
 --[[ Returns once it is time to start, or false if everyone has left. ]]
 function LobbyService.Wait(set: (string, any) -> ()): boolean
+	LobbyService.Open()
 	LoadoutService.OpenClasses()
 	set("PhaseEndsAt", 0)
 	set("Phase", "Lobby")
@@ -42,24 +134,50 @@ function LobbyService.Wait(set: (string, any) -> ()): boolean
 			return false
 		end
 		local now = os.clock()
-		if ready == 0 then
+		-- Without the island there is nowhere to stand, so the game just starts.
+		if ready == here or not island then
+			if not startsAt then
+				startsAt = now + LobbyConfig.Countdown
+				set("PhaseEndsAt", Workspace:GetServerTimeNow() + LobbyConfig.Countdown)
+			end
+		elseif startsAt then
 			startsAt = nil
 			set("PhaseEndsAt", 0)
-		else
-			local soonest = now + (if ready == here then LobbyConfig.AllReady else LobbyConfig.LastCall)
-			if not startsAt or soonest < startsAt then
-				startsAt = soonest
-				set("PhaseEndsAt", Workspace:GetServerTimeNow() + soonest - now)
-			end
 		end
 		set("Here", here)
 		set("Ready", ready)
 		if startsAt and now >= startsAt then
 			LoadoutService.CloseClasses()
+			setOpen(false)
+			settle()
 			return true
 		end
 		task.wait(0.1)
 	end
+end
+
+local started = false
+
+--[[ Before anybody spawns, or they would land in the town first. ]]
+function LobbyService.Start()
+	if started then
+		return
+	end
+	started = true
+	island = Workspace:FindFirstChild("LobbyIsland")
+	if not island then
+		log:Warn("Workspace.LobbyIsland is missing, so runs start by themselves in the town")
+		setOpen(false)
+		return
+	end
+	setOpen(true)
+	task.spawn(function()
+		while true do
+			settle()
+			task.wait(0.25)
+		end
+	end)
+	log:Info("started")
 end
 
 return LobbyService

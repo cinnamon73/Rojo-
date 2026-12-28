@@ -8,7 +8,7 @@
 	client draws and animates the bodies.
 
 	Each enemy is doing one of four things:
-	  March    along WaveConfig.Route, in its own lane of the street
+	  March    along one of WaveConfig.Routes, in its own lane of the street
 	  Siege    at the gate, hitting the ward
 	  Chase    after a player who came close
 	  Return   walking back to the road after losing one
@@ -36,6 +36,7 @@ local Signal = require(Modules.Signal)
 local WaveConfig = require(Config.WaveConfig)
 
 local BossBrain = require(script.Parent.BossBrain)
+local CatapultBrain = require(script.Parent.CatapultBrain)
 local HurtService = require(script.Parent.HurtService)
 local SpellBrain = require(script.Parent.SpellBrain)
 
@@ -67,7 +68,10 @@ export type Enemy = {
 	MaxHealth: number,
 	Damage: number,
 	State: string,
-	S: number, -- distance along the road
+	Road: Road, -- which way it is taking to the castle
+	Stand: number, -- how far from the end of the road it stops to attack the gate
+	Stood: boolean?,
+	S: number, -- distance along it
 	Lane: number, -- -1 to 1 across the road
 	Target: Player?,
 	ChaseUntil: number,
@@ -86,17 +90,25 @@ export type Enemy = {
 	FrostUntil: number, FrostBy: Player?, Slow: number, Status: number,
 	Boss: BossBrain.State?, -- see BossBrain
 	Magic: SpellBrain.State?, -- see SpellBrain
+	Machine: CatapultBrain.State?, -- see CatapultBrain
+	Thrown: Thrown?, -- see "Thrown"
 	Owner: Enemy?, -- the warlock who raised it. When they go, so does it
 	Options: SpawnOptions,
 	Lair: Lair?, Post: Vector3?, -- where it lives, and where it stands in there
+	Prize: Vector3?, Stubborn: boolean?, -- what a raider is here for, and whether it can be drawn off
 	Way: number?, WayAt: number?, -- the turn it is taking round something, and when to look again
 }
 
--- S is how far along the road; the start, if not said. Something climbing out of
+-- S is how far along the main road; the start of any of them, if not said. Something climbing out of
 -- the ground has an Owner, and comes up At a place instead.
--- One with a Lair comes At its post.
-export type Lair = { Id: string, Centre: Vector3, Radius: number, Leash: number }
-export type SpawnOptions = { Health: number, Damage: number, Speed: number, S: number?, Owner: Enemy?, At: Vector3?, Lair: Lair? }
+-- One with a Lair comes At its post. If the lair has a Raid, it is no lair but something in
+-- the town being raided: they walk to their Post, hit their Prize, and Raid hears of each blow.
+export type Lair = { Id: string, Centre: Vector3, Radius: number, Leash: number, Raid: ((enemy: any) -> ())? }
+export type SpawnOptions = { Health: number, Damage: number, Speed: number, S: number?, Owner: Enemy?, At: Vector3?, Lair: Lair?,
+	Post: Vector3?, Prize: Vector3?, Stubborn: boolean?, Aggro: number?,
+	InAir: boolean? } -- At is not on the ground
+-- Someone a catapult has thrown, from when they leave it until they are back on their feet.
+type Thrown = { At: number, Seconds: number, From: Vector3, To: CatapultBrain.Landing, Height: number, Down: boolean }
 
 local enemies: { [number]: Enemy } = {}
 local alive = 0 -- on the road; a lair's own do not count
@@ -130,8 +142,9 @@ local skulls: { [number]: Skull } = {}
 type RoadPoint = { P: Vector2, Along: Vector2, Side: Vector2, Y: number, Left: number, Right: number }
 
 local STEP = 4
-local road: { RoadPoint } = {}
-local roadLength = 0
+type Road = { Points: { RoadPoint }, Length: number, Entry: WaveConfig.Route }
+-- One for each of WaveConfig.Routes. The first is the main street.
+local roads: { Road } = {}
 
 local worldParams = RaycastParams.new()
 worldParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -153,7 +166,7 @@ local function groundBelow(x: number, y: number, z: number): number?
 end
 
 --[[ How far the street stays open and level to one side of a point. ]]
-local function openWidth(p: Vector2, y: number, side: Vector2): number
+local function openWidth(p: Vector2, y: number, side: Vector2, least: number): number
 	local limit = WaveConfig.RoadHalfWidthMax
 	local from = Vector3.new(p.X, y + 3, p.Y)
 	local wall = Workspace:Raycast(from, Vector3.new(side.X, 0, side.Y) * (limit + 2), worldParams)
@@ -169,14 +182,12 @@ local function openWidth(p: Vector2, y: number, side: Vector2): number
 		end
 		lastY = ground
 	end
-	return math.clamp(open, WaveConfig.RoadHalfWidthMin, limit)
+	return math.clamp(open, least, limit)
 end
 
-local function surveyRoad()
-	ignoreCharacters()
-	table.clear(road)
-
-	local route = WaveConfig.Route
+local function surveyRoad(entry: WaveConfig.Route): Road
+	local road: { RoadPoint } = {}
+	local route = entry.Points
 	local points: { Vector2 } = {}
 	for i = 1, #route - 1 do
 		local span = route[i + 1] - route[i]
@@ -188,13 +199,14 @@ local function surveyRoad()
 	table.insert(points, route[#route])
 
 	-- Round the corners off, so nobody turns on the spot.
-	for _ = 1, 3 do
+	for _ = 1, if entry.Exact then 1 else 3 do
 		local copy = table.clone(points)
 		for i = 2, #points - 1 do
 			points[i] = copy[i] * 0.5 + (copy[i - 1] + copy[i + 1]) * 0.25
 		end
 	end
 
+	local least = if entry.Exact then WaveConfig.StairHalfWidth else WaveConfig.RoadHalfWidthMin
 	local y = 24
 	for i, p in ipairs(points) do
 		local along = (points[math.min(i + 1, #points)] - points[math.max(i - 1, 1)]).Unit
@@ -202,7 +214,7 @@ local function surveyRoad()
 		y = groundBelow(p.X, y, p.Y) or y
 		table.insert(road, {
 			P = p, Along = along, Side = side, Y = y,
-			Left = openWidth(p, y, -side), Right = openWidth(p, y, side),
+			Left = openWidth(p, y, -side, least), Right = openWidth(p, y, side, least),
 		})
 	end
 
@@ -220,18 +232,43 @@ local function surveyRoad()
 			(point :: any)[key] = least
 		end
 	end
-	roadLength = (#road - 1) * STEP
+	return { Points = road, Length = (#road - 1) * STEP, Entry = entry }
 end
 
-local function roadAt(s: number): (RoadPoint, RoadPoint, number)
+local function wontTake(road: Road, kind: string): boolean
+	return road.Entry.Never ~= nil and table.find(road.Entry.Never, kind) ~= nil
+end
+
+--[[ A way to the castle at random. ]]
+local function pickRoad(kind: string): Road
+	local open: { Road } = {}
+	local total = 0
+	for _, road in ipairs(roads) do
+		if not wontTake(road, kind) then
+			table.insert(open, road)
+			total += road.Entry.Weight
+		end
+	end
+	local roll = random:NextNumber() * total
+	for _, road in ipairs(open) do
+		roll -= road.Entry.Weight
+		if roll <= 0 then
+			return road
+		end
+	end
+	return roads[1]
+end
+
+local function roadAt(way: Road, s: number): (RoadPoint, RoadPoint, number)
+	local road = way.Points
 	local at = math.clamp(s / STEP, 0, #road - 1)
 	local index = math.min(math.floor(at), #road - 2)
 	return road[index + 1], road[index + 2], at - index
 end
 
 --[[ Centre, sideways direction and lane offset at a distance along the road. ]]
-local function lanePoint(s: number, lane: number): (number, number)
-	local a, b, t = roadAt(s)
+local function lanePoint(road: Road, s: number, lane: number): (number, number)
+	local a, b, t = roadAt(road, s)
 	local p = a.P:Lerp(b.P, t)
 	local side = a.Side:Lerp(b.Side, t)
 	local width = if lane < 0 then a.Left + (b.Left - a.Left) * t else a.Right + (b.Right - a.Right) * t
@@ -277,31 +314,35 @@ function EnemyService.Spawn(kind: string, options: SpawnOptions): Enemy?
 	end
 
 	local isBoss = definition.Boss ~= nil
+	local middle = isBoss or definition.Thrower ~= nil -- up the middle of the main road, whatever happens
 	local s = options.S or random:NextNumber(0, 10)
-	local lane = if isBoss then 0 else random:NextNumber(-1, 1)
-	local x, z = lanePoint(s, lane)
-	local y = (roadAt(s)).Y
+	local lane = if middle then 0 else random:NextNumber(-1, 1)
+	local owner = options.Owner
+	local road = if owner then owner.Road elseif middle or options.S or options.Lair then roads[1] else pickRoad(kind)
+	local x, z = lanePoint(road, s, lane)
+	local y = (roadAt(road, s)).Y
 	if options.At then
 		x, y, z = options.At.X, options.At.Y, options.At.Z
 	end
-	local owner = options.Owner
 	local lair = options.Lair
 	local health = math.max(1, math.floor(definition.Health * options.Health + 0.5))
 	local enemy: Enemy = {
 		Id = freeId(), Kind = kind, TypeNumber = typeNumber, Definition = definition,
-		X = x, Y = heightAt(x, y, z), Z = z, Yaw = if owner then owner.Yaw elseif lair then math.atan2(lair.Centre.X - x, lair.Centre.Z - z) else 0,
+		X = x, Y = if options.InAir then y else heightAt(x, y, z), Z = z, Yaw = if owner then owner.Yaw elseif lair then math.atan2(lair.Centre.X - x, lair.Centre.Z - z) else 0,
 		-- A little variety, or a wave marches like one block.
 		Speed = if isBoss then definition.WalkSpeed
 			else definition.WalkSpeed * options.Speed * random:NextNumber(0.88, 1.12),
-		Radius = entry.Radius, Aggro = if lair then lair.Radius else entry.Aggro,
+		Radius = entry.Radius, Aggro = options.Aggro or (if lair then lair.Radius else entry.Aggro),
 		Health = health, MaxHealth = health, Damage = definition.Damage * options.Damage,
-		State = if lair then "Guard" else "March", S = s, Lane = lane,
+		State = if lair then "Guard" else "March", Road = road, S = s, Lane = lane,
+		Stand = random:NextNumber(0, if definition.Ranged then WaveConfig.StandBack else WaveConfig.StandBackMelee),
 		Target = nil, ChaseUntil = 0, IgnoreUntil = 0, ThinkAt = os.clock() + random:NextNumber(0, 0.5),
 		NextSwingAt = 0, LandAt = nil, LandOn = nil, Leap = nil, NextLeapAt = 0, Aim = nil, Fired = 0, DamageBy = {},
 		Burn = 0, BurnBy = nil, NextBurnAt = 0, FrostUntil = 0, FrostBy = nil, Slow = 0, Status = 0,
 		Boss = if isBoss then BossBrain.New() else nil, Options = options,
 		Magic = if definition.Spells or owner then SpellBrain.New(if owner then "Rise" else nil, os.clock()) else nil,
-		Owner = owner, Lair = lair, Post = if lair then Vector3.new(x, y, z) else nil,
+		Owner = owner, Lair = lair, Post = if lair then options.Post or Vector3.new(x, y, z) else nil,
+		Prize = options.Prize, Stubborn = options.Stubborn,
 	}
 	if owner then
 		-- Up and after whoever its master is after.
@@ -353,7 +394,7 @@ local RING_SLACK = 5
      shot from a hill without ever fighting back. ]]
 function EnemyService.CanHurt(enemy: Enemy, source: Player?): boolean
 	local lair = enemy.Lair
-	if not lair or not source then
+	if not lair or not source or lair.Raid then
 		return true
 	end
 	local character = source.Character
@@ -414,7 +455,7 @@ end
 
 --[[ Where its feet will be in a moment, if it keeps going. ]]
 function EnemyService.Ahead(enemy: Enemy, seconds: number): Vector3
-	local go = if enemy.State == "Siege" or enemy.LandAt or enemy.Leap
+	local go = if enemy.State == "Siege" or enemy.LandAt or enemy.Leap or enemy.Thrown
 		or enemy.Boss and enemy.Boss.Move or enemy.Magic and enemy.Magic.Cast then 0 else speedOf(enemy) * seconds
 	return Vector3.new(enemy.X - math.sin(enemy.Yaw) * go, enemy.Y, enemy.Z - math.cos(enemy.Yaw) * go)
 end
@@ -473,10 +514,10 @@ function EnemyService.ClearAll()
 	end
 end
 
---[[ Whoever still lives in a lair goes with it, with no reward. ]]
-function EnemyService.ClearLair()
+--[[ Whoever still lives in this lair goes with it, with no reward. ]]
+function EnemyService.ClearLair(id: string)
 	for _, enemy in pairs(table.clone(enemies)) do
-		if enemy.Lair then
+		if enemy.Lair and enemy.Lair.Id == id then
 			remove(enemy)
 		end
 	end
@@ -514,6 +555,12 @@ end
 
 -- Out of reach above or below: someone on the wall is not worth chasing.
 local MAX_CHASE_HEIGHT = 10
+-- Unless it can shoot, or a roof would be the safest seat in town.
+local MAX_SHOOT_HEIGHT = 45
+
+local function chaseHeight(enemy: Enemy): number
+	return if enemy.Definition.Ranged then MAX_SHOOT_HEIGHT else MAX_CHASE_HEIGHT
+end
 
 type Prey = { Player: Player, Root: BasePart, Humanoid: Humanoid, Position: Vector3 }
 
@@ -540,19 +587,36 @@ local function giveUp(enemy: Enemy, now: number)
 	enemy.Target = nil
 	if enemy.Lair then
 		enemy.State = "Guard"
+		if enemy.Lair.Raid then
+			enemy.IgnoreUntil = now + WaveConfig.IgnoreSeconds
+		end
 		return
 	end
 	enemy.IgnoreUntil = now + WaveConfig.IgnoreSeconds
-	-- Back to the nearest stretch of road, keeping any progress past it.
-	local best, bestDistance = enemy.S, math.huge
-	for i, point in ipairs(road) do
-		local distance = (point.P - Vector2.new(enemy.X, enemy.Z)).Magnitude
-		if distance < bestDistance then
-			best, bestDistance = (i - 1) * STEP, distance
+	-- On to the nearest stretch of any road, on the level it is standing on.
+	local best, bestRoad, bestDistance = enemy.S, enemy.Road, math.huge
+	for _, road in ipairs(roads) do
+		if not wontTake(road, enemy.Kind) then
+			for i, point in ipairs(road.Points) do
+				local distance = (point.P - Vector2.new(enemy.X, enemy.Z)).Magnitude + 3 * math.abs(point.Y - enemy.Y)
+				if distance < bestDistance then
+					best, bestRoad, bestDistance = (i - 1) * STEP, road, distance
+				end
+			end
 		end
 	end
 	enemy.S = best
+	enemy.Road = bestRoad
 	enemy.State = "Return"
+end
+
+--[[ The raid is over: it takes to the road like everyone else. ]]
+function EnemyService.Release(enemy: Enemy)
+	if enemies[enemy.Id] == enemy and enemy.Lair then
+		enemy.Lair, enemy.Post, enemy.Prize, enemy.Stubborn = nil, nil, nil, nil
+		alive += 1
+		giveUp(enemy, os.clock())
+	end
 end
 
 --[[ Slow decisions, twice a second each and never all on the same tick. ]]
@@ -563,8 +627,8 @@ local function think(enemy: Enemy, now: number, prey: { Prey })
 	if enemy.State == "Chase" then
 		for _, p in ipairs(prey) do
 			if p.Player == enemy.Target then
-				if (now < enemy.ChaseUntil or enemy.Lair)
-					and math.abs(p.Position.Y - here.Y) <= MAX_CHASE_HEIGHT * 1.5
+				if (now < enemy.ChaseUntil or enemy.Lair and not enemy.Lair.Raid)
+					and math.abs(p.Position.Y - here.Y) <= chaseHeight(enemy) * 1.5
 					and canSee(enemy, p.Position)
 				then
 					return
@@ -576,14 +640,14 @@ local function think(enemy: Enemy, now: number, prey: { Prey })
 		return
 	end
 
-	if now < enemy.IgnoreUntil then
+	if now < enemy.IgnoreUntil or enemy.Stubborn then
 		return
 	end
 	local closest: Prey? = nil
 	local closestDistance = enemy.Aggro
 	for _, p in ipairs(prey) do
 		local distance = (p.Position - here).Magnitude
-		if distance < closestDistance and math.abs(p.Position.Y - here.Y) <= MAX_CHASE_HEIGHT then
+		if distance < closestDistance and math.abs(p.Position.Y - here.Y) <= chaseHeight(enemy) then
 			closest, closestDistance = p, distance
 		end
 	end
@@ -848,7 +912,13 @@ end
 local function fire(enemy: Enemy, now: number, prey: { Prey })
 	local from = Vector3.new(enemy.X, enemy.Y + GUN_HEIGHT, enemy.Z)
 	local aim = enemy.Aim
-	if not enemy.LandOn then
+	local raid = enemy.Lair and enemy.Lair.Raid
+	if not enemy.LandOn and raid then
+		aim = (enemy.Prize or enemy.Lair.Centre) + Vector3.new(random:NextNumber(-1, 1), random:NextNumber(-1, 1), random:NextNumber(-1, 1))
+		if enemy.Fired == 0 then
+			raid(enemy)
+		end
+	elseif not enemy.LandOn then
 		local out = WaveConfig.WardFacing
 		local across = Vector3.new(-out.Z, 0, out.X) * random:NextNumber(-6, 6)
 		aim = WaveConfig.WardPosition + across + Vector3.new(0, random:NextNumber(-5, 2), 0)
@@ -959,6 +1029,9 @@ end
 
 local function inTheAir(enemy: Enemy): boolean
 	local leap = enemy.Leap
+	if enemy.Thrown then
+		return not enemy.Thrown.Down
+	end
 	return leap ~= nil and (leap.Phase == EnemyNet.Leap.Fly or leap.Phase == EnemyNet.Leap.Knocked)
 end
 
@@ -1128,10 +1201,12 @@ local bossTools: BossBrain.Tools = {
 	end,
 	Face = face,
 	Speed = speedOf,
-	Lane = lanePoint,
+	Lane = function(enemy, s, lane)
+		return lanePoint(enemy.Road, s, lane)
+	end,
 	Ground = groundBelow,
-	RoadLength = function()
-		return roadLength
+	RoadLength = function(enemy)
+		return enemy.Road.Length
 	end,
 	Prowl = function() end, -- set further down, once it can be
 	World = worldParams,
@@ -1141,7 +1216,7 @@ local bossTools: BossBrain.Tools = {
 local spellTools: SpellBrain.Tools = {
 	Push = bossTools.Push,
 	Face = face,
-	Lane = lanePoint,
+	Lane = bossTools.Lane,
 	Ground = groundBelow,
 	RoadLength = bossTools.RoadLength,
 	Count = function(owner)
@@ -1158,6 +1233,145 @@ local spellTools: SpellBrain.Tools = {
 	end,
 	World = worldParams,
 }
+
+--========================================================================
+-- Thrown: over the wall from a catapult, then on to the castle from there
+--========================================================================
+
+-- Every stretch of street with nothing above it. Measured once, at the start.
+local landings: { CatapultBrain.Landing } = {}
+-- Not on the castle's doorstep, and not outside the front wall.
+local LANDING_FROM_GATE, LANDING_Z = 75, 108
+-- They come down this far from someone, on the castle's side of them if they can.
+local LANDING_NEAR, LANDING_FAR = 20, 75
+
+local function surveyLandings()
+	for _, road in ipairs(roads) do
+		if not road.Entry.Exact then
+			for i, point in ipairs(road.Points) do
+				local at = Vector3.new(point.P.X, point.Y, point.P.Y)
+				local sky = Workspace:Raycast(at + Vector3.new(0, 160, 0), Vector3.new(0, -170, 0), worldParams)
+				if at.Z > LANDING_Z and (at - WaveConfig.WardPosition).Magnitude > LANDING_FROM_GATE
+					and sky and math.abs(sky.Position.Y - at.Y) < 1.5
+				then
+					table.insert(landings, { Position = at, Road = road, S = (i - 1) * STEP })
+				end
+			end
+		end
+	end
+end
+
+local function arcOf(config: EnemyConfig.Thrower, from: Vector3, to: Vector3): number
+	return config.Arc + config.ArcPerStud * (to - from).Magnitude
+end
+
+local function arcAt(from: Vector3, to: Vector3, height: number, u: number): Vector3
+	return from:Lerp(to, u) + Vector3.new(0, 4 * height * u * (1 - u), 0)
+end
+
+--[[ Would they get there without hitting a tower or a roof? ]]
+local function arcClear(from: Vector3, to: Vector3, height: number): boolean
+	local last = arcAt(from, to, height, 0.05)
+	for i = 1, 10 do
+		local at = arcAt(from, to + Vector3.new(0, 1.5, 0), height, 0.05 + 0.095 * i)
+		if Workspace:Raycast(last, at - last, worldParams) then
+			return false
+		end
+		last = at
+	end
+	return true
+end
+
+local throwTools: CatapultBrain.Tools = {
+	Swing = function(enemy)
+		EnemyNet.Push(events, EnemyNet.Op.Swing, enemy.Id)
+	end,
+	Lane = bossTools.Lane,
+	Speed = speedOf,
+	Free = function(slot)
+		for _, enemy in pairs(enemies) do
+			if enemy.Machine and enemy.Machine.Slot == slot then
+				return false
+			end
+		end
+		return true
+	end,
+	Landing = function(from)
+		local prey = livingPlayers()
+		local someone = if #prey > 0 then prey[random:NextInteger(1, #prey)].Position else nil
+		local ward = WaveConfig.WardPosition
+		local good = {}
+		for _, landing in ipairs(landings) do
+			if someone then
+				local gap = (landing.Position - someone).Magnitude
+				if gap >= LANDING_NEAR and gap <= LANDING_FAR and (landing.Position - ward).Magnitude < (someone - ward).Magnitude then
+					table.insert(good, landing)
+				end
+			end
+		end
+		local config = (EnemyConfig.Get("Catapult") :: any).Thrower
+		for try = 1, 8 do
+			-- Anywhere in the town will do if there is nowhere near them.
+			local list = if #good > 0 and try <= 5 then good else landings
+			local landing = list[random:NextInteger(1, math.max(#list, 1))]
+			if landing and arcClear(from, landing.Position, arcOf(config, from, landing.Position)) then
+				return landing
+			end
+		end
+		return nil
+	end,
+}
+
+local function throw(order: CatapultBrain.Throw, now: number)
+	local owner: Enemy = order.Owner
+	-- Broken before it let go, or the field is full.
+	if enemies[owner.Id] ~= owner or alive >= WaveConfig.MaxAlive then
+		return
+	end
+	local config = owner.Definition.Thrower :: EnemyConfig.Thrower
+	local options = table.clone(owner.Options)
+	options.At, options.InAir = order.From, true
+	local enemy = EnemyService.Spawn(order.Kind, options)
+	if not enemy then
+		return
+	end
+	local to = order.To.Position
+	local seconds = config.FlightSeconds + config.SecondsPerStud * (to - order.From).Magnitude
+	enemy.Road, enemy.S = order.To.Road, order.To.S
+	enemy.Yaw = math.atan2(order.From.X - to.X, order.From.Z - to.Z)
+	enemy.Thrown = { At = now, Seconds = seconds, From = order.From, To = order.To, Height = arcOf(config, order.From, to), Down = false }
+	EnemyNet.Push(events, EnemyNet.Op.Leap, enemy.Id, EnemyNet.Leap.Thrown, seconds)
+end
+
+local function stepThrown(enemy: Enemy, thrown: Thrown, now: number)
+	local age = now - thrown.At
+	local poses = EnemyAnimation.Get(enemy.Kind).Thrown
+	local landSeconds = if poses then poses.LandSeconds else 0.5
+	if thrown.Down then
+		if age >= landSeconds then
+			enemy.Thrown = nil
+		end
+		return
+	end
+	local u = math.min(age / thrown.Seconds, 1)
+	local at = arcAt(thrown.From, thrown.To.Position, thrown.Height, u)
+	enemy.X, enemy.Y, enemy.Z = at.X, at.Y, at.Z
+	if u >= 1 then
+		thrown.Down, thrown.At = true, now
+		EnemyNet.Push(events, EnemyNet.Op.Leap, enemy.Id, EnemyNet.Leap.Down, landSeconds)
+	end
+end
+
+--[[ How many of a kind are on the field. ]]
+function EnemyService.CountKind(kind: string): number
+	local count = 0
+	for _, enemy in pairs(enemies) do
+		if enemy.Kind == kind then
+			count += 1
+		end
+	end
+	return count
+end
 
 --[[ Moves toward a point, round whatever is in the way. ]]
 local function walk(enemy: Enemy, x: number, z: number, now: number, dt: number)
@@ -1209,8 +1423,16 @@ local function step(enemy: Enemy, now: number, dt: number, prey: { Prey })
 		end
 		prey = inside
 	end
+	if enemy.Thrown then
+		stepThrown(enemy, enemy.Thrown, now)
+		return
+	end
 	if enemy.Boss then
 		BossBrain.Step(enemy, now, dt, prey, bossTools)
+		return
+	end
+	if enemy.Definition.Thrower then
+		CatapultBrain.Step(enemy, now, dt, throwTools)
 		return
 	end
 	local leap = enemy.Leap
@@ -1268,8 +1490,10 @@ local function step(enemy: Enemy, now: number, dt: number, prey: { Prey })
 					if not chase or huntedBy(p.Player) < chase.MaxPerPlayer then
 						swing(enemy, now, p.Player)
 					end
-				else
+				elseif enemy.Y - p.Position.Y < MAX_CHASE_HEIGHT then
 					goalX, goalZ = p.Position.X, p.Position.Z
+				else
+					giveUp(enemy, now) -- up on the wall and out of range: march on, do not walk off it
 				end
 				break
 			end
@@ -1277,13 +1501,21 @@ local function step(enemy: Enemy, now: number, dt: number, prey: { Prey })
 	elseif lair then
 		local post = enemy.Post :: Vector3
 		goalX, goalZ = post.X, post.Z
+		local prize = lair.Raid and enemy.Prize
+		if prize and (post.X - enemy.X) ^ 2 + (post.Z - enemy.Z) ^ 2 < 16 then
+			face(enemy, prize.X - enemy.X, prize.Z - enemy.Z, dt)
+			swing(enemy, now, nil)
+			goalX, goalZ = enemy.X, enemy.Z
+		end
 	else
-		if enemy.S >= roadLength - WaveConfig.SiegeReach then
+		if enemy.S >= enemy.Road.Length - WaveConfig.SiegeReach then
 			enemy.State = "Siege"
 			swing(enemy, now, nil)
 		end
-		goalX, goalZ = lanePoint(enemy.S + 6, enemy.Lane)
-		if enemy.State == "Siege" and enemy.S >= roadLength - 1 then
+		goalX, goalZ = lanePoint(enemy.Road, enemy.S + 6, enemy.Lane)
+		-- Jostled a little, it stays put rather than shuffling back and forth.
+		enemy.Stood = enemy.State == "Siege" and enemy.S >= enemy.Road.Length - 1 - enemy.Stand - (if enemy.Stood then 2.5 else 0)
+		if enemy.Stood then
 			local out = WaveConfig.WardFacing
 			face(enemy, -out.X, -out.Z, dt)
 			goalX, goalZ = enemy.X, enemy.Z
@@ -1292,6 +1524,14 @@ local function step(enemy: Enemy, now: number, dt: number, prey: { Prey })
 
 	-- Planted while a blow is in the air.
 	if not enemy.LandAt then
+		-- On the inside of a sharp corner the way ahead is where it already stands,
+		-- and it would stop there for good. So the road always moves on a little.
+		if enemy.State == "March" then
+			local x, z = lanePoint(enemy.Road, enemy.S, enemy.Lane)
+			if (x - enemy.X) ^ 2 + (z - enemy.Z) ^ 2 < 200 then
+				enemy.S = math.min(enemy.S + 0.35 * speedOf(enemy) * dt, enemy.Road.Length)
+			end
+		end
 		local dx, dz = goalX - enemy.X, goalZ - enemy.Z
 		local distance = math.sqrt(dx * dx + dz * dz)
 		if distance > 0.3 then
@@ -1311,6 +1551,19 @@ end
 	looks at its neighbours.
 ]]
 local GRID = 4
+
+--[[ The castle gate is shut. A crowd shoving from behind must not push anyone through it. ]]
+local function holdAtGate(enemy: Enemy)
+	local gate, out = WaveConfig.WardPosition, WaveConfig.WardFacing
+	local dx, dz = enemy.X - gate.X, enemy.Z - gate.Z
+	local gap = dx * out.X + dz * out.Z
+	local least = WaveConfig.GateGap + enemy.Radius
+	if gap < least and gap > -25 and math.abs(dx * out.Z - dz * out.X) < WaveConfig.WardSize.X and math.abs(enemy.Y - gate.Y) < 16 then
+		enemy.X += out.X * (least - gap)
+		enemy.Z += out.Z * (least - gap)
+	end
+end
+
 local function settle(dt: number, prey: { Prey })
 	local cells: { [number]: { Enemy } } = {}
 	for _, enemy in pairs(enemies) do
@@ -1335,8 +1588,9 @@ local function settle(dt: number, prey: { Prey })
 		for gx = cx - 1, cx + 1 do
 			for gz = cz - 1, cz + 1 do
 				for _, other in ipairs(cells[gx * 8192 + gz] or {}) do
-					-- A crowd parts round a boss and never shoves him.
-					if other ~= enemy and not enemy.Boss then
+					-- A crowd parts round a boss or a catapult and never shoves it.
+					-- Someone a floor up in the siege tower is not in the way.
+					if other ~= enemy and not enemy.Boss and not enemy.Machine and math.abs(other.Y - enemy.Y) < 5 then
 						local dx, dz = enemy.X - other.X, enemy.Z - other.Z
 						local distance = math.sqrt(dx * dx + dz * dz)
 						local want = enemy.Radius + other.Radius
@@ -1374,10 +1628,14 @@ local function settle(dt: number, prey: { Prey })
 		end
 
 		if enemy.State ~= "Chase" and not enemy.Lair then
-			local a, b, t = roadAt(enemy.S)
+			local a, b, t = roadAt(enemy.Road, enemy.S)
 			local centre = a.P:Lerp(b.P, t)
 			local dx, dz = enemy.X - centre.X, enemy.Z - centre.Y
-			enemy.S = math.clamp(enemy.S + dx * a.Along.X + dz * a.Along.Y, 0, roadLength)
+			local gained = dx * a.Along.X + dz * a.Along.Y
+			if enemy.State == "March" then
+				gained = math.max(gained, 0) -- never back: see the corners in `step`
+			end
+			enemy.S = math.clamp(enemy.S + gained, 0, enemy.Road.Length)
 			local off = dx * a.Side.X + dz * a.Side.Y
 			local low, high = -a.Left, a.Right
 			if off >= low and off <= high then
@@ -1391,6 +1649,8 @@ local function settle(dt: number, prey: { Prey })
 				enemy.Z += a.Side.Y * fix
 			end
 		end
+
+		holdAtGate(enemy)
 
 		-- Climbs and drops are eased, so steps read as steps and not teleports.
 		local ground = heightAt(enemy.X, enemy.Y, enemy.Z)
@@ -1491,7 +1751,11 @@ function EnemyService.Start()
 	started = true
 
 	shareBodies()
-	surveyRoad()
+	ignoreCharacters()
+	for _, entry in ipairs(WaveConfig.Routes) do
+		table.insert(roads, surveyRoad(entry))
+	end
+	surveyLandings()
 
 	Players.PlayerRemoving:Connect(function(player)
 		safeUntil[player] = nil
@@ -1526,6 +1790,9 @@ function EnemyService.Start()
 				options.At = call.At
 				EnemyService.Spawn(call.Kind, options)
 			end
+			for _, order in ipairs(CatapultBrain.TakeThrows()) do
+				throw(order, now)
+			end
 			for _, call in ipairs(SpellBrain.TakeCalls(now)) do
 				local owner = call.Owner
 				-- He may have been killed in the middle of it.
@@ -1543,7 +1810,7 @@ function EnemyService.Start()
 		end
 	end)
 
-	log:Info("started (road of %d studs)", roadLength)
+	log:Info("started (%d roads, %d landings)", #roads, #landings)
 end
 
 return EnemyService

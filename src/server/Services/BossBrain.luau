@@ -40,9 +40,9 @@ export type Tools = {
 	Siege: (amount: number) -> (),
 	Face: (enemy: any, dx: number, dz: number, dt: number) -> (),
 	Speed: (enemy: any) -> number,
-	Lane: (s: number, lane: number) -> (number, number),
+	Lane: (enemy: any, s: number, lane: number) -> (number, number),
 	Ground: (x: number, y: number, z: number) -> number?,
-	RoadLength: () -> number,
+	RoadLength: (enemy: any) -> number,
 	Prowl: (enemy: any, now: number, dt: number, prey: { Prey }) -> (),
 	World: RaycastParams,
 }
@@ -333,7 +333,7 @@ function BossBrain.Step(enemy: any, now: number, dt: number, prey: { Prey }, too
 	end
 
 	-- On down the middle of the road.
-	local left = tools.RoadLength() - config.SiegeReach - enemy.S
+	local left = tools.RoadLength(enemy) - config.SiegeReach - enemy.S
 	if left <= 0 then
 		enemy.State = "Siege"
 		local out = WaveConfig.WardFacing
@@ -341,7 +341,7 @@ function BossBrain.Step(enemy: any, now: number, dt: number, prey: { Prey }, too
 		return
 	end
 	enemy.State = "March"
-	local x, z = tools.Lane(enemy.S + 6, 0)
+	local x, z = tools.Lane(enemy, enemy.S + 6, 0)
 	local dx, dz = x - enemy.X, z - enemy.Z
 	local distance = math.sqrt(dx * dx + dz * dz)
 	if distance > 0.3 then

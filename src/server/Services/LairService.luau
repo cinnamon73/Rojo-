@@ -128,7 +128,7 @@ local function close(reason: string)
 	local was = current
 	current = nil
 	if was then
-		EnemyService.ClearLair()
+		EnemyService.ClearLair(was.Lair.Id)
 		log:Info("%s: %s", was.Lair.Id, reason)
 	end
 	set("LairPhase", "")

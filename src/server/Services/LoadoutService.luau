@@ -9,6 +9,7 @@
 	count and fire-rate clock that decide whether a shot is real are these ones.
 ]]
 
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -141,6 +142,15 @@ local function push(player: Player)
 		Kills = state.Kills,
 		Relics = relics,
 	})
+
+	-- What other players see on this one. See RigController.
+	local powers = {}
+	for index, power in ipairs(state.Powers) do
+		powers[index] = power.Id
+	end
+	player:SetAttribute("Rig", HttpService:JSONEncode({
+		Run = state.Run, Guns = guns, Powers = powers, Upgrades = state.Upgrades, Relics = relics,
+	}))
 end
 
 local function fresh(): State
@@ -161,11 +171,11 @@ local function fresh(): State
 	}
 end
 
---[[ The one gun other players see in your hand: the latest you took. ]]
+--[[ The gun other players see in your right hand. RigController draws the rest. ]]
 local function showGun(player: Player, state: State)
-	local gun = state.Guns[#state.Guns]
+	local gun = state.Guns[1]
 	if gun then
-		CharacterService.EquipGun(player, gun.Id, gun.Element)
+		CharacterService.EquipGun(player, gun.Id, gun.Element, #state.Guns == 1)
 	end
 end
 
@@ -687,7 +697,9 @@ function LoadoutService.OnKill(player: Player)
 
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	if humanoid and humanoid.Health > 0 and not HurtService.IsDown(player) and state.Stats.HealOnKill > 0 then
+	if humanoid and humanoid.Health > 0 and not HurtService.IsDown(player) and state.Stats.HealOnKill > 0
+		and math.random() < UpgradeConfig.HealChance
+	then
 		humanoid.Health = math.min(humanoid.Health + state.Stats.HealOnKill, humanoid.MaxHealth)
 	end
 end

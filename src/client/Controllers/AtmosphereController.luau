@@ -76,6 +76,9 @@ end
 
 --[[ The blended target for a given depth into the zone. ]]
 local function targetFor(z: number): { [string]: any }
+	if z > AtmosphereConfig.IslandZ then
+		return AtmosphereConfig.Profiles.Island
+	end
 	local village = AtmosphereConfig.Profiles.Village
 	local wilds = AtmosphereConfig.Profiles.Wilds
 	local t = AtmosphereConfig.GetBlend(z)
@@ -94,6 +97,37 @@ local function targetFor(z: number): { [string]: any }
 		Haze = lerp(village.Haze, wilds.Haze, t) * densityScale,
 		OutdoorAmbient = village.OutdoorAmbient:Lerp(wilds.OutdoorAmbient, t),
 	}
+end
+
+-- How the place itself is lit, to go back to.
+local usual: { ClockTime: number, Brightness: number, Stars: number, Ambient: Color3, Exposure: number }? = nil
+local onIsland = false
+
+--[[ The time of day changes in one go, behind the travel screen. ]]
+local function applySky(z: number): boolean
+	local now = z > AtmosphereConfig.IslandZ
+	if now == onIsland then
+		return false
+	end
+	onIsland = now
+	local sky = Lighting:FindFirstChildOfClass("Sky")
+	if not usual then
+		usual = {
+			ClockTime = Lighting.ClockTime, Brightness = Lighting.Brightness, Stars = if sky then sky.StarCount else 0,
+			Ambient = Lighting.Ambient, Exposure = Lighting.ExposureCompensation,
+		}
+	end
+	local look = if now then AtmosphereConfig.Profiles.Island.Sky else usual
+	if look then
+		Lighting.ClockTime = look.ClockTime
+		Lighting.Brightness = look.Brightness
+		Lighting.Ambient = look.Ambient
+		Lighting.ExposureCompensation = look.Exposure
+		if sky then
+			sky.StarCount = look.Stars
+		end
+	end
+	return true
 end
 
 local function applyImmediate(values: { [string]: any })
@@ -143,6 +177,7 @@ end
 --[[ Forces the profile for a position immediately, skipping the ease. ]]
 function AtmosphereController.SnapTo(z: number)
 	atmosphere = ensureAtmosphere()
+	applySky(z)
 	applyImmediate(targetFor(z))
 end
 
@@ -172,7 +207,12 @@ function AtmosphereController.Start(clientState: any)
 					return
 				end
 
-				local target = targetFor((hrp :: BasePart).Position.Z)
+				local depth = (hrp :: BasePart).Position.Z
+				local target = targetFor(depth)
+				if applySky(depth) then
+					applyImmediate(target)
+					return
+				end
 
 				-- Share of the remaining distance to cover this tick. Framed
 				-- as a fraction of EaseSeconds so the ease feels the same

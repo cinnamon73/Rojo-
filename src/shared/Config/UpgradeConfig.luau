@@ -45,6 +45,9 @@ UpgradeConfig.PowerCardChance = 0.2
 -- While there is room, the share of gun cards that are one more gun rather than
 -- a higher Mark for one you have.
 UpgradeConfig.NewGunShare = 0.65
+-- How often a kill heals someone with Bloodthirst. Every kill made them impossible to
+-- put down: a wave is a hundred kills.
+UpgradeConfig.HealChance = 0.1
 
 function UpgradeConfig.BaseStats(): Stats
 	return {
@@ -87,8 +90,8 @@ local list: { Upgrade } = {
 		Apply = function(s, n) s.ExplodeChance += 12 * n end },
 	{ Id = "Health", Name = "Plate Armour", Blurb = "+30 max health", Max = 6, Weight = 7, Color = BODY,
 		Apply = function(s, n) s.MaxHealth += 30 * n end },
-	{ Id = "HealOnKill", Name = "Bloodthirst", Blurb = "Heal 2 on every kill", Max = 4, Weight = 6, Color = BODY,
-		Apply = function(s, n) s.HealOnKill += 2 * n end },
+	{ Id = "HealOnKill", Name = "Bloodthirst", Blurb = "10% chance to heal 10 on a kill", Max = 4, Weight = 6, Color = BODY,
+		Apply = function(s, n) s.HealOnKill += 10 * n end },
 	{ Id = "Magnet", Name = "Lodestone", Blurb = "+50% crystal pickup range", Max = 4, Weight = 6, Color = BODY,
 		Apply = function(s, n) s.PickupRange += 0.5 * n end },
 	{ Id = "MoveSpeed", Name = "Light Boots", Blurb = "+12% move speed", Max = 5, Weight = 7, Color = MOVE,

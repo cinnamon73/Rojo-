@@ -77,7 +77,7 @@ local bodies: { [number]: Body } = {}
 local corpses: { Body } = {}
 local spare: { [string]: { Body } } = {}
 
-type Crystal = { Part: BasePart, Home: Vector3, Seed: number, Taker: Player?, TakenAt: number }
+type Crystal = { Part: BasePart, Home: Vector3, Seed: number, Taker: Player?, TakenAt: number, GoneAt: number? }
 local crystals: { [number]: Crystal } = {}
 local taken: { Crystal } = {}
 local spareCrystals: { BasePart } = {}
@@ -138,6 +138,7 @@ local function spawn(id: number, typeNumber: number, position: Vector3)
 	body.BurstAt = nil
 	body.Leaping = false
 	body.Ground = nil
+	body.Steady = 0
 	body.Rigged.OneShot = nil
 	body.Rigged.Speed = 0
 	if body.Boss then
@@ -201,7 +202,7 @@ local function groundUnder(position: Vector3): number?
 		end
 	end
 	belowParams.FilterDescendantsInstances = ignore
-	local hit = Workspace:Raycast(position + Vector3.new(0, 2, 0), Vector3.new(0, -40, 0), belowParams)
+	local hit = Workspace:Raycast(position + Vector3.new(0, 2, 0), Vector3.new(0, -160, 0), belowParams)
 	return if hit then hit.Position.Y else nil
 end
 
@@ -230,6 +231,23 @@ end
 
 --[[ The next part of a leap: crouching, flying, landing, or shot out of the air. ]]
 local function leap(body: Body, phase: number, seconds: number)
+	local thrown = body.Rigged.Set.Thrown
+	if thrown and phase >= EnemyNet.Leap.Thrown then
+		local up = phase == EnemyNet.Leap.Thrown
+		body.Leaping = up
+		Animation.Play(body.Rigged, if up then thrown.Fly else thrown.Land, seconds)
+		local view = Workspace.CurrentCamera
+		if view and (body.Position - view.CFrame.Position).Magnitude < 220 then
+			-- The arm hitting its stop, and then him hitting the street.
+			VFX.Sound("Thud", body.Root)
+			if up then
+				VFX.Sound("Leap", body.Root)
+			else
+				kickDust(body, 14)
+			end
+		end
+		return
+	end
 	local poses = body.Rigged.Set.Pounce
 	if not poses then
 		return
@@ -272,6 +290,10 @@ local function die(id: number)
 		Boss.SetAngry(body.Hitbox, false)
 		VFX.Sound("Roar", body.Root)
 	end
+	if body.Rigged.Set.Heavy then
+		VFX.Sound("Slam", body.Root)
+		VFX.Burst(body.Position + Vector3.new(0, 3, 0), Color3.fromRGB(160, 104, 60), 2)
+	end
 	-- Stops soaking up bullets meant for the living.
 	body.Hitbox.CanQuery = false
 
@@ -290,7 +312,7 @@ local function die(id: number)
 		-- Swings round to face you, so the shot always throws it backwards.
 		body.FromYaw = body.ToYaw
 		-- Too big to spin on the spot.
-		if away.Magnitude > 1 and not body.Boss then
+		if away.Magnitude > 1 and not body.Boss and not body.Rigged.Set.Heavy then
 			body.ToYaw = math.atan2(away.X, away.Z)
 		end
 		return
@@ -512,9 +534,17 @@ local function dropCrystal(id: number, tier: number, position: Vector3)
 	local look = CRYSTAL_LOOK[tier] or CRYSTAL_LOOK[1]
 	crystal.Home = position + Vector3.new(0, 1.4, 0)
 	crystal.Part.Color = look.Color
+	crystal.Part.Transparency = 0
 	crystal.Part.Size = (crystal.Part:GetAttribute("FullSize") :: Vector3) * look.Size
 	crystal.Part.CFrame = CFrame.new(crystal.Home)
 	crystal.Part.Parent = Workspace
+end
+
+--[[ Its time is nearly up. ]]
+local function fadeCrystal(id: number, seconds: number)
+	if crystals[id] then
+		crystals[id].GoneAt = os.clock() + seconds
+	end
 end
 
 local function takeCrystal(id: number, userId: number)
@@ -525,6 +555,7 @@ local function takeCrystal(id: number, userId: number)
 	crystals[id] = nil
 	crystal.Taker = Players:GetPlayerByUserId(userId)
 	crystal.TakenAt = os.clock()
+	crystal.Part.Transparency = 0
 	crystal.Home = crystal.Part.Position
 	table.insert(taken, crystal)
 end
@@ -608,6 +639,12 @@ local function step(dt: number)
 			local wave = now * 2.2 + crystal.Seed
 			crystal.Part.CFrame = CFrame.new(crystal.Home + Vector3.new(0, math.sin(wave) * 0.25, 0))
 				* CFrame.Angles(0, wave, 0)
+			if crystal.GoneAt then
+				-- Slow blinks that quicken as it runs out.
+				local left = math.max(crystal.GoneAt - now, 0)
+				local blink = math.sin((WaveConfig.CrystalFlicker - left) ^ 1.6 * 5)
+				crystal.Part.Transparency = if blink > 0 then 0.85 else 0
+			end
 		end
 	end
 
@@ -795,10 +832,10 @@ function HordeController.Start()
 					local body = bodies[id]
 					flash(body)
 					local now = os.clock()
-					if not body.Boss then
+					if not body.Boss and not body.Rigged.Set.Heavy then
 						Animation.Flinch(body.Rigged)
 					elseif now >= body.Steady then
-						body.Steady = now + 5
+						body.Steady = now + (if body.Boss then 5 else 2)
 						Animation.Flinch(body.Rigged)
 					end
 				end
@@ -808,6 +845,8 @@ function HordeController.Start()
 				end
 			elseif op == Op.Drop then
 				dropCrystal(id, a, Vector3.new(list[i + 3], list[i + 4], list[i + 5]))
+			elseif op == Op.Fade then
+				fadeCrystal(id, a)
 			elseif op == Op.Take then
 				takeCrystal(id, a)
 			end

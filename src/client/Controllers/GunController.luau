@@ -33,6 +33,7 @@ local CameraController = require(script.Parent.CameraController)
 local DamageNumbers = require(script.Parent.DamageNumbers)
 local DownController = require(script.Parent.DownController)
 local HordeController = require(script.Parent.HordeController)
+local RangeController = require(script.Parent.RangeController)
 local SkullController = require(script.Parent.SkullController)
 local ViewModelController = require(script.Parent.ViewModelController)
 local CharmRack = require(script.Parent.CharmRack)
@@ -170,7 +171,7 @@ end
 	whether a wall stopped it. A thin ray finds the wall; the enemies in front of
 	it are found with a little width, so near misses count.
 ]]
-local function trace(origin: Vector3, direction: Vector3, range: number, pierce: number): (Vector3, { any }, boolean)
+local function trace(origin: Vector3, direction: Vector3, range: number, pierce: number): (Vector3, { any }, boolean, Instance?)
 	local wall = Workspace:Raycast(origin, direction * range, walls)
 	local reach = if wall then wall.Distance else range
 	local hits: { any } = {}
@@ -180,7 +181,7 @@ local function trace(origin: Vector3, direction: Vector3, range: number, pierce:
 			return found.Pos, hits, false
 		end
 	end
-	return origin + direction * reach, hits, wall ~= nil
+	return origin + direction * reach, hits, wall ~= nil, if wall then wall.Instance else nil
 end
 
 --[[
@@ -222,13 +223,19 @@ local function shoot(slot: number, gun: Gun, shot: any, aim: CFrame)
 	local hits: { any } = {}
 	for pellet = 1, shot.Pellets do
 		local found = if #near > 0 then seek(aim, near, if everyGun then slot + pellet - 2 elseif config.Fan then pellet - 1 else 0) else nil
-		local finish, struck, solid = trace(origin, found or spreadDirection(aim, spread), shot.Range, shot.Pierce)
+		local finish, struck, solid, wall = trace(origin, found or spreadDirection(aim, spread), shot.Range, shot.Pierce)
 		table.insert(ends, finish)
 		for _, hit in ipairs(struck) do
 			table.insert(hits, hit)
 			-- A haunted skull breaks here and now, and ticks like a kill.
 			if SkullController.Strike(hit.Id) then
 				GunController.HitConfirmed:Fire(true)
+			end
+		end
+		if wall then
+			local target, down = RangeController.Strike(wall, finish, shot.Damage)
+			if target then
+				GunController.HitConfirmed:Fire(down)
 			end
 		end
 		-- Starting a little way out, or the streak fills the screen.

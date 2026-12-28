@@ -64,6 +64,8 @@ export type Profile = {
 	Haze: number,
 	-- Ambient bounce, so the ground does not stay black under thick air.
 	OutdoorAmbient: Color3,
+	-- Only a place far from the others can have a time of day of its own.
+	Sky: { ClockTime: number, Brightness: number, Stars: number, Ambient: Color3, Exposure: number }?,
 }
 
 AtmosphereConfig.Profiles = {
@@ -116,7 +118,30 @@ AtmosphereConfig.Profiles = {
 		Haze = 2.80,
 		OutdoorAmbient = Color3.fromRGB(104, 108, 115),
 	} :: Profile,
+
+	-- The lobby island: clear violet dusk, with stars.
+	Island = {
+		Name = "Island",
+		FogColor = Color3.fromRGB(84, 74, 128),
+		FogStart = 60,
+		FogEnd = 900,
+		Density = 0.3,
+		Offset = 0,
+		Color = Color3.fromRGB(150, 128, 196),
+		Decay = Color3.fromRGB(76, 58, 126),
+		Glare = 0.1,
+		Haze = 1.4,
+		OutdoorAmbient = Color3.fromRGB(122, 112, 158),
+		Sky = {
+			ClockTime = 18.25, Brightness = 2, Stars = 3000,
+			-- Moonlight alone leaves the shadows black.
+			Ambient = Color3.fromRGB(130, 120, 168), Exposure = 0.3,
+		},
+	} :: Profile,
 }
+
+-- Anywhere past this is the island, all at once: nobody walks there.
+AtmosphereConfig.IslandZ = 3000
 
 --[[
 	Blend geometry. Z decreases as the player leaves the village, so a lower Z

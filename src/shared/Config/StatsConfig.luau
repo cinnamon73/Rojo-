@@ -40,12 +40,4 @@ StatsConfig.Page = {
 	{ Stat = "RunsPlayed", Name = "Runs played" },
 }
 
---[[
-	The board in the plaza: where the middle of its foot is, and what it faces.
-	Found by searching for a clear view from the spawn, 40 studs off the road.
-]]
-StatsConfig.BoardFoot = Vector3.new(24.6, 0.5, 342.8)
-StatsConfig.BoardLooksAt = Vector3.new(0, 0.5, 360)
-StatsConfig.BoardSize = Vector3.new(13, 8, 0.5)
-
 return StatsConfig

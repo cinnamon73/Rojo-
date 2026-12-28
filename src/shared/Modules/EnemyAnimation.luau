@@ -9,6 +9,7 @@
 ]]
 
 local BonelingMoves = require(script.Parent.BonelingMoves)
+local CatapultMoves = require(script.Parent.CatapultMoves)
 local GunGoblinMoves = require(script.Parent.GunGoblinMoves)
 local KingMoves = require(script.Parent.KingMoves)
 local MageMoves = require(script.Parent.MageMoves)
@@ -59,6 +60,10 @@ export type Set = {
 		Land: (Joints, number) -> (), Knocked: (Joints, number) -> (),
 		ReadySeconds: number, LandSeconds: number, KnockedSeconds: number,
 	}?,
+	-- For whatever a catapult throws.
+	Thrown: { Fly: (Joints, number) -> (), Land: (Joints, number) -> (), LandSeconds: number }?,
+	-- A machine: does not spin round to fall away from you, nor jump at every bullet.
+	Heavy: boolean?,
 }
 
 --[[
@@ -86,6 +91,7 @@ local GoblinSet: Set = {
 	AttackImpactPhase = GunGoblinMoves.AttackImpactPhase,
 	Death = GunGoblinMoves.Death,
 	DeathDuration = GunGoblinMoves.DeathDuration,
+	Thrown = { Fly = GunGoblinMoves.Fly, Land = GunGoblinMoves.Land, LandSeconds = GunGoblinMoves.LandSeconds },
 }
 local SkeletonSet: Set = {
 	Idle = MageMoves.Idle,
@@ -190,6 +196,20 @@ local BonelingSet: Set = {
 	DeathDuration = BonelingMoves.DeathDuration,
 }
 
+local CatapultSet: Set = {
+	Idle = CatapultMoves.Idle,
+	Walk = CatapultMoves.Walk,
+	WalkRate = 1.37, -- its WalkSpeed in EnemyConfig, over the speed its walk was made for
+	Attack = CatapultMoves.Attack,
+	AttackDuration = CatapultMoves.AttackDuration,
+	AttackImpactPhase = CatapultMoves.AttackImpactPhase,
+	Flinch = CatapultMoves.Flinch,
+	FlinchSeconds = CatapultMoves.FlinchSeconds,
+	Death = CatapultMoves.Death,
+	DeathDuration = CatapultMoves.DeathDuration,
+	Heavy = true,
+}
+
 -- The wire format of bosses' moves and of spells, so add to the end.
 EnemyAnimation.MoveOrder = { "Rifle", "Lob", "Slam", "Roar", "Raise", "Vanish", "Appear", "Rise" }
 
@@ -202,6 +222,7 @@ EnemyAnimation.Sets = {
 	GoblinKing = KingSet,
 	BoneWarlock = WarlockSet,
 	Boneling = BonelingSet,
+	Catapult = CatapultSet,
 }
 
 --[[

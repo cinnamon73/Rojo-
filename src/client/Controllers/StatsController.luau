@@ -1,7 +1,7 @@
 --!strict
 --[[
 	StatsController — the results when a run ends, your stats and the global
-	leaderboards on L, and the board in the plaza.
+	leaderboards on L, and the three boards on the lobby island.
 
 	Everything here is drawn from what the server says: attributes on each Player
 	(see StatsService), the profile, and ReplicatedStorage.Leaderboards.
@@ -40,7 +40,8 @@ local panel: Frame
 local page: Frame
 local results: Frame
 local lists: { [string]: { Entry } } = {}
-local canvas: Frame? = nil -- the plaza board's
+-- The island's boards, by the name of their model: one for each leaderboard, and You.
+local screens: { [string]: { Gui: SurfaceGui, Canvas: Frame } } = {}
 
 local function text(message: string, parent: Instance, size: UDim2, position: UDim2, textSize: number, props: any?): TextLabel
 	local merged: any = { Size = size, Position = position, TextSize = textSize, Font = Theme.Font.Bold, Parent = parent }
@@ -115,9 +116,7 @@ local function column(parent: Instance, x: number, y: number, width: number): Fr
 	}) :: Frame
 end
 
-local function drawPage()
-	clear(page)
-	local own = column(page, 28, 78, 270)
+local function drawOwn(own: Instance)
 	text("YOU", own, UDim2.new(1, 0, 0, 28), UDim2.new(), 18,
 		{ TextXAlignment = LEFT, Font = Theme.Font.Display, TextColor3 = GOLD })
 	local stats = client.Profile and client.Profile.Stats or {}
@@ -128,20 +127,28 @@ local function drawPage()
 		text(number(stats[entry.Stat]), own, UDim2.new(1, 0, 0, 28), UDim2.fromOffset(0, y + 17), 24,
 			{ TextXAlignment = LEFT, Font = Theme.Font.Display })
 	end
+end
+
+local function drawPage()
+	clear(page)
+	drawOwn(column(page, 28, 78, 270))
 	for i, board in ipairs(StatsConfig.Boards) do
 		drawBoard(column(page, 326 + (i - 1) * 328, 78, 304), board)
 	end
 end
 
-local function drawPlaza()
-	if not canvas then
-		return
+local function drawScreens()
+	for _, screen in pairs(screens) do
+		clear(screen.Canvas)
 	end
-	clear(canvas)
-	text("CASTLE DEFENDERS", canvas, UDim2.new(1, 0, 0, 44), UDim2.fromOffset(0, 12), 34,
-		{ TextXAlignment = CENTRE, Font = Theme.Font.Display })
-	for i, board in ipairs(StatsConfig.Boards) do
-		drawBoard(column(canvas, 26 + (i - 1) * 312, 64, 286), board)
+	for _, board in ipairs(StatsConfig.Boards) do
+		local screen = screens[board.Id]
+		if screen then
+			drawBoard(screen.Canvas, board)
+		end
+	end
+	if screens.You then
+		drawOwn(screens.You.Canvas)
 	end
 end
 
@@ -186,7 +193,7 @@ local function read(board: StatsConfig.Board)
 			return HttpService:JSONDecode(value.Value)
 		end)
 		lists[board.Id] = if ok and type(list) == "table" then list else {}
-		drawPlaza()
+		drawScreens()
 		if panel.Visible then
 			drawPage()
 		end
@@ -195,45 +202,38 @@ local function read(board: StatsConfig.Board)
 	update()
 end
 
-local function buildPlaza()
-	local size, foot = StatsConfig.BoardSize, StatsConfig.BoardFoot
-	local facing = Vector3.new(StatsConfig.BoardLooksAt.X, foot.Y, StatsConfig.BoardLooksAt.Z)
-	local base = CFrame.lookAt(foot, facing)
-	local model = Instance.new("Model")
-	model.Name = "LeaderboardStand"
-	local function part(name: string, partSize: Vector3, at: Vector3, color: Color3, material: Enum.Material): Part
-		local made = Instance.new("Part")
-		made.Name = name
-		made.Size = partSize
-		made.CFrame = base * CFrame.new(at)
-		made.Color = color
-		made.Material = material
-		made.Anchored = true
-		-- Scenery: nobody gets stuck on it and it stops no shots.
-		made.CanCollide = false
-		made.CanQuery = false
-		made.CanTouch = false
-		made.Parent = model
-		return made
+--[[ Writes on the island's boards. They come and go as the island streams, so the
+     writing lives here and is put back on whenever its board turns up. ]]
+local function buildScreens()
+	local holder = Create.new("Folder", { Name = "LobbyBoards", Parent = player:WaitForChild("PlayerGui") })
+	local names = { "You" }
+	for _, board in ipairs(StatsConfig.Boards) do
+		table.insert(names, board.Id)
 	end
-	local wood = Color3.fromRGB(104, 66, 42)
-	local middle = 1.6 + size.Y / 2
-	local face = part("Face", size, Vector3.new(0, middle, 0), Theme.Color.Backdrop, Enum.Material.SmoothPlastic)
-	for _, side in ipairs({ -1, 1 }) do
-		part("Post", Vector3.new(0.8, size.Y + 2.4, 0.9), Vector3.new(side * (size.X / 2 + 0.3), (size.Y + 2.4) / 2, 0), wood, Enum.Material.Wood)
+	for _, name in ipairs(names) do
+		local gui = Create.new("SurfaceGui", {
+			Name = name, Face = Enum.NormalId.Front, CanvasSize = Vector2.new(400, 416), ResetOnSpawn = false,
+			SizingMode = Enum.SurfaceGuiSizingMode.FixedSize, LightInfluence = 0, MaxDistance = 220, Parent = holder,
+		}) :: SurfaceGui
+		local canvas = Create.new("Frame", {
+			Name = "Canvas", Size = UDim2.new(1, -52, 1, -44), Position = UDim2.fromOffset(26, 24), BackgroundTransparency = 1, Parent = gui,
+		}) :: Frame
+		screens[name] = { Gui = gui, Canvas = canvas }
 	end
-	part("Beam", Vector3.new(size.X + 2, 0.7, 1.1), Vector3.new(0, size.Y + 2, 0), wood, Enum.Material.Wood)
-
-	local surface = Create.new("SurfaceGui", {
-		Name = "Board", Face = Enum.NormalId.Front, CanvasSize = Vector2.new(650, 400),
-		SizingMode = Enum.SurfaceGuiSizingMode.FixedSize, LightInfluence = 0, Parent = face,
-	})
-	-- As tall as ten places and a line under them, whatever shape the board is.
-	canvas = Create.new("Frame", {
-		Name = "Canvas", Size = UDim2.fromOffset(650, 450), BackgroundTransparency = 1, Parent = surface,
-	}, { Create.new("UIScale", { Scale = 400 / 450 }) }) :: Frame
-	;(canvas :: Frame).Position = UDim2.fromOffset((650 - 650 * 400 / 450) / 2, 0)
-	model.Parent = Workspace
+	task.spawn(function()
+		while true do
+			local island = Workspace:FindFirstChild("LobbyIsland")
+			local boardsHere = island and island:FindFirstChild("Boards")
+			for name, screen in pairs(screens) do
+				local model = boardsHere and boardsHere:FindFirstChild(name)
+				local face = model and model:FindFirstChild("Face")
+				if screen.Gui.Adornee ~= face then
+					screen.Gui.Adornee = face :: BasePart?
+				end
+			end
+			task.wait(1)
+		end
+	end)
 end
 
 local function build()
@@ -299,10 +299,11 @@ function StatsController.Start(clientState: any)
 	client = clientState
 	runState = ReplicatedStorage:WaitForChild("RunState")
 	build()
-	buildPlaza()
-	drawPlaza()
+	buildScreens()
+	drawScreens()
 
 	client.ProfileChanged:Connect(function()
+		drawScreens()
 		if panel.Visible then
 			drawPage()
 		end

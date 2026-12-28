@@ -16,6 +16,8 @@
 	  Boss          name of the boss on the field, or ""
 	  BossHealth    what it has left, 0 to 1
 	  BossAngry     true once it has lost its temper
+	  Catapults     how many are on the field
+	  CatapultAsk   Studio only, for testing: set it to true to be sent one
 	  Remaining     enemies left, including those still to arrive
 	  CastleHealth / CastleMax
 	  PhaseEndsAt   when the next wave comes regardless, in server time
@@ -24,6 +26,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
@@ -34,6 +37,7 @@ local WaveConfig = require(Config.WaveConfig)
 
 local CrystalService = require(script.Parent.CrystalService)
 local EnemyService = require(script.Parent.EnemyService)
+local EventService = require(script.Parent.EventService)
 local InsightService = require(script.Parent.InsightService)
 local LairService = require(script.Parent.LairService)
 local LeaderboardService = require(script.Parent.LeaderboardService)
@@ -133,6 +137,13 @@ local function schedule(wave: number)
 	if WaveConfig.IsHorde(wave) and not EnemyService.GetBoss() then
 		EnemyService.Spawn(WaveConfig.Boss, options)
 	end
+	local catapults = WaveConfig.Catapults
+	local most = if #Players:GetPlayers() >= 3 then catapults.MostWithThree else catapults.Most
+	if wave >= catapults.From and not WaveConfig.IsHorde(wave) and EnemyService.CountKind("Catapult") < most
+		and (wave == catapults.From or random:NextNumber() < catapults.Chance)
+	then
+		EnemyService.Spawn("Catapult", options)
+	end
 	log:Info("wave %d: %d enemies", wave, #ids)
 end
 
@@ -145,10 +156,15 @@ local function arrive()
 	set("Remaining", #queue + EnemyService.CountAlive())
 end
 
+--[[ How much the horde is faltering, while people are away at a lair or in the town. ]]
+local function relief(): number
+	return math.max(LairService.Relief(), EventService.Relief())
+end
+
 --[[ Holds back what is still to come by the share of `passed` that Relief takes.
      Returns by how much. ]]
 local function falter(passed: number): number
-	local held = passed * LairService.Relief()
+	local held = passed * relief()
 	if held > 0 then
 		for _, arrival in ipairs(queue) do
 			arrival.At += held
@@ -162,6 +178,7 @@ local function showBoss()
 	set("BossHealth", if boss then math.max(boss.Health / boss.MaxHealth, 0) else 0)
 	set("BossAngry", boss ~= nil and boss.Boss ~= nil and boss.Boss.Angry)
 	set("Boss", if boss then boss.Definition.Name else "")
+	set("Catapults", EnemyService.CountKind("Catapult"))
 end
 
 --[[ One run, start to finish. ]]
@@ -206,6 +223,7 @@ local function runOnce()
 			StatsService.SetWave(wave)
 			InsightService.SetWave(wave)
 			LairService.SetWave(wave)
+			EventService.SetWave(wave)
 			set("Horde", WaveConfig.IsHorde(wave))
 			set("Wave", wave)
 			set("PhaseEndsAt", Workspace:GetServerTimeNow() + WaveConfig.WaveSeconds)
@@ -213,6 +231,18 @@ local function runOnce()
 		end
 		arrive()
 		showBoss()
+		-- Studio only, for testing the end of a run without waiting for one.
+		if RunService:IsStudio() and runState:GetAttribute("EndAsk") then
+			set("EndAsk", nil)
+			setCastle(0)
+		end
+		if RunService:IsStudio() and runState:GetAttribute("CatapultAsk") then
+			set("CatapultAsk", nil)
+			EnemyService.Spawn("Catapult", {
+				Health = WaveConfig.HealthMultiplier(wave, #Players:GetPlayers()),
+				Damage = WaveConfig.DamageMultiplier(wave), Speed = WaveConfig.SpeedMultiplier,
+			})
+		end
 		task.wait(0.1)
 	end
 	if not anyoneHere() then
@@ -225,6 +255,7 @@ local function runOnce()
 	LeaderboardService.EndRun()
 	set("Phase", "Ended")
 	LairService.Reset()
+	EventService.Reset()
 	EnemyService.ClearAll()
 	showBoss()
 	CrystalService.ClearAll()
@@ -259,7 +290,13 @@ function WaveService.Start()
 
 	EnemyService.SetSiegeHandler(function(damage)
 		if runState:GetAttribute("Phase") == "Wave" then
-			setCastle(castleHealth - damage * WaveConfig.SiegeDamage * (1 - LairService.Relief()))
+			setCastle(castleHealth - damage * WaveConfig.SiegeDamage * (1 - relief()))
+		end
+	end)
+
+	EventService.SetRepair(function(share)
+		if runState:GetAttribute("Phase") == "Wave" then
+			setCastle(castleHealth + WaveConfig.CastleHealth * share)
 		end
 	end)
 
@@ -270,6 +307,7 @@ function WaveService.Start()
 				set("Phase", "Waiting")
 				task.wait(0.5)
 			end
+			LobbyService.Open()
 			if not first then
 				LoadoutService.ResetRun()
 			end
@@ -282,6 +320,7 @@ function WaveService.Start()
 				task.wait(2)
 			end
 			LairService.Reset()
+			EventService.Reset()
 			EnemyService.ClearAll()
 			CrystalService.ClearAll()
 		end

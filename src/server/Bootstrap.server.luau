@@ -28,6 +28,7 @@ local NetGuard = require(Services.NetGuard)
 local ReplicationService = require(Services.ReplicationService)
 local CharacterService = require(Services.CharacterService)
 local LoadoutService = require(Services.LoadoutService)
+local LobbyService = require(Services.LobbyService)
 local EnemyService = require(Services.EnemyService)
 local HurtService = require(Services.HurtService)
 local CombatService = require(Services.CombatService)
@@ -36,6 +37,7 @@ local MapService = require(Services.MapService)
 local PowerService = require(Services.PowerService)
 local WaveService = require(Services.WaveService)
 local LairService = require(Services.LairService)
+local EventService = require(Services.EventService)
 local StatsService = require(Services.StatsService)
 local LeaderboardService = require(Services.LeaderboardService)
 local InsightService = require(Services.InsightService)
@@ -93,6 +95,7 @@ local function main()
 	--    legal), and waves last because they start the game.
 	StatsService.Start()
 	LeaderboardService.Start()
+	LobbyService.Start() -- before anyone can spawn
 	LoadoutService.Start()
 	HurtService.Start()
 	EnemyService.Start()
@@ -102,6 +105,7 @@ local function main()
 	InsightService.Start()
 	WaveService.Start()
 	LairService.Start() -- after WaveService, which makes RunState
+	EventService.Start() -- and this
 	MapService.Start() -- after WaveService, which makes RunState
 
 	-- 6. Answer any declared-but-unimplemented RemoteFunction so clients get a

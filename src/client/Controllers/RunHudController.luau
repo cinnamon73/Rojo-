@@ -26,6 +26,7 @@ local ClassConfig = require(Config.ClassConfig)
 local ElementConfig = require(Config.ElementConfig)
 local EnemyConfig = require(Config.EnemyConfig)
 local EvolutionConfig = require(Config.EvolutionConfig)
+local EventConfig = require(Config.EventConfig)
 local LairConfig = require(Config.LairConfig)
 local PactConfig = require(Config.PactConfig)
 local RelicConfig = require(Config.RelicConfig)
@@ -572,7 +573,7 @@ local function drawRun()
 
 	ui.ended.Visible = phase == "Ended"
 	if phase == "Ended" then
-		ui.endedText.Text = string.format("You held until wave %d. Back to the plaza in a moment.", wave)
+		ui.endedText.Text = string.format("You held until wave %d. Back to the island in a moment.", wave)
 	end
 end
 
@@ -840,6 +841,30 @@ local function noticeLair()
 	lairPhase = phase
 end
 
+local townPhase = ""
+local catapults = 0
+
+local function noticeTown()
+	local event = EventConfig.Get(runState:GetAttribute("Town"))
+	local phase = runState:GetAttribute("TownPhase") or ""
+	if phase == townPhase then
+		return
+	end
+	townPhase = phase
+	if not event then
+		return
+	end
+	if phase == "On" then
+		banner(event.Opens, event.Color)
+		VFX.Sound("Roar", Workspace.CurrentCamera)
+	elseif phase == "Won" then
+		banner(event.Won .. "\n" .. event.Prize, event.Color)
+		VFX.Sound("LevelUp", Workspace.CurrentCamera)
+	elseif phase == "Lost" then
+		banner(event.Lost, Theme.Color.Negative)
+	end
+end
+
 local function onRunChanged(name: string)
 	drawRun()
 	if name == "PhaseEndsAt" and runState:GetAttribute("Phase") == "Wave" then
@@ -858,8 +883,18 @@ local function onRunChanged(name: string)
 		banner("THE GOBLIN KING IS ENRAGED", Theme.Color.Negative)
 	elseif name == "LairAngry" and runState:GetAttribute("LairAngry") and LairController.Inside() then
 		banner("THE GOBLIN KING IS ENRAGED", Theme.Color.Negative)
+	elseif name == "Catapults" then
+		local count = runState:GetAttribute("Catapults") or 0
+		if count > catapults then
+			banner("A CATAPULT IS IN THE FIELD", Theme.Color.Warning)
+		elseif count < catapults and runState:GetAttribute("Phase") == "Wave" then
+			banner("CATAPULT DESTROYED", Theme.Color.Text)
+		end
+		catapults = count
 	elseif name == "LairPhase" then
 		noticeLair()
+	elseif name == "TownPhase" then
+		noticeTown()
 	elseif name == "Phase" then
 		showClasses()
 		if runState:GetAttribute("Phase") ~= "Wave" then

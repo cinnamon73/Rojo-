@@ -8,7 +8,7 @@
 	  EnemyMoved   unreliable, 10 a second. Where everything is. A lost packet is
 	               replaced by the next one.
 	  EnemyEvents  reliable. Things that must not be missed: spawned, died, swung,
-	               was hurt, caught fire or froze, crystal dropped, taken.
+	               was hurt, caught fire or froze, crystal dropped, fading, taken.
 
 	150 enemies cost about 14 KB a second this way.
 ]]
@@ -23,9 +23,9 @@ local MOVE_BYTES = 9
 -- Unreliable events are dropped if they go much over 900 bytes.
 local MOVES_PER_PACKET = 95
 
-EnemyNet.Op = { Spawn = 1, Die = 2, Swing = 3, Hurt = 4, Drop = 5, Take = 6, Status = 7, Shot = 8, Skull = 9, Pop = 10, Leap = 11, Act = 12, Shell = 13, Cast = 14 }
+EnemyNet.Op = { Spawn = 1, Die = 2, Swing = 3, Hurt = 4, Drop = 5, Take = 6, Status = 7, Shot = 8, Skull = 9, Pop = 10, Leap = 11, Act = 12, Shell = 13, Cast = 14, Fade = 15 }
 -- What a Leap event says it is doing now.
-EnemyNet.Leap = { Ready = 1, Fly = 2, Land = 3, Knocked = 4 }
+EnemyNet.Leap = { Ready = 1, Fly = 2, Land = 3, Knocked = 4, Thrown = 5, Down = 6 }
 
 export type Move = { Id: number, X: number, Y: number, Z: number, Yaw: number }
 
@@ -78,6 +78,8 @@ end
 	  Shell  x, y, z a grenade will land, and which of the volley, plus 100 at the ward
 
 	  Cast   a spell, from EnemyAnimation.MoveOrder, and x, y, z of the caster
+
+	  Fade   seconds until that crystal is gone
 
 	  Skull also says who threw it, as a type number, because they look different
 

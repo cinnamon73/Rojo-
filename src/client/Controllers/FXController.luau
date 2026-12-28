@@ -21,6 +21,8 @@ local Remotes = require(Modules.Remotes)
 local Rope = require(Modules.Rope)
 local VFX = require(Modules.VFX)
 
+local RigController = require(script.Parent.RigController)
+
 local log = Logger.new("FXController")
 
 local FXController = {}
@@ -60,10 +62,15 @@ handlers.Shots = function(payload)
 	for _, shot in ipairs(payload.Shots) do
 		local gun = GunConfig.Get(shot.Gun)
 		if gun then
+			-- Out of the gun that fired, wherever they carry it.
+			local barrel = RigController.Fire(payload.UserId, shot.Gun) or from
+			if barrel ~= from then
+				VFX.MuzzleFlash(barrel, gun.Color, 0.5)
+			end
 			for _, finish in ipairs(shot.Ends) do
 				if drawn < MAX_STREAKS then
 					drawn += 1
-					VFX.Shot(gun.Look, from, finish, GunConfig.ColorOf(gun.Id, shot.Element))
+					VFX.Shot(gun.Look, barrel, finish, GunConfig.ColorOf(gun.Id, shot.Element))
 				end
 			end
 			if not loudest or gun.Sound[2] > loudest.Sound[2] then

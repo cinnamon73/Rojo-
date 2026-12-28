@@ -10,12 +10,13 @@ four classes below are new and much smaller.
 
 ## The loop
 
-1. **The lobby.** Everyone starts in the plaza. Walk up to a stand to be that class,
-   which decides your first gun, a passive and what F does, and change as often as you
-   like. Step into the ring to start: 4 seconds after everyone is in, or 25 after the
-   first is. 6 seconds later, wave 1. You come back here, as the same class, after a run.
-2. **A horde** comes out of the forest, through the south gate, up the streets
-   and attacks the **ward**: the wall of light across the castle gate. About 40
+1. **The lobby island.** Everyone starts on an island in the sky. Walk up to a shrine to be
+   that class, which decides your first gun, a passive and what F does, and change as often
+   as you like. Once everyone stands on the dais in front of the portal, a 5 second count
+   starts; one step off stops it. Then you are in the town, and 6 seconds later, wave 1.
+   You come back here, as the same class, after a run.
+2. **A horde** comes out of the forest and through the town by six routes (the front
+   gate and four ways through the streets, a hole in the wall, a siege tower) and attacks the **ward**: the wall of light across the castle gate. About 40
    in wave 1, 14 more each wave, up to 150 alive at once. Every fifth wave is
    goblins only, half as big again, and led by the Goblin King.
 3. **There is no break.** The next wave comes when this one is dead, or after 45
@@ -25,7 +26,7 @@ four classes below are new and much smaller.
 5. Each level gives everyone **one of three cards**: one more gun, a stronger Mark
    of a gun you own, a power, or an upgrade. Cards sit along the bottom of the screen
    while you keep fighting.
-6. The ward reaches zero: the run ends, everything resets, and it is back to the plaza.
+6. The ward reaches zero: the run ends, everything resets, and it is back to the island.
 
 Each enemy asks something different of you:
 
@@ -41,6 +42,9 @@ Each enemy asks something different of you:
 - **Goblin King**, every fifth wave, never leaves the road. Step out of the red circles,
   jump over the shockwave from his slam. Below half health he gets angry and calls
   Goblin Warriors.
+
+- **Catapult**, from wave 4, comes up the main road, stops in the field and throws goblins
+  over the walls until you destroy it.
 
 An enemy chasing you walks round walls and props, so there is cover to use on the
 battlefield in front of the gate.
@@ -160,6 +164,20 @@ the forest opens for two minutes. A beam of light and a mark on the map show whe
   wave 6 the castle came out at 4650 of 6000; without this it fell.
 - Still to come: other bosses for the slime pool, the wolf den and the crypt, and trophies.
 
+## Town events
+
+From wave 3 on, every two or three waves, goblins leave the road for **Mad Barnaby's farm**
+or for a **family shut in their house**. A beam and the map show where. Save them and
+everyone gets a card, and a full heal (the farm) or a castle repair (the family). It is
+optional, and the horde falters while you help. Numbers are in `EventConfig`.
+
+## The lobby island
+
+Besides the shrines and the dais: boards for highest wave, most kills and your own stats; a
+shooting range with a 30 second challenge, for fun only; stepping stones to a lookout; and
+the coin shop. The shop is not open yet, and Fergus Pennywhistle tells you so (E to talk).
+What he says is `Merchant` in `LobbyConfig`.
+
 ## Playing together
 
 - **Down, not out.** With a friend standing, a killing blow puts you down for 12
@@ -173,7 +191,7 @@ the forest opens for two minutes. A beam of light and a mark on the map show whe
 
 When the ward falls, everyone's kills, Goblin Kings and pick ups are listed, most
 kills first. **L** opens your lasting stats next to two global top 100s, highest wave
-and most kills; the first ten also stand on a board in the plaza, right of the spawn.
+and most kills; the first ten also stand on the boards of the lobby island.
 
 - A wave counts for you only if you were there by wave 3 of that run, so nobody gets
   onto the board by joining a strong team late.
@@ -195,6 +213,7 @@ A red arc round the crosshair points at whatever hurt you and turns as you do.
 | Shift | Sprint |
 | Space | Jump, again in the air for a double jump, on the rope to let go |
 | Mouse 1 / Mouse 2 | Fire everything / zoom in with tighter spread |
+| E | Talk to the shopkeeper on the lobby island |
 | R | Reload every gun. Empty ones reload by themselves |
 | T | Automatic fire on or off |
 | 1-4 | Pick a class, or take a card |
@@ -231,7 +250,8 @@ players take is goblin gunfire.
 - The server does not check walls between shooter and target.
 - The later enemies have not been balanced with real players, nor have evolutions,
   revives or team combos. None of these four has been seen in a running session yet.
-- Nothing spends coins.
+- Nothing spends coins: the shop has nothing to sell yet.
+- Nobody has tried the ready-up on the lobby island with two or more players.
 
 ## Beta
 

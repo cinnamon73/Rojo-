@@ -56,7 +56,7 @@ type Entry = {
 
 -- Only enemies with sculpted, animated bodies. Order is the wire format's type
 -- number (see Modules/EnemyNet), so add to the end.
-WaveConfig.Order = { "Goblin", "Slime", "Skeleton", "Wolf", "GoblinWarrior", "GoblinKing", "BoneWarlock", "Boneling" }
+WaveConfig.Order = { "Goblin", "Slime", "Skeleton", "Wolf", "GoblinWarrior", "GoblinKing", "BoneWarlock", "Boneling", "Catapult" }
 WaveConfig.Enemies = {
 	Goblin = { FromWave = 1, Weight = 14, Aggro = 42, Radius = 1.4, Crystal = 1 },
 	Slime = { FromWave = 1, Weight = 3, Aggro = 34, Radius = 2.0, Crystal = 1 },
@@ -66,9 +66,14 @@ WaveConfig.Enemies = {
 	BoneWarlock = { FromWave = 6, Weight = 0.6, Aggro = 64, Radius = 2.1, Crystal = 10 },
 	-- Only ever raised by a warlock. No crystal, or standing by one would be a farm.
 	Boneling = { FromWave = math.huge, Weight = 0, Aggro = 60, Radius = 1.1, Crystal = 0 },
-	-- Never in the ordinary mix. WaveService sends him.
+	-- Neither of these is ever in the ordinary mix. WaveService sends them.
+	Catapult = { FromWave = math.huge, Weight = 0, Aggro = 0, Radius = 3.6, Crystal = 8 },
 	GoblinKing = { FromWave = math.huge, Weight = 0, Aggro = 0, Radius = 3.6, Crystal = 40 },
 } :: { [string]: Entry }
+
+-- Always one on wave From, then by Chance each wave the Goblin King is not in. A third
+-- can only come when there are three or more of you.
+WaveConfig.Catapults = { From = 4, Chance = 0.5, Most = 2, MostWithThree = 3 }
 
 -- How long an enemy chases before going back to the castle, and how long it
 -- then ignores players. Stops one fast player kiting a whole wave away.
@@ -76,7 +81,9 @@ WaveConfig.ChaseSeconds = 8
 WaveConfig.IgnoreSeconds = 4
 
 --[[
-	The road, as x,z points from the forest to the castle gate.
+	The ways in, as x,z points from the forest to the castle gate. Each enemy takes one
+	at random, so nobody can hold the whole horde from one spot. The Goblin King keeps
+	to the first.
 
 	NOT taken from Village._PathRoutes: that record predates the town rebuild
 	and runs through Cottage_5 and the book shop. These points were found by
@@ -84,7 +91,15 @@ WaveConfig.IgnoreSeconds = 4
 	road is at each point is measured when the server starts, so the horde fills
 	the street it is in. If the town layout changes, redo the points.
 ]]
-WaveConfig.Route = {
+export type Route = {
+	Name: string,
+	Weight: number, -- relative chance of being taken
+	Never: { string }?, -- kinds that would look silly going this way
+	Exact: boolean?, -- hardly rounded at the corners, for somewhere narrow
+	Points: { Vector2 },
+}
+
+local STREET = {
 	Vector2.new(-2, -58), Vector2.new(-4, -44), Vector2.new(0, -28), Vector2.new(0, 4), Vector2.new(0, 36),
 	Vector2.new(0, 68), Vector2.new(0, 84), Vector2.new(0, 116), Vector2.new(-8, 132),
 	Vector2.new(-12, 148), Vector2.new(-16, 164), Vector2.new(-16, 196), Vector2.new(-12, 212),
@@ -93,10 +108,74 @@ WaveConfig.Route = {
 	Vector2.new(-36, 372), Vector2.new(-48, 388), Vector2.new(-52, 404), Vector2.new(-68, 420),
 	Vector2.new(-84, 436), Vector2.new(-96, 456), Vector2.new(-103.3, 465.3),
 }
+
+local function path(numbers: { number }): { Vector2 }
+	local points = {}
+	for i = 1, #numbers, 2 do
+		table.insert(points, Vector2.new(numbers[i], numbers[i + 1]))
+	end
+	return points
+end
+
+--[[ From the forest through the front gate, then these streets, then the castle. ]]
+local function throughGate(streets: { number }): { Vector2 }
+	local points = {
+		Vector2.new(-2, -58), Vector2.new(-4, -44), Vector2.new(0, -28), Vector2.new(0, 4), Vector2.new(0, 36),
+		Vector2.new(0, 68), Vector2.new(0, 84),
+	}
+	for i = 1, #streets, 2 do
+		table.insert(points, Vector2.new(streets[i], streets[i + 1]))
+	end
+	table.insert(points, Vector2.new(-96, 456))
+	table.insert(points, Vector2.new(-103.3, 465.3))
+	return points
+end
+
+WaveConfig.Routes = {
+	{ Name = "Street", Weight = 4, Points = STREET },
+	{ Name = "Farm", Weight = 2, Points = throughGate({
+		-16, 90, -28, 100, -32, 116, -44, 132, -56, 148, -72, 156, -85, 173, -97, 183, -110, 186, -122, 190, -126, 200, -125, 212, -124, 230,
+		-120, 244, -108, 254, -104, 268, -112, 284, -112, 300, -112, 316, -112, 332, -116, 348, -120, 364,
+		-120, 380, -120, 396, -120, 412, -120, 428, -104, 444,
+	}) },
+	{ Name = "Middle", Weight = 2, Points = throughGate({
+		0, 112, 0, 128, 4, 144, 24, 146, 39, 158, 45, 176, 48, 192, 45, 208, 45, 224, 40, 240, 24, 256,
+		24, 272, 24, 288, 28, 304, 32, 320, 24, 336, 8, 352, -16, 368, -37, 374, -48, 388, -52, 404,
+		-68, 420, -84, 436,
+	}) },
+	{ Name = "East", Weight = 2, Points = throughGate({
+		16, 88, 32, 88, 48, 92, 56, 108, 53, 124, 53, 140, 64, 156, 76, 172, 64, 188, 64, 204, 64, 220, 64, 236,
+		76, 252, 84, 268, 84, 284, 80, 300, 76, 316, 60, 332, 52, 348, 40, 364, 31, 380, 21, 388, 19, 396, 16, 412,
+		4, 428, -12, 440, -28, 456, -44, 464, -60, 464, -76, 464, -92, 456,
+	}) },
+	-- Out of the trees on one side, round the graveyard and through the hole in the wall.
+	{ Name = "Breach", Weight = 7, Points = path({
+		80, -54, 84, -44, 94, -36, 97, -26, 96, -17, 109, -13, 111, -3, 109, 8, 110, 24, 108, 40,
+		100, 51, 90, 57, 84, 65, 79.6, 72.8, 74, 83, 70, 96, 61, 108, 53, 124, 53, 140, 64, 156, 76, 172,
+		64, 188, 64, 204, 64, 220, 52, 232, 40, 240, 24, 256, 24, 272, 24, 288, 28, 304, 32, 320, 24, 336,
+		8, 352, -16, 368, -37, 374, -48, 388, -52, 404, -68, 420, -84, 436, -96, 456, -103.3, 465.3,
+	}) },
+	-- Out of the trees on the other side, up the old siege tower, along the wall and down the stairs to the farm.
+	{ Name = "Tower", Weight = 7, Exact = true, Never = { "Wolf", "GoblinKing" }, Points = path({
+		-58, -54, -64, -42, -84, -30, -102, -18, -112, -2, -114, 20, -118, 38,
+		-120, 50, -119.4, 58.7, -116.9, 66.3, -110.2, 87.2, -103.4, 85.2, -109.4, 66.4, -116.3, 68.4,
+		-110.4, 87.2, -106.5, 99.3, -105.2, 103.2, -112, 104, -120, 105, -128, 108, -136, 111, -144, 114,
+		-152, 117.5, -160, 123.5, -167.5, 129, -170, 133.5, -171.5, 137, -170, 139.4, -166, 140, -160, 139.8, -150, 134.5, -138, 128.3,
+		-126, 122.3, -120, 119, -112, 116, -107, 120, -106, 130, -107, 142, -104, 154, -85, 173, -97, 183, -110, 186, -122, 190, -126, 200, -125, 212, -124, 230,
+		-120, 244, -108, 254, -104, 268, -112, 284, -112, 300, -112, 316, -112, 332, -116, 348, -120, 364,
+		-120, 380, -120, 396, -120, 412, -120, 428, -104, 444, -96, 456, -103.3, 465.3,
+	}) },
+} :: { Route }
 WaveConfig.RoadHalfWidthMin = 2.5
 WaveConfig.RoadHalfWidthMax = 13
+WaveConfig.StairHalfWidth = 1.2 -- the least on an Exact route
 -- Anything this close to the end of the road can hit the ward.
-WaveConfig.SiegeReach = 9
+WaveConfig.SiegeReach = 17
+-- The gate is shut, and nothing gets nearer to it than this and its own elbow room.
+WaveConfig.GateGap = 3
+-- They stop anywhere from the gate to this far back, so the front row is not all there is.
+WaveConfig.StandBack = 13
+WaveConfig.StandBackMelee = 3 -- those with nothing to shoot
 
 --[[ The ward: a wall of light across the open castle gate. This is what the
      waves attack. Placed on the portcullis plane, facing out down the ramp. ]]
@@ -108,6 +187,8 @@ WaveConfig.WardSize = Vector3.new(15, 16.6, 0.5)
      the whole team, so nobody races a friend for loot. ]]
 WaveConfig.PickupRadius = 13
 WaveConfig.MaxCrystals = 160 -- beyond this, new ones merge into old ones
+WaveConfig.CrystalSeconds = 120 -- how long one lies there before it is gone
+WaveConfig.CrystalFlicker = 5 -- the last of those seconds, when it warns you
 
 --[[ A bigger team kills more, and every level pays every player, so it costs more. ]]
 function WaveConfig.ExperienceFor(level: number, players: number): number

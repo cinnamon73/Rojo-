@@ -30,8 +30,10 @@ of it has been balanced by real players yet.
 
 | System | State |
 |---|---|
-| World | Walled town, castle and a dark forest zone on voxel terrain. 9,600 parts, 351 light sources |
-| Waves | Hordes of up to 150 at once march to the castle gate with no break between waves; the run ends when the ward falls |
+| World | Walled town, castle and a dark forest zone on voxel terrain. 9,728 parts, 353 light sources. Between runs everyone is on a floating lobby island, a world of its own |
+| Lobby | Four class shrines, a dais in front of a portal (5 seconds after **everyone** stands on it, the run starts), leaderboards, a shooting range, a lookout and a coin shop that is not open yet, kept by Fergus Pennywhistle |
+| Waves | Hordes of up to 150 at once march to the shut castle gate with no break between waves, over six routes: four through the streets, one through a hole in the wall and one over a siege tower. The run ends when the ward falls |
+| Town events | Every few waves goblins raid Mad Barnaby's cabbages, or a family shut in their house. Save them for a card each and a heal or a castle repair |
 | Levels | Enemies drop crystals; the team shares the experience; each level is a card for everyone |
 | Guns | 7 guns modelled in Blender, each with its own firing, reload and draw animation. Carry up to 8 at once, repeats allowed, all firing together |
 | Powers | Fireball, chain lightning, mortar arm and saw arm: they show on screen as extra hands and arms and fire by themselves when charged |
@@ -40,8 +42,8 @@ of it has been balanced by real players yet.
 | Upgrades | 24 stacking upgrades; some appear only when they would be useful |
 | Minimap | Round, top left, turns with you: road, buildings, enemies, crystals, teammates and the castle |
 | Movement | Fast momentum-keeping run, **Shift** sprint, double jump; the Scout holds **F** to grapple |
-| Combat | 8 enemy types that march, chase and siege, each with its own attack; crits, piercing, explosions; quick hits on one enemy add up in one damage number |
-| Enemies | **All 8 sculpted and animated**: Goblin (shoots), Slime (spits goo that slows you), Skeleton (a mage whose skull hunts you until you shoot it), Wolf (leaps at you; shoot it out of the air), Goblin Warrior (SMG bursts), Bone Warlock (three skulls at once, raises helpers, teleports), Boneling (his helpers: they run in and club you) and the Goblin King. Chasing enemies walk round walls and props |
+| Combat | 9 enemy types that march, chase and siege, each with its own attack; crits, piercing, explosions; quick hits on one enemy add up in one damage number |
+| Enemies | **All 9 sculpted and animated**: Goblin (shoots), Slime (spits goo that slows you), Skeleton (a mage whose skull hunts you until you shoot it), Wolf (leaps at you; shoot it out of the air), Goblin Warrior (SMG bursts), Bone Warlock (three skulls at once, raises helpers, teleports), Boneling (his helpers: they run in and club you), the Catapult (throws goblins over the walls from wave 4 until you destroy it) and the Goblin King. Chasing enemies walk round walls and props |
 | Boss | The **Goblin King** comes every fifth wave: rifle, grenades with warning circles, a ground slam to jump over, and a temper below half health |
 | Data & saving | DataStore with session locking, retry/backoff, autosave, shutdown flush |
 | Atmosphere | Fog and ambient blended by player position, village vs wilds |
@@ -55,7 +57,8 @@ not final: a skeleton grim reaper boss, a mega slime, an alpha wolf and a bomber
 
 **Enemy bodies live in the place, not in this repo**, under
 `ServerStorage.EnemyModels`. Do not delete that folder: without it the horde
-is invisible.
+is invisible. The same goes for `ServerStorage.Villagers` (the townspeople and the
+shopkeeper) and `Workspace.LobbyIsland` with the terrain under it.
 
 **Rolling is gone.** `RNGService`, `EquipmentService`, `ItemConfig`,
 `ItemInstance`, `RarityConfig`, `ModifierConfig`, `MultiplierConfig` and the
@@ -72,13 +75,15 @@ coins are for.
 
 ## The world
 
-Everything sits under `Workspace.World`. Ground is voxel Terrain throughout.
+The town and the forest sit under `Workspace.World`. Ground is voxel Terrain throughout.
+The lobby island is `Workspace.LobbyIsland` (510 parts, 71 light sources), 5,000 studs
+away at `(0, 500, 5000)` so that nothing of either can be seen from the other.
 
 ```
-Village/                        6,981 parts   <- the thing you defend
-  Fortifications/  2,374  curtain wall, 11 towers, gatehouse, stairs
+Village/                        7,030 parts   <- the thing you defend
+  Fortifications/  2,379  curtain wall, 11 towers, gatehouse, stairs
   Foliage/         1,264  trees, shrubs, ground cover
-  Castle/          1,065  walls, 4 corner towers, keep and royal house
+  Castle/          1,109  walls, 4 corner towers, keep and royal house
   Town/              738  24 buildings: tavern, 4 shops, 18 homes, a barn
   Interiors/         614  furniture and lights inside them
   Lamps/             347  street and door lanterns
@@ -89,18 +94,18 @@ Village/                        6,981 parts   <- the thing you defend
   _WallLine  _WallTowers  _WallGate    the wall geometry - do not delete
   _PathRoutes  _PathMask  _LampSpots   roads and lanterns - do not delete
 
-StarterZone/                    2,619 parts   <- where they come from
+StarterZone/                    2,698 parts   <- where they come from
   Vegetation/      1,336  the forest
-  Structures/        733  camps, watchtowers, river, slime pool, wolf den,
+  Structures/        812  camps, watchtowers, river, slime pool, wolf den,
                           boss arena, the gate to Zone 2, and the
-                          battlefield in front of the walls (267)
+                          battlefield in front of the walls (346)
   Props/             409  boulders, fallen logs, stumps
   Lights/            127  hanging lanterns, shrines, glowing fungus
   EnemySpawns/        14  spawn markers (three more sit in the camps)
   _ZonePaths  _ForestPaths             the forest paths - do not delete
 ```
 
-Counted 26 December 2026.
+Counted 28 December 2026.
 
 ---
 
@@ -108,7 +113,8 @@ Counted 26 December 2026.
 
 **The town is uneven on purpose.** Winding cobbled streets run off a market
 square with the buildings at odd angles, and the castle sits on a mound in one
-corner. Every building can be entered and is furnished.
+corner. Every building can be entered and is furnished, except the castle: its gate
+and doors are shut, so nobody can sit safely inside.
 
 **You can fight from the walls, the towers and the castle.** Five stair flights
 climb from the town to a continuous walk at `y = 28.8` right round the town,
@@ -162,8 +168,8 @@ painted with something else on purpose.
 shadows and a desaturated grade. The sun stays high enough that it cannot read
 as evening; the gloom comes from ambient, atmosphere and colour grading.
 
-There are 351 light sources: 255 in the village (room lights, street and door
-lanterns, torches) and 96 in the zone (hanging lanterns, shrines, glowing
+There are 353 light sources in the world: 255 in the village (room lights, street and door
+lanterns, torches) and 98 in the zone (hanging lanterns, shrines, glowing
 fungus, camp fires). **Only 5 cast shadows**, on purpose, because shadow-casting
 lights are expensive.
 
@@ -185,7 +191,7 @@ Two traps documented in that config: an `Atmosphere` object **overrides legacy
 **Fog density is tested, not guessed.** An early profile at
 `Density 0.72 / Offset 0.40` hid everything past about 40 studs, which made
 enemies invisible at fighting range. Village now runs `0.38 / 0.02`, a little brighter than the forest, and Wilds
-`0.54 / 0.02`. `Offset` is the dial that pulls fog
+`0.54 / 0.02`. The lobby island has a night sky of its own (`Island` in that config). `Offset` is the dial that pulls fog
 toward the camera, so it stays near zero and density can carry the distance.
 The test: reference blocks at 30/60/90/95 studs down the road from the gate,
 with the Wilds profile applied, all four still clearly readable.

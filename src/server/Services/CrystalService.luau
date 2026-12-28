@@ -3,7 +3,7 @@
 	CrystalService — what enemies leave behind, and who has reached it.
 
 	Every kill drops a crystal. A player within pickup range takes it and the
-	whole team gains the experience. The server decides who reached what; clients
+	whole team gains the experience. One left lying for two minutes flickers and goes. The server decides who reached what; clients
 	only draw them.
 ]]
 
@@ -28,7 +28,7 @@ local log = Logger.new("CrystalService")
 
 local CrystalService = {}
 
-type Crystal = { Id: number, Position: Vector3, Value: number }
+type Crystal = { Id: number, Position: Vector3, Value: number, GoesAt: number, Fading: boolean }
 
 local crystals: { [number]: Crystal } = {}
 local count = 0
@@ -46,12 +46,12 @@ end
 
 local function drop(position: Vector3, value: number)
 	if count >= WaveConfig.MaxCrystals then
-		-- Nothing is lost: the nearest one already there grows instead.
+		-- Nothing is lost: the nearest one that is staying a while grows instead.
 		local best: Crystal? = nil
 		local bestDistance = math.huge
 		for _, crystal in pairs(crystals) do
 			local distance = (crystal.Position - position).Magnitude
-			if distance < bestDistance then
+			if distance < bestDistance and not crystal.Fading then
 				best, bestDistance = crystal, distance
 			end
 		end
@@ -68,7 +68,7 @@ local function drop(position: Vector3, value: number)
 	repeat
 		nextId = nextId % 65535 + 1
 	until not crystals[nextId]
-	local crystal: Crystal = { Id = nextId, Position = position, Value = value }
+	local crystal: Crystal = { Id = nextId, Position = position, Value = value, GoesAt = os.clock() + WaveConfig.CrystalSeconds, Fading = false }
 	crystals[nextId] = crystal
 	count += 1
 	announce(crystal)
@@ -101,6 +101,18 @@ function CrystalService.ClearAll()
 	end
 end
 
+--[[ Warns of the ones about to go, and removes the ones whose time is up. ]]
+local function expire(now: number)
+	for id, crystal in pairs(crystals) do
+		if now >= crystal.GoesAt then
+			take(crystal, nil)
+		elseif not crystal.Fading and now >= crystal.GoesAt - WaveConfig.CrystalFlicker then
+			crystal.Fading = true
+			EnemyService.PushEvent(EnemyNet.Op.Fade, id, crystal.GoesAt - now)
+		end
+	end
+end
+
 local function step()
 	local gained = 0
 	for _, player in ipairs(Players:GetPlayers()) do
@@ -122,6 +134,7 @@ local function step()
 	if gained > 0 then
 		LoadoutService.AddExperience(gained)
 	end
+	expire(os.clock())
 end
 
 local started = false
@@ -145,6 +158,9 @@ function CrystalService.Start()
 		for _, crystal in pairs(crystals) do
 			local p = crystal.Position
 			EnemyNet.Push(batch, EnemyNet.Op.Drop, crystal.Id, tierOf(crystal.Value), p.X, p.Y, p.Z)
+			if crystal.Fading then
+				EnemyNet.Push(batch, EnemyNet.Op.Fade, crystal.Id, math.max(crystal.GoesAt - os.clock(), 0))
+			end
 		end
 		(Remotes.Get("EnemyEvents") :: RemoteEvent):FireClient(player, batch)
 	end)

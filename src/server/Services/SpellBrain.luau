@@ -37,9 +37,9 @@ export type State = {
 export type Tools = {
 	Push: (op: number, id: number, a: number?, b: number?, c: number?, d: number?) -> (),
 	Face: (enemy: any, dx: number, dz: number, dt: number) -> (),
-	Lane: (s: number, lane: number) -> (number, number),
+	Lane: (enemy: any, s: number, lane: number) -> (number, number),
 	Ground: (x: number, y: number, z: number) -> number?,
-	RoadLength: () -> number,
+	RoadLength: (enemy: any) -> number,
 	-- How many of its own it has standing, and how many there are altogether.
 	Count: (owner: any) -> (number, number),
 	World: RaycastParams,
@@ -109,7 +109,7 @@ local function elsewhere(enemy: any, config: EnemyConfig.Spells, prey: { any }, 
 			x, z = enemy.X + math.cos(angle) * far, enemy.Z + math.sin(angle) * far
 		else
 			local s = enemy.S + random:NextNumber(-0.8, 0.8) * config.BlinkFar
-			x, z = tools.Lane(math.clamp(s, 0, tools.RoadLength()), random:NextNumber(-0.9, 0.9))
+			x, z = tools.Lane(enemy, math.clamp(s, 0, tools.RoadLength(enemy)), random:NextNumber(-0.9, 0.9))
 		end
 		local at = openGround(from, x, z, tools)
 		if at and (at - from).Magnitude > config.BlinkNear * 0.5 then

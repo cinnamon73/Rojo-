@@ -22,7 +22,10 @@ local CharmRack = {}
 export type Charm = { Id: string, Stacks: number, Spot: number, Relic: boolean? }
 type Place = { Slot: number, Spot: number }
 
-local run: any = nil
+-- One per player whose guns are being hung: ourselves, or a character.
+type Memory = { Run: any, Order: { string }, Places: { [string]: Place } }
+local memories: { [any]: Memory } = setmetatable({}, { __mode = "k" }) :: any
+
 local order: { string } = {} -- oldest first
 local places: { [string]: Place } = {}
 local crowned: number? = nil -- the place on the first gun that a relic has
@@ -65,13 +68,14 @@ local function findPlace(id: string, guns: { any }): Place?
 	return best
 end
 
---[[ What hangs on each gun, by slot. `loadout` is the client's own. ]]
-function CharmRack.Arrange(loadout: any): { [number]: { Charm } }
-	if loadout.Run ~= run then
-		run = loadout.Run
-		table.clear(order)
-		table.clear(places)
+--[[ What hangs on each gun, by slot. `who` is whose they are; leave it out for our own. ]]
+function CharmRack.Arrange(loadout: any, who: any): { [number]: { Charm } }
+	local memory = memories[who or CharmRack]
+	if not memory or memory.Run ~= loadout.Run then
+		memory = { Run = loadout.Run, Order = {}, Places = {} }
+		memories[who or CharmRack] = memory
 	end
+	order, places = memory.Order, memory.Places
 	local owned = loadout.Upgrades
 	for index = #order, 1, -1 do
 		if not owned[order[index]] then

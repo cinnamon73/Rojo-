@@ -133,7 +133,7 @@ local LEFT_HAND_IK = "GunLeftHand"
 	Swaps the held gun. Destroys and rebuilds rather than keeping every owned
 	gun around: only one is ever visible, and nothing can be left behind.
 ]]
-function CharacterService.EquipGun(player: Player, gunId: string, element: string?)
+function CharacterService.EquipGun(player: Player, gunId: string, element: string?, alone: boolean)
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	if not character or not humanoid or humanoid.Health <= 0 then
@@ -157,13 +157,13 @@ function CharacterService.EquipGun(player: Player, gunId: string, element: strin
 	tool.Parent = character
 
 	-- The stock hold pose only raises the right arm. For two-handed guns the
-	-- left hand is solved onto the foregrip.
+	-- left hand is solved onto the foregrip, unless it has a gun of its own.
 	local gun = GunConfig.Get(gunId)
 	local handle = tool:FindFirstChild("Handle")
 	local grip = handle and handle:FindFirstChild("LeftGrip")
 	local hand = character:FindFirstChild("LeftHand")
 	local arm = character:FindFirstChild("LeftUpperArm")
-	if gun and gun.TwoHanded and grip and hand and arm then
+	if alone and gun and gun.TwoHanded and grip and hand and arm then
 		local ik = Instance.new("IKControl")
 		ik.Name = LEFT_HAND_IK
 		ik.Type = Enum.IKControlType.Position

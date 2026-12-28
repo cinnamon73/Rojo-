@@ -76,6 +76,15 @@ in front of the walls: barricades along the road, a ruined watchtower, siege
 wrecks, an army camp and a graveyard. The counts in the table above describe
 the original build; the README has the current ones.
 
+### Lobby, routes and town events — done, 28 December 2026
+
+- **Lobby island**: class shrines, ready-up dais and portal, leaderboards, shooting range,
+  lookout. It replaced the ring in the plaza.
+- **Six routes** to the castle, among them a hole in the wall and a siege tower, and the
+  castle itself is shut, so one safe spot no longer wins.
+- **Catapults** that throw goblins over the walls, and **town events**.
+- Other players see everything you carry, and crystals go after two minutes.
+
 ### Enemy rework — done
 
 Every enemy was rebuilt in one chunky low-poly style, with animations made
@@ -91,6 +100,7 @@ from scratch.
 | Goblin King | Done. The boss: a rifle in one hand, a grenade launcher in the other |
 | Bone Warlock | Done, new. Three skulls at once, raises Bonelings, teleports when hurt |
 | Boneling | Done, new. Small, runs in and clubs you. Falls apart when its warlock dies |
+| Catapult | Done, new. Stops in the field and throws goblins into the town |
 | Elite Goblin | Scrapped |
 
 **Wanted next**, names not final: a skeleton grim reaper boss, a mega slime, an
@@ -130,7 +140,8 @@ He is in the game and comes every fifth wave.
 
 ### Phase 9 — something to keep between runs
 
-Kills pay coins and nothing spends them. Permanent unlocks, starting guns or
+The coin shop is built on the lobby island and has a shopkeeper, with COMING SOON across
+it: it needs something to sell. Kills pay coins and nothing spends them. Permanent unlocks, starting guns or
 cosmetics are the obvious uses. Quests, dailies and zone travel may not survive.
 
 ### Phase 10 — polish
@@ -155,8 +166,8 @@ Everything here **works**. It is placeholder quality. None of it is blocking.
 
 ### The world
 
-- **NPCs** — no villagers, no shopkeepers. The market has stalls and wares but
-  nobody tending them.
+- **NPCs** — only Mad Barnaby, the family in the town event and Fergus Pennywhistle in the
+  lobby shop. The market has stalls and wares but nobody tending them.
 - Zone 2 exists only as a gate.
 
 ### Animation
@@ -176,13 +187,14 @@ for but never tested on hardware.
 
 ## Known gaps
 
+- **One idle player holds up everyone** in the lobby, since all must stand on the dais.
 - **The newest enemies and the battlefield have not been balanced or tested by two real
   players together.**
 - **Nothing animates beyond 220 studs**, so the zone looks frozen from the
   village spawn. Deliberate, but it reads as broken.
 - **Both zone gates are decorative** — the attribute exists, nothing reads it.
 - **Nothing spends coins.** Kills pay them, there is no sink.
-- **Mobile is untested on hardware**, and the world is now 9,600 parts with 351 light sources.
+- **Mobile is untested on hardware**, and the world is now 9,728 parts with 353 light sources.
 - **Only stock sounds**, and only for guns, the hook and cards.
 
 ---
