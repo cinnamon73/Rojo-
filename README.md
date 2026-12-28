@@ -30,7 +30,7 @@ of it has been balanced by real players yet.
 
 | System | State |
 |---|---|
-| World | Walled town, castle and a dark forest zone on voxel terrain. 9,824 parts, 435 light sources, at night under an evil moon. Between runs everyone is on a floating lobby island, a world of its own |
+| World | Walled town, castle and a dark forest zone on voxel terrain. 9,824 parts, 435 light sources, at night under a towering sun. Between runs everyone is on a floating lobby island, a world of its own |
 | Lobby | Four class shrines, a dais in front of a portal (5 seconds after **everyone** stands on it, the run starts), leaderboards, a shooting range, a lookout and a coin shop that is not open yet, kept by Fergus Pennywhistle |
 | Pets | 12 of them, hatched from two eggs with coins at the hatchery on the island and kept for good. Two come along on a run and burn, slow, freeze, smash, heal or earn more coins. Copies level them up |
 | Waves | Hordes of up to 150 at once march to the shut castle gate with no break between waves, over six routes: four through the streets, one through a hole in the wall and one over a siege tower. The run ends when the ward falls |
@@ -59,7 +59,7 @@ not final: a skeleton grim reaper boss, a mega slime, an alpha wolf and a bomber
 **Enemy bodies live in the place, not in this repo**, under
 `ServerStorage.EnemyModels`. Do not delete that folder: without it the horde
 is invisible. The same goes for `ServerStorage.Villagers` (the townspeople and the
-shopkeeper), `ServerStorage.PetModels` (pets and eggs), `ServerStorage.Moon` and
+shopkeeper), `ServerStorage.PetModels` (pets and eggs), `ServerStorage.Moon`, `ServerStorage.Sun` and
 `Workspace.LobbyIsland` with the terrain under it.
 
 **Rolling is gone.** `RNGService`, `EquipmentService`, `ItemConfig`,
@@ -169,10 +169,11 @@ painted with something else on purpose.
 
 ## Lighting and air
 
-**It is night, under an evil moon** — `ClockTime 23.4`, `Brightness 2`, soft shadows,
-stars and a violet haze. The moon is a real model, `ServerStorage.Moon`, that
-`MoonController` keeps in the sky over the forest: its eyes follow you, and it laughs when
-the castle falls. It was made by `tools/blender_moon.py`.
+**It is night, under a towering sun with a face** — `ClockTime 23.4`, `Brightness 2`, soft shadows,
+stars and a violet haze. The sun is a real model, `ServerStorage.Sun`, that
+`SunController` keeps in the sky over the forest, and its eyes stay on you. It was made by
+`tools/sun/pack_sun.py` and uploaded with `SunPublisher`. The evil moon, `ServerStorage.Moon`
+and `MoonController`, is still here and comes out if there is no sun.
 
 There are 435 light sources in the world: 282 in the village (room lights, street and door
 lanterns, torches, crystals) and 153 in the zone (hanging lanterns, shrines, glowing

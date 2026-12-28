@@ -1,6 +1,7 @@
 # Flat sun
 
-A model only. It is not in the game or the place yet.
+The first version, kept as a model to import. The sun in the game is a newer one, made from the
+same shapes by `tools/sun/pack_sun.py`, with pupils that move.
 
 - `Sun_flat.fbx`: import it with Studio's **Import 3D**. The textures are inside. Four parts:
   `Head`, `EyeLeft`, `EyeRight` and `Rays`, about 26,000 triangles in all, each part under

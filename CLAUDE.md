@@ -127,8 +127,7 @@ solid within 15 studs of `x = 0`, because the horde fills it. Things you should
 not trip on (arrows, ropes, cloth, grave mounds) have `CanCollide` off.
 
 **`ServerStorage.EnemyModels`, `Villagers` (the townspeople and the shopkeeper), `PetModels`
-(pets and eggs) and `Moon` are live game content — never delete them.** `Workspace.temphawk_Sun`
-is a test of the model in `tools/meshes/sun`, and nothing uses it. The
+(pets and eggs), `Moon` and `Sun` are live game content — never delete them.** The
 `temphawk_*` items beside it are hawkwonder's session's kits and backups; leave
 those alone too. Loose `goblin` models directly under `Workspace` are not part
 of the world and their owner is not known.
@@ -168,6 +167,7 @@ never saved.
 | **Pets and eggs** | `PetConfig` (every number), `PetService` hatches, saves and fights, `PetController` draws everyone's, `PetMenuController` is the hatchery and its window. Who has which out is the `Pets` attribute on the Player. Models: `tools/blender_pets.py`; there is no uploader in the repo, they were uploaded by a one-off script |
 | An enemy frozen solid | `ElementService.Freeze`, `enemy.SolidUntil`. Never bosses, their hands or catapults |
 | A window that needs the mouse | `CameraController.SetFree`. Guns hold fire meanwhile |
+| The sun in the sky, whose eyes follow you | `SunController`, numbers in `AtmosphereConfig.Sun`. Model by `tools/sun/pack_sun.py`, uploaded with `SunPublisher`. Its parts must be `RenderFidelity.Precise`: past 500 studs Roblox draws anything else at its roughest, and pieces of the face went missing. `MapService` puts out the sun, or the moon while there is no `ServerStorage.Sun` |
 | The evil moon | `MoonController`, numbers in `AtmosphereConfig.Moon`, model by `tools/blender_moon.py` |
 | **Town events** | `EventConfig`, `EventService` runs them, `EventController` draws them and the people (`VillagerMoves`) |
 | What other players see you carry | `RigController`, from the `Rig` attribute `LoadoutService` writes |
@@ -599,8 +599,8 @@ src/
 │                       Hurt, Insight, Lair, Leaderboard, Loadout, Lobby, Map, MegaSlimeBrain, NetGuard, Pet, Power,
 │                       Replication, SpellBrain, Stats, Wave
 └── client/          → StarterPlayerScripts
-    └── Controllers/ 31: Ability, Atmosphere, Boss, Camera, CharmRack, Circle, DamageNumbers, Down, EnemyAnimation,
-                        Event, FX, Goo, Gun, Horde, Hurt, Lair, Lobby, Merchant, Minimap, Moon, Movement, Pet, PetMenu, Power,
+    └── Controllers/ 32: Ability, Atmosphere, Boss, Camera, CharmRack, Circle, DamageNumbers, Down, EnemyAnimation,
+                        Event, FX, Goo, Gun, Horde, Hurt, Lair, Lobby, Merchant, Minimap, Moon, Movement, Pet, PetMenu, Power, Sun,
                         Range, Rig, RunHud, Skull, Stats, UI, ViewModel
 ```
 

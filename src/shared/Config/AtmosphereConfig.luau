@@ -167,6 +167,18 @@ AtmosphereConfig.Moon = {
 	Bob = 7, JawDrop = 0.09, LaughSeconds = 6,
 }
 
+-- The sun, drawn by SunController. It towers over the forest: 30 degrees up, and about 70 across
+-- with its rays. Far is further than the moon's, so that it stays there as you go towards it.
+AtmosphereConfig.Sun = {
+	Far = Vector3.new(210, 1710, -2955), Distance = 750,
+	Radius = 330, ModelRadius = 10, -- the rays reach 1.6 times as far
+	-- The eyes stay on you. The head follows more slowly: HeadSpeed is how fast, LookStuds
+	-- how far it has to be behind you to be turned away by all of HeadTurn.
+	HeadSpeed = 1.2, HeadTurn = math.rad(18), LookStuds = 40,
+	EyeSlide = 0.23, -- what the pupils move, times the sine of that turn, to stay on you
+	Bob = 10, Sway = 0.03,
+}
+
 -- Glowing specks that drift about wherever you are.
 AtmosphereConfig.Motes = {
 	Box = Vector3.new(90, 26, 90), Rate = 16, Life = NumberRange.new(5, 9), Size = 0.16, Glow = 0.9,

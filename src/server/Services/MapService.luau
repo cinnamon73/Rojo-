@@ -120,10 +120,11 @@ function MapService.Start()
 	end
 	started = true
 
-	-- The moon is part of the view too: MoonController hangs it up on each client.
-	local moon = ServerStorage:FindFirstChild("Moon")
-	if moon and not ReplicatedStorage:FindFirstChild("Moon") then
-		moon:Clone().Parent = ReplicatedStorage
+	-- What hangs in the sky is part of the view too: SunController puts it up on each
+	-- client. The sun, or the moon until the sun has been uploaded. Never both.
+	local sky = ServerStorage:FindFirstChild("Sun") or ServerStorage:FindFirstChild("Moon")
+	if sky and not ReplicatedStorage:FindFirstChild(sky.Name) then
+		sky:Clone().Parent = ReplicatedStorage
 	end
 
 	local world = Workspace:FindFirstChild("World")

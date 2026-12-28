@@ -66,7 +66,7 @@ function BossPublisher.Read(folder: Instance, index: any): buffer
 		at = write(out, at, require((folder:FindFirstChild(string.format("Blob%02d", i)) :: any):Clone()) :: any)
 		task.wait() -- or Studio stops answering for a few seconds
 	end
-	assert(at == size, string.format("BossMeshData is not whole: %d bytes, not %d. Is Rojo still syncing?", at, size))
+	assert(at == size, string.format("%s is not whole: %d bytes, not %d. Is Rojo still syncing?", folder.Name, at, size))
 	return out
 end
 
@@ -115,12 +115,13 @@ local function insist(what: string, attempt: () -> any): any
 	error(what .. ": " .. problem, 0)
 end
 
-local function publish(data: buffer, source: Mesh): MeshPart
+--[[ Uploads one mesh and gives back a part with it. SunPublisher uses this too. ]]
+function BossPublisher.Publish(data: buffer, source: Mesh, prefix: string, about: string): MeshPart
 	local mesh = buildMesh(data, source)
 	local id = insist("upload", function()
 		local result, assetId = AssetService:CreateAssetAsync(mesh, Enum.AssetType.Mesh, {
-			Name = "Boss_" .. source.Name,
-			Description = "RNG Armory bosses",
+			Name = prefix .. source.Name,
+			Description = about,
 			CreatorId = game.CreatorId,
 			CreatorType = (Enum.AssetCreatorType :: any)[game.CreatorType.Name],
 		})
@@ -243,7 +244,7 @@ function BossPublisher.Run()
 				while jobs[next] do
 					local job = jobs[next]
 					next += 1
-					local fine, result = pcall(publish, data, job)
+					local fine, result = pcall(BossPublisher.Publish, data, job, "Boss_", "RNG Armory bosses")
 					if fine then
 						(result :: MeshPart).Parent = store
 						finished += 1
