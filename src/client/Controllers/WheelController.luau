@@ -15,6 +15,7 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
+local RunPhase = require(Modules.RunPhase)
 local Config = ReplicatedStorage:WaitForChild("Config")
 local UIModules = Modules:WaitForChild("UI")
 local Create = require(UIModules.Create)
@@ -422,7 +423,7 @@ function WheelController.Start(clientState: any)
 	-- It is put away while a run is on.
 	task.spawn(function()
 		while true do
-			local lobby = runState:GetAttribute("Phase") == "Lobby"
+			local lobby = RunPhase.Of(player) == "Lobby"
 			if lobby and not folder then
 				place()
 			elseif not lobby and folder then

@@ -28,9 +28,11 @@ export type Item = {
 export type Cosmetic = {
 	Id: string, Name: string, Kind: string, -- "Trail" or "Aura"
 	Price: number?, Pass: string?, -- comes with this gamepass instead
+	Owner: boolean?, -- only for the owners of the game; nobody else's menu shows it
+	Grand: string?, -- of a trail that is more than a ribbon: "Braid" is the owners', "Veil" the best that is sold
 	Colors: { Color3 }, Look: string?, -- of an aura: Fireflies, Embers, Snow, Void or Dust
 }
-export type Reward = { Coins: number?, Item: string?, Count: number?, Pet: string? }
+export type Reward = { Coins: number?, Item: string?, Count: number?, Pet: string?, Look: string? }
 
 local ShopConfig = {}
 
@@ -48,7 +50,9 @@ ShopConfig.CoinBoost = 1 -- added to 1, so this is double
 ShopConfig.PassCoins = 1
 ShopConfig.VipCoins = 0.25
 ShopConfig.PetBoost = 1.25
-ShopConfig.LuckBoost = 1.5 -- times the odds of a Legendary and a Mythic. The boards on the eggs show it
+ShopConfig.LuckBoost = 0.5 -- added to 1, so 1.5 times the odds of a Legendary and a Mythic. The boards on the eggs show it
+ShopConfig.PassLuck = 0.5
+ShopConfig.VipLuck = 0.25 -- they all add up: 2.25 times with the three of them
 ShopConfig.ExperienceBoost = 0.25 -- for the whole team,
 ShopConfig.MostExperience = 0.5 -- and no more than this however many of them bring one
 ShopConfig.SecondWindHealth = 0.5
@@ -103,6 +107,11 @@ ShopConfig.Items = {
 ShopConfig.ForCoins = { "CoinBoost", "LuckBoost", "PetBoost", "Experience", "SecondWind", "HeadStart", "Reroll" }
 ShopConfig.ItemOrder = { "CoinBoost", "LuckBoost", "PetBoost", "Experience", "SecondWind", "HeadStart", "Reroll", "EggForest", "EggMoon", "EggSun" }
 
+--[[ How many times the odds of the best pets someone has, with a clover running, with the pass and as a VIP. "vip" counts only where paying for chances is allowed. ]]
+function ShopConfig.LuckTimes(clover: boolean, pass: boolean, vip: boolean): number
+	return 1 + (if clover then ShopConfig.LuckBoost else 0) + (if pass then ShopConfig.PassLuck else 0) + (if vip then ShopConfig.VipLuck else 0)
+end
+
 --[[ How many eggs of a kind they can open for nothing. The first one ever is always free. ]]
 function ShopConfig.FreeEggs(profile: any, eggId: string): number
 	local free = profile and profile.Shop and profile.Shop.Items["Egg" .. eggId] or 0
@@ -136,8 +145,16 @@ ShopConfig.Cosmetics = {
 	Void = { Id = "Void", Name = "Void Aura", Kind = "Aura", Look = "Void", Price = 300000, Colors = { rgb(190, 90, 255), rgb(40, 0, 90) } },
 	Sunfire = { Id = "Sunfire", Name = "Sunfire Aura", Kind = "Aura", Look = "Embers", Price = 500000, Colors = { rgb(255, 250, 200), rgb(255, 170, 30) } },
 	Vip = { Id = "Vip", Name = "VIP Aura", Kind = "Aura", Look = "Dust", Pass = "VIP", Colors = { rgb(255, 240, 170), rgb(255, 196, 60) } },
+	Sovereign = { Id = "Sovereign", Name = "Owner Trail", Kind = "Trail", Owner = true, Grand = "Braid", Colors = { rgb(255, 178, 30), rgb(255, 44, 170), rgb(112, 32, 255), rgb(16, 176, 255) } },
+	-- For Robux only, and next to the owners' the best there is.
+	Aurora = { Id = "Aurora", Name = "Aurora Trail", Kind = "Trail", Grand = "Veil", Colors = { rgb(30, 255, 150), rgb(20, 190, 255), rgb(110, 50, 255), rgb(196, 60, 255) } },
 } :: { [string]: Cosmetic }
+ShopConfig.Exclusive = "Aurora" -- has a place of its own in the shop
 ShopConfig.CosmeticOrder = { "Ember", "Frost", "Toxic", "Royal", "Blood", "Rainbow", "Fireflies", "Cinders", "Snowfall", "Void", "Sunfire", "Vip" }
+-- What the bag goes through. The shop and its deals never have an owner's things.
+ShopConfig.BagOrder = table.clone(ShopConfig.CosmeticOrder)
+table.insert(ShopConfig.BagOrder, 1, "Sovereign")
+table.insert(ShopConfig.BagOrder, 2, ShopConfig.Exclusive)
 
 --========================================================================
 -- Every day

@@ -17,6 +17,7 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
+local RunPhase = require(Modules.RunPhase)
 local UIModules = Modules:WaitForChild("UI")
 local BuildController = require(script.Parent.BuildController)
 local Create = require(UIModules.Create)
@@ -163,7 +164,7 @@ local dotsAt = 0
 local function step()
 	local camera = Workspace.CurrentCamera
 	-- The lobby island is not on the map, and the page of your build is written over it.
-	local shown = ReplicatedStorage.RunState:GetAttribute("Phase") ~= "Lobby" and not BuildController.IsOpen()
+	local shown = RunPhase.Of(player) ~= "Lobby" and not BuildController.IsOpen()
 	map.Enabled = shown
 	if not camera or not shown then
 		return

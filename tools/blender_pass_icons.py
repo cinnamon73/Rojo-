@@ -113,6 +113,11 @@ def Coins():
     return (28, 128, 206), (10, 30, 92), (190, 236, 255)
 
 
+def Luck():
+    prop(shop.LuckyEgg, 4.3, (0, -.1, 2.86), (6, 0, 12)); lamp((0, 2.2, 3.6), (225, 255, 170), 60)
+    words("1.5x", (0, 2.6, .74), 1.6, (255, 205, 60), None)
+    return (30, 158, 88), (5, 48, 48), (206, 255, 150)
+
 
 # What is bought again and again: the thing itself, its size, the words and the colours.
 GOLDEN, GREEN, PINKISH, VIOLET = ((214, 132, 24), (92, 40, 8), (255, 226, 130)), ((30, 146, 78), (6, 52, 44), (190, 255, 150)), ((214, 58, 104), (80, 10, 52), (255, 190, 210)), ((122, 62, 206), (38, 14, 88), (226, 180, 255))
@@ -128,6 +133,54 @@ PRODUCTS = {
     "CoinBoost1H": product(shop.CoinPotion, 2.7, "2x 1H", 1.2, GOLDEN, (255, 255, 255), z=2.75), "PetBoost1H": product(shop.PetPotion, 2.7, "+25% 1H", .95, PINKISH, (255, 255, 255), z=2.75),
     "LuckBoost1H": product(shop.LuckPotion, 2.7, "LUCK 1H", .95, GREEN, (255, 255, 255), z=2.75), "AllBoosts1H": product(shop.Gift, 3.3, "ALL 3", 1.25, VIOLET, (255, 255, 255)),
 }
+
+
+# One of each thing on Fergus's shelves, and the trails and auras, which are only colours.
+PRODUCTS.update({
+    "ShelfCoinBoost": product(shop.CoinPotion, 3.1, "2x", 1.7, GOLDEN, (255, 255, 255), z=2.8), "ShelfLuckBoost": product(shop.LuckPotion, 3.1, "LUCK", 1.35, GREEN, (255, 255, 255), z=2.8),
+    "ShelfPetBoost": product(shop.PetPotion, 3.1, "+25%", 1.4, PINKISH, (255, 255, 255), z=2.8), "ShelfExperience": product(shop.StarPotion, 3.1, "XP", 1.7, ((40, 96, 214), (10, 24, 92), (180, 226, 255)), (255, 255, 255), z=2.8),
+    "ShelfSecondWind": product(shop.WingHeart, 4.3, "REVIVE", 1.1, ((200, 44, 66), (74, 8, 36), (255, 190, 180)), (255, 255, 255)), "ShelfHeadStart": product(shop.WingBoot, 3.7, "+1", 1.8, GOLDEN, (255, 255, 255)),
+    "ShelfReroll": product(shop.Dice, 3.3, "REROLL", 1.1, VIOLET, (255, 255, 255)),
+})
+
+
+def ribbon(cols, a, b, c, wide, glow=.25):
+    """A sweep of light along a bend from a to c, thin at the far end."""
+    n = 60; a, b, c = V(a), V(b), V(c); vs, fs = [], []; at = lambda t: a * (1 - t) ** 2 + b * 2 * t * (1 - t) + c * t * t
+    for i in range(n + 1):
+        t = i / n; d = (at(min(t + .01, 1)) - at(max(t - .01, 0))).normalized(); up = V((-d.z, 0, d.x)); w = wide * (1 - t) ** .7 * min(1, .35 + t * 6)
+        for y in (-.1, .1): vs += [tuple(at(t) + up * w + V((0, y, 0))), tuple(at(t) - up * w + V((0, y, 0)))]
+    for i in range(n):
+        q, r = i * 4, i * 4 + 4; fs += [(q + 2, q + 3, r + 3, r + 2), (q + 1, q, r, r + 1), (q, q + 2, r + 2, r), (q + 3, q + 1, r + 1, r + 3)]
+    for part in range(20):
+        me = bpy.data.meshes.new("r"); lo, hi = part * 3, part * 3 + 3; me.from_pydata(vs[lo * 4:hi * 4 + 4], [], [tuple(k - lo * 4 for k in f) for f in fs[lo * 4:hi * 4]])
+        k = (part + .5) / 20 * (len(cols) - 1); j = min(int(k), len(cols) - 2); col = [cols[j][q] + (cols[j + 1][q] - cols[j][q]) * (k - j) for q in range(3)]
+        me.materials.append(paint("r", col, glow, .3)); put(me, Matrix.Identity(4))
+def gem(at, r, col, glow=1.0):
+    pts = [(r, 0, 0), (-r, 0, 0), (0, r * .5, 0), (0, -r * .5, 0), (0, 0, r * 1.6), (0, 0, -r * 1.6)]; me = bpy.data.meshes.new("d")
+    me.from_pydata(pts, [], [(0, 2, 4), (2, 1, 4), (1, 3, 4), (3, 0, 4), (2, 0, 5), (1, 2, 5), (3, 1, 5), (0, 3, 5)]); me.materials.append(paint("d", col, glow, .3)); put(me, T(at))
+def shade(c, k): return tuple(int(q * k) for q in c)
+def trail(cols, back, count=3):
+    def made():
+        for i in range(count): z = (i - (count - 1) / 2) * 1.12; ribbon(cols, (-2.05 + abs(z) * .25, .5 - i * .35, 2.7 + z), (-.2, 0, 1.0 + z), (2.5, 0, 3.5 + z * .7), .42)
+        rnd = np.random.default_rng(3)
+        for i in range(12): gem((rnd.uniform(-2.2, 2.2), .9, rnd.uniform(.3, 3.9)), rnd.uniform(.07, .17), [(c + 255) // 2 for c in cols[i % len(cols)]])
+        return back, shade(back, .3), tuple((c + 255) // 2 for c in cols[0])
+    return made
+def aura(cols, back):
+    def made():
+        rnd = np.random.default_rng(8); ball((0, -.4, 2.1), .62, cols[0], 1.6)
+        for ring, r, n in ((0, 1.15, 10), (1, 1.95, 16)):
+            for i in range(n): a = math.tau * (i + ring * .5) / n; gem((math.cos(a) * r, .3, 2.1 + math.sin(a) * r), rnd.uniform(.13, .3), cols[(i + ring) % len(cols)], .8)
+        return back, shade(back, .3), tuple((c + 255) // 2 for c in cols[0])
+    return made
+PRODUCTS.update({
+    "ShelfEmber": trail(((255, 210, 90), (255, 90, 30)), (130, 34, 20)), "ShelfFrost": trail(((235, 252, 255), (90, 190, 255)), (24, 70, 150)), "ShelfToxic": trail(((200, 255, 120), (40, 190, 70)), (24, 86, 60)),
+    "ShelfRoyal": trail(((255, 226, 120), (150, 70, 240)), (70, 30, 130)), "ShelfBlood": trail(((255, 80, 60), (150, 0, 30)), (84, 14, 40)),
+    "ShelfRainbow": trail(((255, 80, 80), (255, 190, 60), (110, 240, 100), (70, 190, 255), (200, 90, 255)), (44, 40, 100)), "ShelfAurora": trail(((30, 255, 150), (20, 190, 255), (110, 60, 255), (200, 80, 255)), (16, 50, 110), 4),
+    "ShelfFireflies": aura(((230, 255, 130), (130, 220, 90)), (24, 86, 60)), "ShelfCinders": aura(((255, 200, 80), (255, 70, 20)), (120, 30, 24)), "ShelfSnowfall": aura(((255, 255, 255), (160, 220, 255)), (30, 84, 160)),
+    "ShelfVoid": aura(((190, 90, 255), (90, 20, 180)), (54, 20, 96)), "ShelfSunfire": aura(((255, 250, 200), (255, 170, 30)), (170, 74, 16)),
+})
 
 
 def picture(make, path):
@@ -171,7 +224,7 @@ if __name__ == "__main__":
     try:
         os.makedirs(opt["--out"], exist_ok=True); g.BRIGHT |= {p.WHITE, p.TOOTH, p.CREAM, p.HOT, p.HOTTER, p.LAVA, p.CYAN, p.ICE_L, p.GOLD_L}
         only = opt.get("--only", "").split(",") if "--only" in opt else None
-        for name, make in (("TripleHatch", Triple), ("AutoHatch", Auto), ("VIP", Vip), ("DoubleCoins", Coins), *PRODUCTS.items()):
+        for name, make in (("TripleHatch", Triple), ("AutoHatch", Auto), ("VIP", Vip), ("DoubleCoins", Coins), ("LuckyEggs", Luck), *PRODUCTS.items()):
             if not only or name in only: picture(make, os.path.join(opt["--out"], name))
     except Exception: msg = traceback.format_exc()
     if "--log" in opt: open(opt["--log"], "w").write(msg)

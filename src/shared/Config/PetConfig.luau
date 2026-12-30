@@ -27,6 +27,7 @@ export type Pet = {
 	Damage: number,
 	Count: number?, -- how many it hits or throws
 	Radius: number?,
+	Finale: number?, -- the last blow of Nine Souls, as so many times its Damage
 	Element: string?,
 	Seconds: number?, -- how long its goo or ice lasts
 	Slow: number?, -- of whatever is in it, 0 to 1
@@ -36,6 +37,7 @@ export type Pet = {
 	Blow: string?, -- how that looks: Pounce, Smash, Spin or Swoop
 	Guard: boolean?, -- keeps close to its owner
 	Water: boolean?, -- its beam is a jet of water
+	Owner: boolean?, -- only for the owners of the game; nobody else's menu shows it
 	Scrap: number?, -- coins for taking it apart, when it is not what its rarity gives
 }
 export type Egg = { Id: string, Name: string, Model: string, Price: number, Color: Color3, Odds: { [string]: number }, Pets: { string } }
@@ -51,7 +53,9 @@ PetConfig.MaxLevel = #PetConfig.Copies
 PetConfig.PowerPerLevel = 0.02
 PetConfig.HealPerLevel = 0.11
 PetConfig.FreezePerLevel = 0.11 -- seconds
--- Enemies get tougher every wave, and pets keep up a little.
+-- What a pet hits for in a run, as a share of what the menu says. All of them start low, or
+-- three good ones would clear the first waves alone, and reach the menu's number on wave 6.
+PetConfig.PowerAtStart = 0.4
 PetConfig.PowerPerWave = 0.12
 -- A copy of a pet that is at its highest level gives back this share of the egg.
 PetConfig.Refund = 0.25
@@ -96,6 +100,11 @@ PetConfig.ChargeSeconds = 0.55 -- across the whole run
 PetConfig.ChargeFar = 34
 PetConfig.WhirlTicks = 3
 PetConfig.WhirlTick = 0.22
+-- Nine Souls: the star opens, a fox dives every so often, and then it all comes down.
+PetConfig.SoulsOpen = 0.55
+PetConfig.SoulsEvery = 0.12
+PetConfig.SoulsDive = 0.42
+PetConfig.SoulsFinale = 2.35
 PetConfig.CoinShare = 0.25 -- extra coins from a level 1 Piglet, and what each level adds
 PetConfig.CoinShareLevel = 0.045
 PetConfig.RebornHealth = 0.6
@@ -108,6 +117,7 @@ PetConfig.RarityColor = {
 	Epic = Color3.fromRGB(190, 104, 255),
 	Legendary = Color3.fromRGB(255, 190, 60),
 	Mythic = Color3.fromRGB(255, 70, 74),
+	Owner = Color3.fromRGB(120, 236, 255),
 } :: { [string]: Color3 }
 
 --[[
@@ -118,6 +128,7 @@ PetConfig.RarityColor = {
 	  Forest  Common 18-22  Uncommon 28-32  Rare 45       Epic 60-63    Legendary 85   Mythic 115
 	  Moon    Common 38-42  Uncommon 50-55  Rare 67-74    Epic 88-97    Legendary 135  Mythic 185
 	  Sun     Common 72-78  Uncommon 88-93  Rare 110-121  Epic 160-182  Legendary 190  Mythic 220
+	  The owners' own: 320
 
 	So the Forest Mythic beats the Moon Epic but not the Moon Legendary, and the Moon Mythic
 	is a touch under the Sun Legendary. A special that hits a whole crowd gets the smaller
@@ -433,6 +444,16 @@ pets.Axolotl = {
 	Scrap = 80000, -- a Mythic's 250,000 would make the bundle the cheapest coins there are
 }
 
+-- Only the owners of the game have this one, at its highest level, and it cannot be hatched,
+-- won, bought or taken apart. The strongest there is, on purpose.
+pets.Kitsune = {
+	Id = "Kitsune", Name = "Sovereign", Rarity = "Owner", Role = "Nine Souls", Flies = true, Reborn = true, Owner = true,
+	Blurb = "Opens a star in the sky. Nine ghost foxes dive out of it, then the sky itself comes down. Once a run, saves your life.",
+	Color = Color3.fromRGB(120, 236, 255), Scale = 0.78,
+	Act = "Souls", Cooldown = 6, Range = 130, Damage = 60, Strike = 153, Blow = "Swoop", Count = 9, Finale = 6, Radius = 15, Slow = 0.7,
+	Scrap = 0,
+}
+
 -- Odds are out of a hundred. Everyone's very first egg is free. No pet is in two eggs, and
 -- every rarity an egg has odds for needs a pet in it.
 local eggs: { [string]: Egg } = {
@@ -464,7 +485,7 @@ local eggs: { [string]: Egg } = {
 PetConfig.EggOrder = { "Forest", "Moon", "Sun" }
 -- What does not hatch has a page of its own in the pets menu, but is not an egg you can open.
 local special: Egg = {
-	Id = "Special", Name = "Special", Model = "Wheel", Price = 0, Color = Color3.fromRGB(255, 208, 70), Odds = {}, Pets = { "Jackpot", "Axolotl" },
+	Id = "Special", Name = "Special", Model = "Wheel", Price = 0, Color = Color3.fromRGB(255, 208, 70), Odds = {}, Pets = { "Jackpot", "Axolotl", "Kitsune" },
 }
 -- And where to get those.
 PetConfig.From = { Jackpot = "Won on the Lucky Wheel", Axolotl = "Comes with the Starter Bundle" } :: { [string]: string }
@@ -508,6 +529,17 @@ function PetConfig.ScrapOf(pet: Pet): number
 	return pet.Scrap or PetConfig.Scrap[pet.Rarity]
 end
 
+--[[ The pets of a page that someone may see: an owner's pet only if they have it. ]]
+function PetConfig.Shown(egg: Egg, owned: { [string]: number }): { string }
+	local list = {}
+	for _, id in ipairs(egg.Pets) do
+		if not pets[id].Owner or (owned[id] or 0) > 0 then
+			table.insert(list, id)
+		end
+	end
+	return list
+end
+
 --[[ The level this many copies make. 0 for none. ]]
 function PetConfig.LevelOf(copies: number): number
 	local level = 0
@@ -544,6 +576,7 @@ function PetConfig.Facts(pet: Pet, level: number): { { Name: string, Value: stri
 		elseif act == "Breath" then PetConfig.BreathTicks
 		elseif act == "Beam" then PetConfig.BeamTicks
 		elseif act == "Whirl" then PetConfig.WhirlTicks
+		elseif act == "Souls" then (pet.Count or 1) + (pet.Finale or 0)
 		elseif act == "Goo" then math.floor((pet.Seconds or 1) / 0.5)
 		else 1
 	local strike, damage = (pet.Strike or 0) * power, pet.Damage * power
@@ -560,7 +593,10 @@ function PetConfig.Facts(pet: Pet, level: number): { { Name: string, Value: stri
 		add("NORMAL HIT", number(strike))
 	end
 	if damage > 0 then
-		add("SPECIAL", number(damage) .. (if times > 1 then " x" .. times else ""))
+		add("SPECIAL", number(damage) .. (if act == "Souls" then " x" .. (pet.Count or 1) elseif times > 1 then " x" .. times else ""))
+	end
+	if pet.Finale then
+		add("FINALE", number(damage * pet.Finale))
 	end
 	if act ~= "Coins" then
 		add(if damage > 0 then "SPECIAL EVERY" else "EVERY", number(pet.Cooldown) .. "s")

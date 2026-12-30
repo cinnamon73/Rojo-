@@ -190,9 +190,20 @@ for but never tested on hardware.
 
 ---
 
+## Ideas to add
+
+Wanted, not started, in no fixed order:
+
+- **Real sounds**: guns, hits, eggs opening, the wheel ticking, dark forest music. The user picks or uploads them
+- **Blood Moon waves**: now and then the moon turns red, enemies are tougher and coins pay double
+- **Moon final boss**: the evil moon comes down and fights on a late wave
+- **Bomber enemy**: runs at you and blows up
+- **Difficulty choice** at the portal: Normal, Hard, Nightmare, for better rewards
+
+---
+
 ## Known gaps
 
-- **One idle player holds up everyone** in the lobby, since all must stand on the dais.
 - **The newest enemies and the battlefield have not been balanced or tested by two real
   players together.**
 - **Nothing animates beyond 220 studs**, so the zone looks frozen from the

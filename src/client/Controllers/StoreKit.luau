@@ -19,6 +19,7 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
+local RunPhase = require(Modules.RunPhase)
 local Config = ReplicatedStorage:WaitForChild("Config")
 local UIModules = Modules:WaitForChild("UI")
 local Create = require(UIModules.Create)
@@ -39,6 +40,7 @@ local CENTRE, LEFT = Enum.TextXAlignment.Center, Enum.TextXAlignment.Left
 local WHITE = Color3.new(1, 1, 1)
 StoreKit.Robux = utf8.char(0xE002)
 StoreKit.Gold = Color3.fromRGB(255, 206, 92)
+StoreKit.Jade = Color3.fromRGB(90, 220, 140) -- what is for Robux
 
 export type Window = {
 	Panel: Frame, Body: Frame, Title: TextLabel, Note: TextLabel, Coins: TextLabel, Fit: UIScale,
@@ -46,6 +48,7 @@ export type Window = {
 }
 export type Look = {
 	Title: string?, Blurb: string?, Note: string?, NoteColor: Color3?, Tag: string?, Button: string?, ButtonColor: Color3?, Dull: boolean?, Dark: boolean?,
+	Also: string?, -- on the second button, which is for Robux
 }
 export type Card = { Frame: Frame, View: ViewportFrame?, Set: (Look) -> (), Press: () -> () }
 
@@ -93,7 +96,7 @@ end
 
 function StoreKit.OnIsland(): boolean
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	return runState:GetAttribute("Phase") == "Lobby" and root ~= nil and LobbyConfig.OnIsland(root.Position)
+	return RunPhase.Of(player) == "Lobby" and root ~= nil and LobbyConfig.OnIsland(root.Position)
 end
 
 --[[ The profile's shop part, or an empty one before it has arrived. ]]
@@ -166,7 +169,7 @@ function StoreKit.Offer(pass: string?, product: string?)
 	end
 end
 
---[[ A little stage with a model from PetModels on it, seen from in front and a bit to one
+--[[ A little stage with a model from PetModels, or an enemy, on it, seen from in front and a bit to one
      side. It sways while it can be seen. ]]
 function StoreKit.Picture(id: string, parent: Instance, size: UDim2, position: UDim2, near: number?): ViewportFrame
 	local view = Create.new("ViewportFrame", {
@@ -174,6 +177,12 @@ function StoreKit.Picture(id: string, parent: Instance, size: UDim2, position: U
 		LightColor = Color3.fromRGB(255, 248, 236), LightDirection = Vector3.new(0.5, -0.8, 0.9), Parent = parent,
 	}) :: ViewportFrame
 	local model = PetController.Copy(id, 1)
+	if not model then
+		-- Not a pet or a thing from the shop, so it may be an enemy.
+		local bodies = ReplicatedStorage:FindFirstChild("EnemyBodies")
+		local body = bodies and bodies:FindFirstChild(id)
+		model = if body then body:Clone() :: Model else nil
+	end
 	if model then
 		model.Parent = view
 		local box, extents = model:GetBoundingBox()
@@ -261,6 +270,16 @@ function StoreKit.Card(parent: Instance, props: any, press: () -> ()): Card
 		press()
 	end
 	button.Activated:Connect(pushed)
+	-- Robux instead: beside the first button, or over it where there is no room for that.
+	local also = button:Clone()
+	also.Name, also.BackgroundColor3, also.Visible = "Robux", StoreKit.Jade, false
+	also.Parent = frame
+	also.Activated:Connect(function()
+		if props.Also then
+			StoreKit.Sound("Pick", 1.5, 0.7)
+			props.Also()
+		end
+	end)
 
 	local card: Card
 	card = {
@@ -272,6 +291,18 @@ function StoreKit.Card(parent: Instance, props: any, press: () -> ()): Card
 			tag.Text, tag.Visible = look.Tag or "", look.Tag ~= nil
 			button.Visible = look.Button ~= nil
 			button.Text = look.Button or ""
+			also.Visible, also.Text = look.Also ~= nil, look.Also or ""
+			local stacked = flat and small
+			if stacked then
+				button.Size, button.Position = UDim2.fromOffset(across, 30), UDim2.fromOffset(left, tall - 37)
+				also.Size, also.Position = button.Size, UDim2.fromOffset(left, tall - 71)
+			else
+				local half = if look.Also and look.Button then (across - 6) / 2 else across
+				button.Size = UDim2.fromOffset(half, 32)
+				also.Size, also.Position = button.Size, UDim2.fromOffset(left + across - half, tall - 40)
+				button.TextSize = if half < 90 then 14 else 16
+				also.TextSize = button.TextSize
+			end
 			button.BackgroundColor3 = if look.Dull then Theme.Color.PanelHover else look.ButtonColor or StoreKit.Gold
 			button.TextColor3 = if look.Dull then Theme.Color.TextMuted else Theme.Color.Backdrop
 			if view then
@@ -481,7 +512,7 @@ function StoreKit.Start(clientState: any)
 		end
 	end)
 	-- Nobody wants to start a run behind a window.
-	runState:GetAttributeChangedSignal("Phase"):Connect(function()
+	RunPhase.Changed(player, function()
 		StoreKit.Show(nil)
 	end)
 	RunService.RenderStepped:Connect(function()

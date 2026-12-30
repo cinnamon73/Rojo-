@@ -22,6 +22,7 @@ local WaveConfig = require(Config.WaveConfig)
 local EnemyService = require(script.Parent.EnemyService)
 local HurtService = require(script.Parent.HurtService)
 local LoadoutService = require(script.Parent.LoadoutService)
+local QuestService = require(script.Parent.QuestService)
 local NetGuard = require(script.Parent.NetGuard)
 
 local log = Logger.new("CrystalService")
@@ -78,6 +79,9 @@ local function take(crystal: Crystal, player: Player?)
 	crystals[crystal.Id] = nil
 	count -= 1
 	EnemyService.PushEvent(EnemyNet.Op.Take, crystal.Id, if player then player.UserId else 0)
+	if player then
+		QuestService.Count(player, "Crystals", 1)
+	end
 end
 
 --[[ The nearest crystal on the ground. ]]
@@ -171,8 +175,8 @@ function CrystalService.Start()
 	end
 	started = true
 
-	EnemyService.EnemyKilled:Connect(function(_, _, position: Vector3, kind: string)
-		local worth = WaveConfig.Enemies[kind].Crystal
+	EnemyService.EnemyKilled:Connect(function(_, _, position: Vector3, kind: string, elite: boolean)
+		local worth = WaveConfig.Enemies[kind].Crystal * (if elite then WaveConfig.EliteCrystal else 1)
 		if worth > 0 then
 			drop(position, worth * crowned(position))
 		end

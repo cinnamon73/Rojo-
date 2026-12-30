@@ -35,6 +35,7 @@ local function showStatus(enemy: Enemy, now: number)
 	local bits = (if enemy.Burn > 0 then ElementConfig.Burning else 0)
 		+ (if enemy.FrostUntil > now then ElementConfig.Frozen else 0)
 		+ (if (enemy.SolidUntil or 0) > now then ElementConfig.Solid else 0)
+		+ (if enemy.Elite then enemy.Elite.Bit else 0)
 	if bits ~= enemy.Status then
 		enemy.Status = bits
 		EnemyService.PushEvent(EnemyNet.Op.Status, enemy.Id, bits)
@@ -171,7 +172,7 @@ local function step(now: number)
 		end
 		if enemy.Health > 0 then
 			showStatus(enemy, now)
-			if enemy.Status == 0 then
+			if enemy.Status == (if enemy.Elite then enemy.Elite.Bit else 0) then
 				affected[enemy] = nil
 			end
 		end

@@ -1,12 +1,14 @@
 --!strict
 --[[
-	CoinShopController — what Fergus sells for coins: today's three deals, potions and perks,
-	and trails and auras. MerchantController opens it when you talk to him. The server does
-	the selling (ShopService); what there is and what it costs is ShopConfig.
+	CoinShopController — what Fergus sells: today's three deals, potions and perks, and
+	trails and auras, for coins or for Robux, and one trail that is for Robux only. MerchantController opens it when you talk to him. The server does
+	the selling (ShopService); what there is and what it costs is ShopConfig, and MonetizationConfig.Shelf in Robux.
 ]]
 
 local Config = game:GetService("ReplicatedStorage"):WaitForChild("Config")
+local MonetizationConfig = require(Config.MonetizationConfig)
 local ShopConfig = require(Config.ShopConfig)
+local Players = game:GetService("Players")
 local UIModules = game:GetService("ReplicatedStorage"):WaitForChild("Modules"):WaitForChild("UI")
 local Create = require(UIModules.Create)
 local Theme = require(UIModules.Theme)
@@ -22,6 +24,8 @@ local window: Kit.Window
 local note: TextLabel
 local deals: { { Id: string, Price: number, Full: number, Card: Kit.Card } } = {}
 local dealDay = 0
+local best: Kit.Card
+local BEST = 344 -- how wide the card of the best trail is
 local items: { [string]: Kit.Card } = {}
 local looks: { [string]: Kit.Card } = {}
 
@@ -59,17 +63,36 @@ local function color(id: string): Color3
 	return if look then look.Colors[1]:Lerp(look.Colors[#look.Colors], 0.4) else ShopConfig.Items[id].Color
 end
 
+--[[ What it costs in Robux, for its button. Nothing if it cannot be had for that. ]]
+local function robux(id: string): string?
+	local product: any = MonetizationConfig.Products["Shelf" .. id]
+	if not product or not MonetizationConfig.OnSale(product) or product.Random and Players.LocalPlayer:GetAttribute("PaidRandom") ~= true then
+		return nil
+	end
+	return Kit.Robux .. " " .. product.Price
+end
+
+local function payRobux(id: string): () -> ()
+	return function()
+		if (Kit.Shop().Items[id] or 0) >= ShopConfig.MostOfOne then
+			Kit.Toast("Your bag is full of those.", Theme.Color.Warning)
+			return
+		end
+		Kit.Offer(nil, "Shelf" .. id)
+	end
+end
+
 --[[ Today's three. Made again when the day changes. ]]
 local function layDeals(day: number)
 	for _, deal in ipairs(deals) do
 		deal.Card.Frame:Destroy()
 	end
 	deals, dealDay = {}, day
-	local wide = (WIDE - EDGE * 2 - GAP * 2) / 3
+	local wide = (WIDE - EDGE * 2 - BEST - GAP * 3) / 3
 	for index, deal in ipairs(ShopConfig.Deals(day)) do
 		local look, item = ShopConfig.Cosmetics[deal.Id], ShopConfig.Items[deal.Id]
 		local card = Kit.Card(window.Body, {
-			Name = "Deal" .. index, X = EDGE + (index - 1) * (wide + GAP), Y = 112, Wide = wide, Tall = 124, Flat = true, Picture = 104,
+			Name = "Deal" .. index, X = EDGE + (index - 1) * (wide + GAP), Y = 112, Wide = wide, Tall = 124, Flat = true, Picture = 88,
 			Model = item and item.Model, Swatch = look and swatch(look), Color = color(deal.Id),
 		}, function()
 			Kit.Ask("Deal", index)
@@ -91,17 +114,23 @@ local function draw()
 		local thing: any = look or ShopConfig.Items[deal.Id]
 		local gone = taken[deal.Id] or look and wardrobe.Owned[deal.Id]
 		deal.Card.Set({
-			Title = thing.Name, Blurb = (thing.Blurb or if look.Kind == "Trail" then "Follows you and your pets." else "Floats around you.")
-				.. string.format('\n<font color="#%s"><s>%s</s></font>', Theme.Color.TextDim:ToHex(), Kit.Comma(deal.Full)),
+			Title = thing.Name, Blurb = string.format('<font color="#%s"><s>%s</s> coins</font>', Theme.Color.TextDim:ToHex(), Kit.Comma(deal.Full)),
 			Tag = if gone then nil else "-30%", Button = if gone then "GOT IT" else Kit.Comma(deal.Price), Dull = gone or coins < deal.Price,
 		})
 	end
+	local exclusive = ShopConfig.Exclusive
+	local wearing = wardrobe.Equipped.Trail == exclusive
+	best.Set({
+		Title = ShopConfig.Cosmetics[exclusive].Name, Blurb = "Curtains of northern lights behind you and your pets.", Tag = "ROBUX ONLY",
+		Button = if not wardrobe.Owned[exclusive] then robux(exclusive) or "COMING SOON" elseif wearing then "TAKE OFF" else "WEAR",
+		ButtonColor = if wardrobe.Owned[exclusive] and not wearing then Theme.Color.AccentHover else Kit.Jade, Dull = not wardrobe.Owned[exclusive] and not robux(exclusive),
+	})
 	for id, card in pairs(items) do
 		local item = ShopConfig.Items[id]
 		local have = (shop.Items[id] or 0) + (if shop.Ready[id] then 1 else 0)
 		card.Set({
 			Title = item.Name, Blurb = item.Blurb, Note = if have > 0 then "You have " .. have else nil,
-			Button = Kit.Comma(item.Price :: number), Dull = coins < item.Price :: number,
+			Button = Kit.Comma(item.Price :: number), Dull = coins < item.Price :: number, Also = robux(id),
 		})
 	end
 	for id, card in pairs(looks) do
@@ -112,7 +141,7 @@ local function draw()
 			Title = look.Name,
 			Button = if mine then (if on then "TAKE OFF" else "WEAR") elseif look.Pass then "VIP ONLY" else Kit.Comma(look.Price :: number),
 			ButtonColor = if mine then (if on then MINT else Theme.Color.AccentHover) else nil,
-			Dull = not mine and (look.Pass ~= nil or coins < look.Price :: number),
+			Dull = not mine and (look.Pass ~= nil or coins < look.Price :: number), Also = if mine then nil else robux(id),
 		})
 	end
 end
@@ -127,16 +156,27 @@ end
 
 local function build()
 	window = Kit.Window("CoinShop", "FERGUS'S COIN SHOP", WIDE, TALL, Color3.fromRGB(255, 190, 70), draw)
-	window.Note.Text = "Everything here is paid for with coins. Potions and perks go in your bag."
+	window.Note.Text = "Pay with coins or Robux, it is the same thing. Potions and perks go in your bag."
 
 	Kit.Heading(window.Body, "TODAY'S DEALS", 82, Color3.fromRGB(232, 54, 72))
 	note = Kit.Text("", window.Body, UDim2.fromOffset(300, 20), UDim2.fromOffset(200, 84), 14, { TextColor3 = Theme.Color.TextMuted })
+
+	local exclusive = ShopConfig.Exclusive
+	best = Kit.Card(window.Body, {
+		Name = exclusive, X = WIDE - EDGE - BEST, Y = 112, Wide = BEST, Tall = 124, Flat = true, Picture = 104, Swatch = swatch(ShopConfig.Cosmetics[exclusive]), Color = color(exclusive),
+	}, function()
+		if Kit.Looks().Owned[exclusive] then
+			Kit.Ask("Wear", exclusive)
+		else
+			Kit.Offer(nil, "Shelf" .. exclusive)
+		end
+	end)
 
 	Kit.Heading(window.Body, "POTIONS AND PERKS", 252)
 	local wide = (WIDE - EDGE * 2 - GAP * (#ShopConfig.ForCoins - 1)) / #ShopConfig.ForCoins
 	for index, id in ipairs(ShopConfig.ForCoins) do
 		local item = ShopConfig.Items[id]
-		items[id] = Kit.Card(window.Body, { Name = id, X = EDGE + (index - 1) * (wide + GAP), Y = 282, Wide = wide, Tall = 238, Picture = 88, Model = item.Model, Color = item.Color }, function()
+		items[id] = Kit.Card(window.Body, { Name = id, X = EDGE + (index - 1) * (wide + GAP), Y = 282, Wide = wide, Tall = 238, Picture = 88, Model = item.Model, Color = item.Color, Also = payRobux(id) }, function()
 			Kit.Ask("Buy", id)
 		end)
 	end
@@ -149,7 +189,7 @@ local function build()
 		local look = ShopConfig.Cosmetics[id]
 		looks[id] = Kit.Card(window.Body, {
 			Name = id, X = EDGE + (index - 1) % across * (wide + GAP), Y = 564 + (index - 1) // across * 119, Wide = wide, Tall = 110, Flat = true, Small = true, Picture = 58,
-			Swatch = swatch(look), Color = color(id),
+			Swatch = swatch(look), Color = color(id), Also = payRobux(id),
 		}, function()
 			local mine = if look.Pass then Kit.Has(look.Pass) else Kit.Looks().Owned[id]
 			Kit.Ask(if mine or look.Pass then "Wear" else "Buy", id)

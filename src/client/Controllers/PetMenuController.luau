@@ -18,6 +18,7 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
+local RunPhase = require(Modules.RunPhase)
 local UIModules = Modules:WaitForChild("UI")
 local Create = require(UIModules.Create)
 local LobbyConfig = require(ReplicatedStorage:WaitForChild("Config").LobbyConfig)
@@ -43,7 +44,6 @@ type Card = { Button: TextButton, Stroke: UIStroke, Color: Color3 }
 
 local player = Players.LocalPlayer
 local client: any = nil
-local runState: Instance
 
 local panel: Frame
 local icon: TextButton
@@ -86,7 +86,7 @@ end
 
 local function onIsland(): boolean
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	return runState:GetAttribute("Phase") == "Lobby" and root ~= nil and LobbyConfig.OnIsland(root.Position)
+	return RunPhase.Of(player) == "Lobby" and root ~= nil and LobbyConfig.OnIsland(root.Position)
 end
 
 --[[ A little stage with a pet or an egg on it, seen from in front and a bit to one side. ]]
@@ -192,6 +192,9 @@ function drawDetail()
 		(Remotes.Get("PetRequest") :: RemoteEvent):FireServer(pet.Id)
 		VFX.Sound("Pick", SoundService, { 1.6, 0.8 })
 	end)
+	if pet.Owner then
+		return
+	end
 	local worth = PetConfig.ScrapOf(pet)
 	local function scrap(all: boolean)
 		(Remotes.Get("PetScrap") :: RemoteEvent):FireServer(pet.Id, all)
@@ -225,7 +228,7 @@ local function drawGrid()
 	if not chosen then
 		chosen = mine.Equipped[1] or (PetConfig.GetPage(tab) :: PetConfig.Egg).Pets[1]
 	end
-	local have = 0
+	local have, all = 0, 0
 	local function addCard(id: string, x: number, y: number)
 		local pet = PetConfig.Get(id) :: PetConfig.Pet
 		local copies = mine.Owned[id] or 0
@@ -264,8 +267,9 @@ local function drawGrid()
 	local wide = (COLUMNS * (CARD.X + GAP) - GAP - (#PetConfig.PageOrder - 1) * GAP) / #PetConfig.PageOrder
 	for place, eggId in ipairs(PetConfig.PageOrder) do
 		local egg = PetConfig.GetPage(eggId) :: PetConfig.Egg
-		local found = 0
-		for _, id in ipairs(egg.Pets) do
+		local found, shown = 0, PetConfig.Shown(egg, mine.Owned)
+		all += #shown
+		for _, id in ipairs(shown) do
 			found += if (mine.Owned[id] or 0) > 0 then 1 else 0
 		end
 		have += found
@@ -279,7 +283,7 @@ local function drawGrid()
 			BackgroundColor3 = if on then egg.Color:Lerp(Theme.Color.Panel, 0.72) else Theme.Color.PanelRaised,
 		}, { Create.Corner(Theme.Radius.Medium), line }) :: TextButton
 		text(egg.Name, button, UDim2.new(1, -70, 1, 0), UDim2.fromOffset(14, 0), 17, { TextColor3 = egg.Color })
-		text(string.format("%d/%d", found, #egg.Pets), button, UDim2.new(0, 60, 1, 0), UDim2.new(1, -72, 0, 0), 14, { TextXAlignment = RIGHT, TextColor3 = if on then Theme.Color.Text else Theme.Color.TextMuted })
+		text(string.format("%d/%d", found, #shown), button, UDim2.new(0, 60, 1, 0), UDim2.new(1, -72, 0, 0), 14, { TextXAlignment = RIGHT, TextColor3 = if on then Theme.Color.Text else Theme.Color.TextMuted })
 		button.Activated:Connect(function()
 			if tab ~= eggId then
 				tab, chosen, sure = eggId, egg.Pets[1], nil
@@ -289,13 +293,13 @@ local function drawGrid()
 			end
 		end)
 		if on then
-			for index, id in ipairs(egg.Pets) do
+			for index, id in ipairs(shown) do
 				addCard(id, (index - 1) % COLUMNS * (CARD.X + GAP) + 3, HEAD + (index - 1) // COLUMNS * (CARD.Y + GAP))
 			end
 		end
 	end
 	mark()
-	count.Text = string.format("%d of %d found   ·   %d of %d equipped", have, #PetConfig.Order, #mine.Equipped, PetConfig.MaxOut)
+	count.Text = string.format("%d of %d found   ·   %d of %d equipped", have, all, #mine.Equipped, PetConfig.MaxOut)
 end
 
 local function draw()
@@ -412,7 +416,6 @@ function PetMenuController.Start(clientState: any)
 	end
 	started = true
 	client = clientState
-	runState = ReplicatedStorage:WaitForChild("RunState")
 	build()
 
 	client.ProfileChanged:Connect(function()

@@ -14,6 +14,9 @@ local RunService = game:GetService("RunService")
 local MonetizationConfig = require(ReplicatedStorage:WaitForChild("Config").MonetizationConfig)
 local Logger = require(ReplicatedStorage:WaitForChild("Modules").Logger)
 
+local DataService = require(script.Parent.DataService)
+local StatsService = require(script.Parent.StatsService)
+
 local log = Logger.new("PassService")
 
 local PassService = {}
@@ -22,6 +25,27 @@ local TRIES = 4
 
 function PassService.Has(player: Player, key: string): boolean
 	return player:GetAttribute("Pass_" .. key) == true
+end
+
+--[[ One of the owners of the game. Clients read the Owner attribute. ]]
+function PassService.IsOwner(player: Player): boolean
+	if player:GetAttribute("Owner") == nil and table.find(MonetizationConfig.Owners, player.UserId) then
+		player:SetAttribute("Owner", true)
+	end
+	return player:GetAttribute("Owner") == true
+end
+
+--[[ Puts what a pass cost with the Robux they have spent, once. This is also how one bought
+     on the game's page gets counted. ]]
+local function count(player: Player, key: string)
+	if RunService:IsStudio() then
+		return -- it would be marked as counted without having been
+	end
+	local profile = DataService.WaitFor(player, 60)
+	if profile and not profile.Purchases.Counted[key] then
+		profile.Purchases.Counted[key] = true
+		StatsService.Spent(player, MonetizationConfig.Gamepasses[key].Price)
+	end
 end
 
 local function check(player: Player, key: string, pass: MonetizationConfig.Gamepass)
@@ -39,6 +63,7 @@ local function check(player: Player, key: string, pass: MonetizationConfig.Gamep
 			-- Never false: they may have bought it while this was being asked.
 			if owns then
 				player:SetAttribute("Pass_" .. key, true)
+				count(player, key)
 			end
 			return
 		end
@@ -51,6 +76,7 @@ local function check(player: Player, key: string, pass: MonetizationConfig.Gamep
 end
 
 local function checkAll(player: Player)
+	PassService.IsOwner(player)
 	for key, pass in pairs(MonetizationConfig.Gamepasses) do
 		task.spawn(check, player, key, pass)
 	end
@@ -72,13 +98,15 @@ function PassService.Start()
 		if bought and key then
 			player:SetAttribute("Pass_" .. key, true)
 			log:Info("%s bought %s", player.Name, key)
+			count(player, key)
 		end
 	end)
 	if RunService:IsStudio() then
-		-- For testing: "none" takes every pass off everyone, "all" gives them all. Not kept.
+		-- For testing: "none" takes every pass off everyone, and makes nobody an owner. "all" gives them all. Not kept.
 		local runState = ReplicatedStorage:WaitForChild("RunState")
 		runState:GetAttributeChangedSignal("PassAsk"):Connect(function()
 			for _, player in ipairs(Players:GetPlayers()) do
+				player:SetAttribute("Owner", runState:GetAttribute("PassAsk") == "all")
 				for key in pairs(MonetizationConfig.Gamepasses) do
 					player:SetAttribute("Pass_" .. key, if runState:GetAttribute("PassAsk") == "all" then true else nil)
 				end

@@ -9,10 +9,14 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local RunPhase = require(ReplicatedStorage:WaitForChild("Modules").RunPhase)
 
 local StatsConfig = require(ReplicatedStorage:WaitForChild("Config").StatsConfig)
 
 local DataService = require(script.Parent.DataService)
+local LeaderboardService = require(script.Parent.LeaderboardService)
 local ReplicationService = require(script.Parent.ReplicationService)
 
 local StatsService = {}
@@ -70,7 +74,7 @@ end
 
 --[[ A wave has begun. ]]
 function StatsService.SetWave(wave: number)
-	for _, player in ipairs(Players:GetPlayers()) do
+	for _, player in ipairs(RunPhase.Playing()) do
 		local profile = DataService.Get(player)
 		if not profile then
 			continue -- still loading; the next wave will find them
@@ -90,6 +94,16 @@ function StatsService.SetWave(wave: number)
 end
 
 --[[ The castle fell: everyone's numbers go out at once, for the results. ]]
+--[[ Real Robux, for the donators' stand. Buying in Studio is free, so it counts for nothing. ]]
+function StatsService.Spent(player: Player, robux: number)
+	local profile = DataService.Get(player)
+	if not profile or RunService:IsStudio() or robux <= 0 then
+		return
+	end
+	profile.Stats.RobuxSpent = (profile.Stats.RobuxSpent or 0) + math.floor(robux)
+	LeaderboardService.Send(player)
+end
+
 function StatsService.EndRun()
 	for _, player in ipairs(Players:GetPlayers()) do
 		show(player, tallyOf(player))

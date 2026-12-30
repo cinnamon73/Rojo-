@@ -26,10 +26,13 @@ LobbyConfig.Town = Vector3.new(0, 1, 360)
 LobbyConfig.ArrivalRing = 7
 
 -- The dais in front of the portal. The run starts once EVERYONE has stood on it for
--- this long; one step off and the count is over.
+-- Countdown, or Patience after the first of them did. Whoever is not on it by then stays
+-- on the island, and can join later by standing on it for JoinSeconds.
 LobbyConfig.Circle = at(0, 1.9, -44)
 LobbyConfig.Radius = 15
 LobbyConfig.Countdown = 5
+LobbyConfig.Patience = 30
+LobbyConfig.JoinSeconds = 3
 
 -- The class shrines, in ClassConfig.Order.
 LobbyConfig.Stands = {} :: { Vector3 }
@@ -41,6 +44,15 @@ LobbyConfig.StandReach = 6.5
 
 -- Seconds the screen takes to go, and to come back, when you travel.
 LobbyConfig.Fade = 0.45
+
+-- Where the best player of each leaderboard stands, by the board's Id, and what they face.
+LobbyConfig.Champions = { Wave = Vector3.new(39, 500, 5002.6), Kills = Vector3.new(39, 500, 5025.4) } :: { [string]: Vector3 }
+LobbyConfig.ChampionsFace = Vector3.new(4, 500, 5014)
+LobbyConfig.PedestalTop = 3
+-- The donators' stand, facing the path, and where on it the best three stand: how far
+-- along, and how high the step is.
+LobbyConfig.DonorStand = CFrame.lookAt(Vector3.new(23, 500, 5077), Vector3.new(0, 500, 5066))
+LobbyConfig.Donors = { Vector3.new(0, 4.6, 0), Vector3.new(6.5, 3.4, 0), Vector3.new(-6.5, 2.6, 0) }
 
 -- Who keeps the shop, and what he says. What he sells is ShopConfig. The first line
 -- is always the first thing you hear.

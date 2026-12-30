@@ -125,6 +125,15 @@ local function refresh()
 	end
 end
 
+--[[ One player's scores, now, for something they should see on the boards soon. ]]
+function LeaderboardService.Send(player: Player)
+	local profile = DataService.Get(player)
+	if profile then
+		submit(player, profile)
+		refreshAt = math.min(refreshAt, os.clock() + StatsConfig.RefreshAfterRun)
+	end
+end
+
 --[[ A run is over: send everyone's scores, and read the lists again soon. ]]
 function LeaderboardService.EndRun()
 	submitAll()

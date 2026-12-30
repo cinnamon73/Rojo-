@@ -37,6 +37,7 @@ local MapService = require(Services.MapService)
 local PassService = require(Services.PassService)
 local PetService = require(Services.PetService)
 local BoostService = require(Services.BoostService)
+local QuestService = require(Services.QuestService)
 local ShopService = require(Services.ShopService)
 local PowerService = require(Services.PowerService)
 local WaveService = require(Services.WaveService)
@@ -113,6 +114,7 @@ local function main()
 	PassService.Start() -- and this
 	BoostService.Start() -- and this
 	PetService.Start() -- and this
+	QuestService.Start()
 	ShopService.Start() -- after PetService, so a Phoenix saves you before a Second Wind is spent
 	MapService.Start() -- after WaveService, which makes RunState
 

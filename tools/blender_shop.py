@@ -37,6 +37,18 @@ def StarPotion():
     flask(rgb(40, 84, 214), rgb(110, 196, 255)); star(T((0, 1.34, 1.08)) @ R(4, 0, 0), .84, HOTTER, WHITE)
 
 
+def LuckyEgg():
+    """The pass for better eggs: a cream egg in gold bands, a big clover on its front."""
+    on("Body"); E, EL = rgb(246, 236, 206), WHITE
+    egg = [(0, .66), (.34, 1.06), (.9, 1.32), (1.5, 1.32), (2.1, 1.1), (2.66, .76), (3.06, .32)]
+    for (a, r), (b, q) in zip(egg, egg[1:]): hull(ring(a, r, 14) + ring(b, q, 14), E, .03, None, EL)
+    for a, b, r, q in ((.2, .46, 1.02, 1.18), (2.24, 2.46, 1.1, .98)): hull(ring(a, r, 14) + ring(b, q, 14), GOLD, .03, None, GOLD_L)
+    clover(T((0, 1.42, 1.42)) @ R(4, 8, 0), .86, rgb(24, 176, 74), rgb(110, 240, 120)); oval(T((0, 1.58, 1.42)) @ R(4, 0, 0), .17, .17, -.06, .1, GOLD_L, 8, .02)
+    for s in (-1, 1):
+        for i, (l, up) in enumerate(((1.15, 40), (.95, 14), (.72, -12))): m = T((s * 1.16, -.2, 1.72 - i * .3)) @ R(0, -s * up, 0); hull([(s * x * l, y, z) for x, z in ((0, -.18), (0, .2), (.7, .26), (1, .1), (.72, -.14)) for y in (-.09, .09)], GOLD_L, .04, m, WHITE)
+    for x, z, r in ((-1.1, 2.75, .2), (1.15, 2.9, .16)): hull([(x + a, y, z + b) for a, b in ((r, 0), (-r, 0), (0, r * 1.5), (0, -r * 1.5)) for y in (-.02, .02)] + [(x, y, z) for y in (-.1, .1)], HOTTER, .01, None, WHITE)
+
+
 def WingHeart():
     on("Body")
     for s in (-1, 1): hull([(s * x, y * k, z) for x, z, k in ((-.1, 2.36, .8), (.36, 2.84, .7), (.84, 2.86, .7), (1.24, 2.46, .8), (1.22, 1.94, .8), (.0, .56, .5), (-.1, 1.3, 1)) for y in (-.56, .56)], RED, .16, None, RED_L)
@@ -121,6 +133,21 @@ def Starter():
         m = T((x, y, 0)) @ p.Matrix.Scale(s, 4); hull(ring(.14, .82) + ring(.42, 1.2) + ring(1.1, 1.32) + ring(1.7, 1.02) + ring(2.1, .5), col, .07, m, light); hull(ring(2.0, .5) + ring(2.72, .46), light, .03, m, WHITE); hull(ring(2.64, .6) + ring(2.86, .62), GOLD, .04, m, GOLD_L); hull(ring(2.8, .4) + ring(3.26, .48), WOOD, .05, m, WOOD_L)
 
 
+def QuestScroll():
+    """A rolled out scroll with three things on it, two ticked off, and a seal."""
+    P, PL, PD = rgb(236, 206, 146), rgb(255, 236, 190), rgb(196, 152, 92)
+    on("Body"); hull([(x, y, z) for x in (-1.12, 1.12) for y, z in ((-.12, .5), (.14, .5), (.2, 1.7), (.14, 2.9), (-.12, 2.9))], P, .05, None, PL)
+    for z in (.42, 3.0):
+        bar((-1.24, .04, z), (1.24, .04, z), .52, .52, P, .14, (0, 1, 0)); bar((-1.5, .04, z), (1.5, .04, z), .24, .24, WOOD, .05, (0, 1, 0))
+        for s in (-1, 1): bar((s * 1.2, .04, z), (s * 1.32, .04, z), .6, .6, GOLD, .08, (0, 1, 0)); blob((s * 1.62, .04, z), (.2, .24, .24), GOLD, GOLD_L, None, 8, .04)
+    for i, z in enumerate((2.42, 1.84, 1.26)):
+        box((.7, .24, z), (.36, .1, .36), WOOD_D, .02); box((.7, .28, z), (.24, .08, .24), PL, .02)
+        box((-.2, .24, z), (1.1, .08, .15), PD, .03)
+        if i < 2:
+            G = rgb(70, 205, 100); bar((.86, .36, z + .04), (.7, .36, z - .14), .12, .1, G, .02); bar((.72, .36, z - .14), (.38, .36, z + .28), .12, .1, G, .02)
+    oval(T((-.62, .1, .86)), .36, .36, 0, .2, RED, 12, .04); star(T((-.62, .3, .86)) @ p.Matrix.Scale(.24, 4), 1, GOLD_L, WHITE)
+
+
 SLICES = (RED, rgb(255, 196, 60), PURPLE, rgb(40, 170, 110), rgb(40, 110, 220), rgb(255, 130, 40), rgb(210, 60, 150), rgb(30, 160, 180), rgb(64, 40, 96))
 def Wheel():
     """Nine slices going round clockwise from the top, seen from the front. ShopConfig.Wheel has the same order."""
@@ -140,5 +167,85 @@ def Wheel():
     box((0, -.4, .14), (4.2, 1.1, .28), WOOD, .06, (0, 0, 0), WOOD_L); hull([(x, y, z) for x, z in ((-.36, 5.62), (.36, 5.62), (.3, 5.3), (-.3, 5.3), (0, 4.78)) for y in (.1, .46)], RED, .05, None, RED_L); blob((0, .46, 5.42), (.13, .08, .13), WHITE, None, None, 8, .02)
 
 
-p.ALL = (CoinPotion, LuckPotion, PetPotion, StarPotion, WingHeart, WingBoot, Dice, Backpack, CoinBag, CoinPile, CoinChest, Treasure, Gift, Crown, Starter, Wheel)
+def wings(x, z, k, col, top):
+    for s in (-1, 1):
+        for i, (l, up) in enumerate(((3.0, 34), (2.7, 14), (2.2, -6), (1.6, -26))):
+            m = T((s * x, -.1 - i * .07, z - i * .42 * k)) @ R(0, -s * up, 0)
+            hull([(s * a * l * k, y, b * k) for a, b in ((0, -.26), (0, .3), (.66, .42), (1, .16), (.76, -.2)) for y in (-.12, .12)], col, .05, m, top)
+def laurel(r, z, col, top):
+    for s in (-1, 1):
+        for i in range(8):
+            a = math.radians(-78 + i * 17); at = (s * math.cos(a) * r, .1, z + math.sin(a) * r)
+            for turn in (-34, 34): m = T(at) @ R(0, -s * math.degrees(a) + s * turn, 0); hull([(x, y, h) for x, h in ((0, 0), (-.17, .34), (.17, .34), (0, .78)) for y in (-.06, .06)], col, .02, m, top)
+def plate(m, pts, k, y0, y1, col, top, bev=.05): hull([(x * k, y, z * k) for x, z in pts for y in (y0, y1)], col, bev, m, top)
+SHIELD = ((-1, .8), (-.5, .92), (0, 1.02), (.5, .92), (1, .8), (.96, .0), (.62, -.62), (0, -1.1), (-.62, -.62), (-.96, 0))
+
+def BoardWave():
+    """On the roof of the board for waves: a winged shield with the castle on it."""
+    on("Body"); O = T((0, 0, 2.5)); VI, VL = rgb(86, 48, 196), rgb(140, 96, 255)
+    wings(1.7, 3.1, 1.15, GOLD, GOLD_L); plate(O, SHIELD, 2.25, -.3, .2, GOLD, GOLD_L, .08); plate(O, SHIELD, 1.9, .1, .36, VI, VL, .05)
+    for x, w, h in ((-.92, .5, 1.5), (.92, .5, 1.5), (0, .72, 2.1)):
+        box((x, .46, 1.75 + h / 2), (w, .4, h), CREAM, .04, (0, 0, 0), WHITE)
+        for k in (-1, 0, 1): box((x + k * w * .4, .46, 1.75 + h + .12), (w * .26, .44, .3), CREAM, .02, (0, 0, 0), WHITE)
+    box((0, .44, 2.2), (2.1, .34, .9), CREAM, .04, (0, 0, 0), WHITE); hull([(x, y, z) for x, z in ((-.28, 1.76), (.28, 1.76), (.28, 2.3), (0, 2.6), (-.28, 2.3)) for y in (.5, .72)], VI, .02)
+    hull([(x, y, z) for x, z in ((0, 4.55), (0, 5.15), (.75, 4.86)) for y in (.4, .5)], RED, .02, None, RED_L); bar((0, .45, 4.0), (0, .45, 5.25), .09, .09, GOLD, .01)
+    box((0, -.1, .1), (3.4, .9, .4), GOLD, .08, (0, 0, 0), GOLD_L)
+
+def BoardKills():
+    """On the roof of the board for kills: a grinning skull before two crossed swords."""
+    on("Body"); B, BL, D = rgb(236, 226, 202), WHITE, rgb(48, 14, 28)
+    for s in (-1, 1):
+        m = T((0, -.35 - .1 * s, 2.3)) @ R(0, s * 48, 0)
+        hull([(x, y, z) for x, y, z in ((-.36, 0, -1.6), (.36, 0, -1.6), (0, .12, -1.6), (0, -.12, -1.6), (-.34, 0, 3.0), (.34, 0, 3.0), (0, .12, 3.0), (0, -.12, 3.0), (0, 0, 3.9))], IRON_L, .02, m, WHITE)
+        box((0, 0, -1.7), (1.7, .4, .3), GOLD, .06, (0, 0, 0), GOLD_L, None) if False else hull([(x, y, z) for x in (-.85, .85) for y in (-.18, .18) for z in (-1.85, -1.55)], GOLD, .06, m, GOLD_L)
+        hull([(x, y, z) for x in (-.14, .14) for y in (-.14, .14) for z in (-2.7, -1.8)], RED, .05, m, RED_L); blob((0, 0, -2.85), (.26, .26, .26), GOLD, GOLD_L, m, 8, .03)
+    laurel(2.05, 2.5, GOLD, GOLD_L); blob((0, .2, 2.8), (1.5, 1.1, 1.36), B, BL, None, 14, .08); hull([(x, y, z) for x, z in ((-.82, 1.95), (.82, 1.95), (.68, 1.05), (-.68, 1.05)) for y in (-.2, 1.0)], B, .12, None, BL)
+    for s in (-1, 1): blob((s * .58, 1.12, 2.6), (.4, .22, .44), D, None, R(0, 0, 0), 10, .03); blob((s * .58, 1.3, 2.58), (.17, .1, .19), rgb(255, 60, 50), rgb(255, 170, 90), None, 8, .02)
+    hull([(x, y, z) for x, z in ((-.16, 2.0), (.16, 2.0), (0, 2.36)) for y in (1.0, 1.24)], D, .02)
+    for x in (-.44, -.15, .15, .44): box((x, 1.02, 1.5), (.08, .12, .56), D, .01)
+    box((0, -.1, .1), (3.4, .9, .4), GOLD, .08, (0, 0, 0), GOLD_L)
+
+def BoardYou():
+    """On the roof of your own board: a star in a laurel, with wings."""
+    on("Body"); O = T((0, 0, 2.25)); E, EL = rgb(16, 140, 132), rgb(70, 220, 200)
+    wings(1.6, 2.65, 1.1, GOLD, GOLD_L); oval(O, 2.0, 2.0, -.3, .16, GOLD, 24, .08); oval(O, 1.68, 1.68, .1, .34, E, 24, .04); oval(O, 1.5, 1.5, .3, .38, EL, 24, .02)
+    p.star(T((0, .36, 2.27)), 1.5, HOTTER, WHITE, .5); box((0, -.1, .1), (3.4, .9, .4), GOLD, .08, (0, 0, 0), GOLD_L)
+
+def Pedestal():
+    """What the best player there is stands on. Its top is flat, 3 high and 5 across."""
+    on("Body"); ST, SL, SD = rgb(126, 118, 150), rgb(178, 170, 204), rgb(84, 78, 108); n = 8
+    for a, b, r, q, c, t in ((0, .5, 3.7, 3.6, SD, ST), (.5, .95, 3.15, 3.05, ST, SL), (.95, 2.3, 2.45, 2.3, ST, SL), (2.45, 3.0, 2.85, 2.8, ST, SL)): hull(ring(a, r, n) + ring(b, q, n), c, .1, None, t)
+    for z, r in ((.98, 2.72), (2.34, 2.66)): hull(ring(z, r, n) + ring(z + .2, r, n), GOLD, .04, None, GOLD_L)
+    for i in range(n): a = 360 / n * i; m = R(0, 0, a); blob((0, 2.62, 2.74), (.17, .12, .17), RED if i % 2 else CYAN, WHITE, m, 7, .02)
+    box((0, 2.3, 1.66), (1.7, .24, .84), GOLD, .05, (0, 0, 0), GOLD_L); star(T((0, 2.46, 1.66)), .4, WHITE, WHITE, .06)
+
+
+def DonorStand():
+    """Three steps for the three who have given the most, before a hanging in a gold frame.
+    Second stands at x 6.5 and third at x -6.5; LobbyConfig.Donors has the heights."""
+    on("Body"); ST, SL, SD = rgb(74, 68, 100), rgb(112, 104, 142), rgb(48, 44, 68); E, EL, ED = rgb(6, 56, 44), rgb(12, 84, 62), rgb(4, 34, 30)
+    slab = lambda x, w, d, z0, z1, c, t, b=.1, y=0: hull([(x + a * (w / 2 - q), y + e * (d / 2 - q), z) for a in (-1, 1) for e in (-1, 1) for z, q in ((z0, 0), (z1, .12))], c, b, None, t)
+    slab(0, 23.4, 9.6, -.4, .5, SD, ST, .14, -.5); slab(0, 21.4, 8.2, .5, 1.0, ST, SL, .12, -.5)
+    for x, top, col, lit in ((0, 4.6, GOLD, GOLD_L), (6.5, 3.4, rgb(128, 138, 164), rgb(176, 188, 214)), (-6.5, 2.6, rgb(190, 104, 54), rgb(240, 160, 104))):
+        slab(x, 6.1, 5.8, .9, top - .5, ST, SL); slab(x, 6.5, 6.3, top - .5, top, ST, SL, .1); slab(x, 6.36, 6.1, top - .72, top - .46, col, lit, .05); slab(x, 6.36, 6.1, .98, 1.22, col, lit, .05)
+        h = top - 1.75; z = 1.22 + (top - 1.94) / 2; box((x, 2.98, z), (h * 1.2 + .3, .2, h), col, .06, (0, 0, 0), lit); k = h * .36
+        seg = {"t": ((-1, 1), (1, 1)), "m": ((-1, 0), (1, 0)), "b": ((-1, -1), (1, -1)), "r": ((-1, 1), (-1, 0)), "R": ((-1, 0), (-1, -1)), "L": ((1, 0), (1, -1)), "c": ((0, 1), (0, -1)), "f": ((0, 1), (.6, .55)), "u": ((-.6, -1), (.6, -1))}
+        for s in {0: "cfu", 6.5: "trmLb", -6.5: "trmRb"}[x]:
+            (a, b), (c, d) = seg[s]; dx, dz = (c - a), (d - b); n = math.hypot(dx, dz) * k / 2 + k * .16; m = T((x + (a + c) / 2 * k * .62, 3.14, z + (b + d) / 2 * k)); w = k * .16
+            if s in "tmbu": hull([(p1 * (abs(dx) * k * .31 + w), q, r * w) for p1 in (-1, 1) for q in (-.1, .1) for r in (-1, 1)], INK, .015, m)
+            else: hull([(e + f * w, q, g) for e, g in ((-dx * k * .31, -dz * k / 2 - w * (1 if dz > 0 else -1)), (dx * k * .31, dz * k / 2 + w * (1 if dz > 0 else -1))) for f in (-1, 1) for q in (-.1, .1)], INK, .015, m)
+    n = 18
+    for i in range(n):
+        a, b = -9.6 + 19.2 * i / n, -9.6 + 19.2 * (i + 1) / n; ya, yb = (-3.3, -3.75) if i % 2 else (-3.75, -3.3)
+        hull([(x, y + o, z) for x, y in ((a, ya), (b, yb)) for o in (0, -.2) for z in (1.6, 19.4)], E, .02, None, EL); hull([(x, y + o, z) for x, y in ((a, ya), (b, yb)) for o in (.05, -.25) for z in (1.3, 1.9)], GOLD, .02, None, GOLD_L)
+    for s in (-1, 1):
+        box((s * 10.2, -3.5, 10.4), (1.1, 1.2, 20.0), WOOD, .1, (0, 0, 0), WOOD_L)
+        for z in (1.4, 7.1, 12.9, 18.6): box((s * 10.2, -3.5, z), (1.36, 1.46, .5), GOLD, .07, (0, 0, 0), GOLD_L)
+        blob((s * 10.2, -3.5, 21.2), (.72, .72, .72), GOLD, GOLD_L, None, 10, .05); blob((s * 10.2, -2.6, 12.9), (.3, .24, .3), CYAN, WHITE, None, 8, .02)
+    box((0, -3.5, 19.8), (22.4, 1.3, 1.0), WOOD, .12, (0, 0, 0), WOOD_L)
+    box((0, -2.7, 19.2), (15.6, .5, 3.7), GOLD, .12, (0, 0, 0), GOLD_L); box((0, -2.5, 19.2), (14.8, .4, 3.0), ED, .06, (0, 0, 0), E)
+    q = T((0, -3.2, 23.4)); wings(1.2, 23.9, 1.25, GOLD, GOLD_L)
+    for r0, y0, c, t in ((2.15, .1, GOLD, GOLD_L), (1.8, .42, rgb(20, 176, 110), rgb(120, 255, 180))): hull([(math.cos(math.tau * i / 8 + math.pi / 8) * r0 * j, y, math.sin(math.tau * i / 8 + math.pi / 8) * r0 * j) for i in range(8) for y, j in ((-.4, 1), (y0, 1), (y0 + .5, .62))], c, .04, q, t)
+
+p.ALL = (DonorStand, BoardWave, BoardKills, BoardYou, Pedestal, CoinPotion, LuckyEgg, LuckPotion, PetPotion, StarPotion, WingHeart, WingBoot, Dice, Backpack, CoinBag, CoinPile, CoinChest, Treasure, Gift, Crown, Starter, Wheel, QuestScroll)
 if __name__ == "__main__": p.main()

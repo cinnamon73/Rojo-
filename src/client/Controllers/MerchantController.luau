@@ -14,6 +14,7 @@ local TextService = game:GetService("TextService")
 local Workspace = game:GetService("Workspace")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
+local RunPhase = require(Modules.RunPhase)
 local Config = ReplicatedStorage:WaitForChild("Config")
 local UIModules = Modules:WaitForChild("UI")
 
@@ -35,7 +36,6 @@ local TEXT, WIDTH = 18, 300 -- how big he talks, and how wide before a new line
 local GOLD = Color3.fromRGB(255, 206, 92)
 
 local player = Players.LocalPlayer
-local runState: Instance
 
 type Body = {
 	Model: Model, Root: BasePart, Joints: { [string]: Motor6D },
@@ -177,12 +177,11 @@ function MerchantController.Start()
 		return
 	end
 	started = true
-	runState = ReplicatedStorage:WaitForChild("RunState")
 	RunService.RenderStepped:Connect(step)
 	-- The shop streams in, and he goes home while a run is on.
 	task.spawn(function()
 		while true do
-			local open = runState:GetAttribute("Phase") == "Lobby"
+			local open = RunPhase.Of(player) == "Lobby"
 			if open and not body then
 				body = build()
 			elseif not open and body then

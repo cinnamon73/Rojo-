@@ -14,6 +14,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
+local RunPhase = require(Modules.RunPhase)
 local Config = ReplicatedStorage:WaitForChild("Config")
 
 local GameConfig = require(Config.GameConfig)
@@ -638,10 +639,11 @@ end
 function LoadoutService.PickClass(player: Player, id: any)
 	local state = states[player]
 	local class = ClassConfig.Get(id)
-	if not state or not class or state.Class and (not classesOpen or state.Class == class.Id) then
+	if not state or not class or state.Class and (not (classesOpen or player:GetAttribute("Waiting")) or state.Class == class.Id) then
 		return
 	end
 	state.Guns = {} -- whatever another class had, if this is the lobby
+	state.Offer = nil -- its cards may be for those guns
 	state.Class = class.Id
 	lastClass[player] = class.Id
 	addGun(state, class.Gun)
@@ -708,7 +710,7 @@ local function useAbility(player: Player)
 end
 
 --[[ Called on every kill. Healing goes to whoever got the credit. ]]
-function LoadoutService.OnKill(player: Player)
+function LoadoutService.OnKill(player: Player, elite: boolean?)
 	local state = states[player]
 	if not state then
 		return
@@ -717,10 +719,18 @@ function LoadoutService.OnKill(player: Player)
 
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	if humanoid and humanoid.Health > 0 and not HurtService.IsDown(player) and state.Stats.HealOnKill > 0
-		and math.random() < UpgradeConfig.HealChance
-	then
-		humanoid.Health = math.min(humanoid.Health + state.Stats.HealOnKill, humanoid.MaxHealth)
+	if not humanoid or humanoid.Health <= 0 or HurtService.IsDown(player) then
+		return
+	end
+	local heal = 0
+	if state.Stats.HealOnKill > 0 and math.random() < UpgradeConfig.HealChance then
+		heal += state.Stats.HealOnKill
+	end
+	if elite and not PactConfig.Hidden(state, "HealOnKill") then -- a pact can say kills never heal
+		heal += humanoid.MaxHealth * WaveConfig.EliteHeal
+	end
+	if heal > 0 then
+		humanoid.Health = math.min(humanoid.Health + heal, humanoid.MaxHealth)
 	end
 end
 
@@ -729,7 +739,7 @@ end
 --========================================================================
 
 local function needed(): number
-	return WaveConfig.ExperienceFor(level, #Players:GetPlayers())
+	return WaveConfig.ExperienceFor(level, math.max(#RunPhase.Playing(), 1))
 end
 
 local function showLevel()
@@ -812,9 +822,14 @@ function LoadoutService.ResetRun()
 			states[player] = state
 			chooseLater(player, state)
 			push(player)
-			task.spawn(function()
-				player:LoadCharacter()
-			end)
+			-- Someone who never left the island can carry on with what they were doing.
+			local character = player.Character
+			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+			if not player:GetAttribute("Waiting") or not humanoid or humanoid.Health <= 0 then
+				task.spawn(function()
+					player:LoadCharacter()
+				end)
+			end
 		end
 	end
 end

@@ -21,6 +21,7 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
+local RunPhase = require(Modules.RunPhase)
 local Config = ReplicatedStorage:WaitForChild("Config")
 local UIModules = Modules:WaitForChild("UI")
 
@@ -401,7 +402,7 @@ end
 --[[ Only for someone who joins once a run has started, until they have a class. ]]
 local function showClasses()
 	local loadout = client.Loadout
-	local phase = runState:GetAttribute("Phase")
+	local phase = RunPhase.Of(player)
 	local up = loadout.Run > 0 and loadout.Class == nil and (phase == "Starting" or phase == "Wave")
 	-- A second run is a new choice, even if the last one was never answered.
 	if up and choosingRun ~= loadout.Run then
@@ -539,7 +540,8 @@ end
 
 local function showOffer()
 	showClasses()
-	local offer = client.Loadout.Offer
+	-- Cards pile up for someone sitting a run out, until they join it.
+	local offer = if player:GetAttribute("Waiting") then nil else client.Loadout.Offer
 	if offer == shownOffer then
 		return
 	end
@@ -560,7 +562,7 @@ end
 local wasInside = false
 
 local function drawRun()
-	local phase = runState:GetAttribute("Phase")
+	local phase = RunPhase.Of(player)
 	local wave = runState:GetAttribute("Wave") or 1
 	local health = runState:GetAttribute("CastleHealth") or 0
 	local max = math.max(runState:GetAttribute("CastleMax") or 1, 1)
@@ -699,7 +701,7 @@ local function step()
 	local now = os.clock()
 
 	-- The countdown needs a clock, not just attribute changes.
-	local phase = runState:GetAttribute("Phase")
+	local phase = RunPhase.Of(player)
 	local endsAt = runState:GetAttribute("PhaseEndsAt") or 0
 	local left = math.max(math.ceil(endsAt - Workspace:GetServerTimeNow()), 0)
 	ui.status.Text = if phase == "Starting" and endsAt > 0 then string.format("Keep them out of the castle. They are coming in %d", left)
@@ -781,6 +783,9 @@ end
 
 local bannerToken = 0
 local function banner(message: string, color: Color3)
+	if player:GetAttribute("Waiting") then
+		return -- somebody else's fight
+	end
 	bannerToken += 1
 	local token = bannerToken
 	ui.banner.Text = Worn.Calm(message)
@@ -857,7 +862,7 @@ local function noticeLair()
 		VFX.Sound("Roar", Workspace.CurrentCamera)
 	elseif lair and phase == "Relic" then
 		banner(lair.Take, lair.Color)
-	elseif phase == "" and lairPhase == "Open" and runState:GetAttribute("Phase") == "Wave" then
+	elseif phase == "" and lairPhase == "Open" and RunPhase.Of(player) == "Wave" then
 		banner("THE CAMP HAS CLOSED", Theme.Color.TextMuted)
 	end
 	lairPhase = phase
@@ -889,7 +894,7 @@ end
 
 local function onRunChanged(name: string)
 	drawRun()
-	if name == "PhaseEndsAt" and runState:GetAttribute("Phase") == "Wave" then
+	if name == "PhaseEndsAt" and RunPhase.Of(player) == "Wave" then
 		-- Written last when a wave begins, so the wave number is already right.
 		local wave = runState:GetAttribute("Wave") or 1
 		if wave == toldWave then
@@ -911,7 +916,7 @@ local function onRunChanged(name: string)
 		local count = runState:GetAttribute("Catapults") or 0
 		if count > catapults then
 			banner("A CATAPULT IS IN THE FIELD", Theme.Color.Warning)
-		elseif count < catapults and runState:GetAttribute("Phase") == "Wave" then
+		elseif count < catapults and RunPhase.Of(player) == "Wave" then
 			banner("CATAPULT DESTROYED", Theme.Color.Text)
 		end
 		catapults = count
@@ -921,7 +926,7 @@ local function onRunChanged(name: string)
 		noticeTown()
 	elseif name == "Phase" then
 		showClasses()
-		if runState:GetAttribute("Phase") ~= "Wave" then
+		if RunPhase.Of(player) ~= "Wave" then
 			toldWave = 0
 		end
 	elseif name == "Level" then
@@ -942,6 +947,10 @@ function RunHudController.Start(clientState: any)
 	build()
 
 	runState.AttributeChanged:Connect(onRunChanged)
+	RunPhase.Changed(player, function()
+		drawRun()
+		showOffer()
+	end)
 	drawRun()
 	client.LoadoutChanged:Connect(showOffer)
 	client.LoadoutChanged:Connect(noticeEvolved)

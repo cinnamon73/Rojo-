@@ -1,7 +1,7 @@
 --!strict
 --[[
 	StatsController — the results when a run ends, your stats and the global
-	leaderboards on L, and the three boards on the lobby island.
+	leaderboards on L. The boards on the lobby island are BoardController's.
 
 	Everything here is drawn from what the server says: attributes on each Player
 	(see StatsService), the profile, and ReplicatedStorage.Leaderboards.
@@ -14,11 +14,14 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
+local RunPhase = require(Modules.RunPhase)
 local UIModules = Modules:WaitForChild("UI")
 
 local Create = require(UIModules.Create)
 local Theme = require(UIModules.Theme)
 local StatsConfig = require(ReplicatedStorage:WaitForChild("Config").StatsConfig)
+
+local BoardController = require(script.Parent.BoardController)
 
 local player = Players.LocalPlayer
 
@@ -34,14 +37,11 @@ local MOST_RESULTS = 8
 type Entry = { Id: number, Name: string, Score: number }
 
 local client: any = nil
-local runState: Instance
 local boards: Instance
 local panel: Frame
 local page: Frame
 local results: Frame
 local lists: { [string]: { Entry } } = {}
--- The island's boards, by the name of their model: one for each leaderboard, and You.
-local screens: { [string]: { Gui: SurfaceGui, Canvas: Frame } } = {}
 
 local function text(message: string, parent: Instance, size: UDim2, position: UDim2, textSize: number, props: any?): TextLabel
 	local merged: any = { Size = size, Position = position, TextSize = textSize, Font = Theme.Font.Bold, Parent = parent }
@@ -133,23 +133,14 @@ local function drawPage()
 	clear(page)
 	drawOwn(column(page, 28, 78, 270))
 	for i, board in ipairs(StatsConfig.Boards) do
-		drawBoard(column(page, 326 + (i - 1) * 328, 78, 304), board)
+		if not board.Stand then
+			drawBoard(column(page, 326 + (i - 1) * 328, 78, 304), board)
+		end
 	end
 end
 
 local function drawScreens()
-	for _, screen in pairs(screens) do
-		clear(screen.Canvas)
-	end
-	for _, board in ipairs(StatsConfig.Boards) do
-		local screen = screens[board.Id]
-		if screen then
-			drawBoard(screen.Canvas, board)
-		end
-	end
-	if screens.You then
-		drawOwn(screens.You.Canvas)
-	end
+	BoardController.Draw(lists, client.Profile)
 end
 
 --[[ Everyone who was here, most kills first. ]]
@@ -165,7 +156,7 @@ local function drawResults()
 	local best = player:GetAttribute("RunBest") == true
 	text(if best then "NEW HIGHEST WAVE" else "", results, UDim2.new(1, 0, 0, 30), UDim2.new(), 24,
 		{ TextXAlignment = CENTRE, Font = Theme.Font.Display, TextColor3 = GOLD })
-	for i, heading in ipairs({ "KILLS", "KINGS", "PICK UPS" }) do
+	for i, heading in ipairs({ "KILLS", "BOSSES", "PICK UPS" }) do
 		text(heading, results, UDim2.fromOffset(90, 20), UDim2.new(1, -290 + (i - 1) * 94, 0, 34), 13,
 			{ TextXAlignment = CENTRE, TextColor3 = Theme.Color.TextMuted })
 	end
@@ -200,40 +191,6 @@ local function read(board: StatsConfig.Board)
 	end
 	value:GetPropertyChangedSignal("Value"):Connect(update)
 	update()
-end
-
---[[ Writes on the island's boards. They come and go as the island streams, so the
-     writing lives here and is put back on whenever its board turns up. ]]
-local function buildScreens()
-	local holder = Create.new("Folder", { Name = "LobbyBoards", Parent = player:WaitForChild("PlayerGui") })
-	local names = { "You" }
-	for _, board in ipairs(StatsConfig.Boards) do
-		table.insert(names, board.Id)
-	end
-	for _, name in ipairs(names) do
-		local gui = Create.new("SurfaceGui", {
-			Name = name, Face = Enum.NormalId.Front, CanvasSize = Vector2.new(400, 416), ResetOnSpawn = false,
-			SizingMode = Enum.SurfaceGuiSizingMode.FixedSize, LightInfluence = 0, MaxDistance = 220, Parent = holder,
-		}) :: SurfaceGui
-		local canvas = Create.new("Frame", {
-			Name = "Canvas", Size = UDim2.new(1, -52, 1, -44), Position = UDim2.fromOffset(26, 24), BackgroundTransparency = 1, Parent = gui,
-		}) :: Frame
-		screens[name] = { Gui = gui, Canvas = canvas }
-	end
-	task.spawn(function()
-		while true do
-			local island = Workspace:FindFirstChild("LobbyIsland")
-			local boardsHere = island and island:FindFirstChild("Boards")
-			for name, screen in pairs(screens) do
-				local model = boardsHere and boardsHere:FindFirstChild(name)
-				local face = model and model:FindFirstChild("Face")
-				if screen.Gui.Adornee ~= face then
-					screen.Gui.Adornee = face :: BasePart?
-				end
-			end
-			task.wait(1)
-		end
-	end)
 end
 
 local function build()
@@ -283,7 +240,7 @@ end
 
 local function toggle()
 	panel.Visible = not panel.Visible
-	results.Visible = not panel.Visible and runState:GetAttribute("Phase") == "Ended"
+	results.Visible = not panel.Visible and RunPhase.Of(player) == "Ended"
 	if panel.Visible then
 		drawPage()
 	end
@@ -297,9 +254,8 @@ function StatsController.Start(clientState: any)
 	end
 	started = true
 	client = clientState
-	runState = ReplicatedStorage:WaitForChild("RunState")
 	build()
-	buildScreens()
+	BoardController.Start()
 	drawScreens()
 
 	client.ProfileChanged:Connect(function()
@@ -309,13 +265,13 @@ function StatsController.Start(clientState: any)
 		end
 	end)
 	local function onPhase()
-		local over = runState:GetAttribute("Phase") == "Ended"
+		local over = RunPhase.Of(player) == "Ended"
 		results.Visible = over and not panel.Visible
 		if over then
 			drawResults()
 		end
 	end
-	runState:GetAttributeChangedSignal("Phase"):Connect(onPhase)
+	RunPhase.Changed(player, onPhase)
 	onPhase()
 	-- Everyone's last numbers may land a moment after the phase does.
 	task.spawn(function()

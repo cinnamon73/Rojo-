@@ -16,9 +16,10 @@ WaveConfig.SpawnShare = 0.6
 
 WaveConfig.CastleHealth = 6000
 WaveConfig.CastleRepair = 0.08 -- share restored when a wave is wiped out in time
+WaveConfig.BossRepair = 0.15 -- and for killing a boss
 
-WaveConfig.EnemiesBase = 40
-WaveConfig.EnemiesPerWave = 14
+WaveConfig.EnemiesBase = 30
+WaveConfig.EnemiesPerWave = 15
 -- No two runs alike: each wave's size, and how common each enemy is in it, vary
 -- by up to this much either way.
 WaveConfig.CountVaries = 0.12
@@ -35,18 +36,22 @@ WaveConfig.HordeSize = 1.5
 WaveConfig.Bosses = { "GoblinKing", "BoneLord", "Alpha", "MegaSlime" }
 
 -- A horde enemy is weaker than the EnemyConfig numbers, which were set for camps.
-WaveConfig.HealthBase = 0.4
-WaveConfig.HealthPerWave = 0.15
-WaveConfig.HealthCurve = 0.13 -- upgrades multiply, so health has to curve
+WaveConfig.HealthBase = 0.68
+WaveConfig.HealthPerWave = 0.24
+WaveConfig.HealthCurve = 0.11 -- upgrades multiply, so health has to curve
 -- Guns start to evolve around here, so each wave past it is this much tougher again.
 WaveConfig.LateFrom = 9
-WaveConfig.HealthLate = 0.12
+WaveConfig.HealthLate = 0.1
 WaveConfig.HealthPerExtraPlayer = 0.7 -- the alive cap stops numbers alone keeping up
-WaveConfig.DamageBase = 0.6
+WaveConfig.DamageBase = 0.8
 -- A hundred goblins can reach the gate at once, so each blow on it counts for less.
-WaveConfig.SiegeDamage = 0.4
-WaveConfig.DamagePerWave = 0.04
+WaveConfig.SiegeDamage = 0.17
+WaveConfig.DamagePerWave = 0.09
+-- They attack this much more often each wave, down to HasteMost of the usual wait.
+WaveConfig.HastePerWave = 0.035
+WaveConfig.HasteMost = 0.55
 WaveConfig.SpeedMultiplier = 1.5
+WaveConfig.ChaseSpeed = 1.4 -- times that again while running at someone still out of reach
 
 type Entry = {
 	FromWave: number,
@@ -61,12 +66,12 @@ type Entry = {
 WaveConfig.Order = { "Goblin", "Slime", "Skeleton", "Wolf", "GoblinWarrior", "GoblinKing", "BoneWarlock", "Boneling", "Catapult",
 	"BoneLord", "BoneHandR", "BoneHandL", "Alpha", "MegaSlime", "MegaSlimeSplit" }
 WaveConfig.Enemies = {
-	Goblin = { FromWave = 1, Weight = 14, Aggro = 42, Radius = 1.4, Crystal = 1 },
-	Slime = { FromWave = 1, Weight = 3, Aggro = 34, Radius = 2.0, Crystal = 1 },
-	Wolf = { FromWave = 2, Weight = 2.5, Aggro = 80, Radius = 1.9, Crystal = 2 },
-	Skeleton = { FromWave = 3, Weight = 3.5, Aggro = 48, Radius = 1.4, Crystal = 3 },
-	GoblinWarrior = { FromWave = 4, Weight = 2.5, Aggro = 52, Radius = 1.7, Crystal = 3 },
-	BoneWarlock = { FromWave = 6, Weight = 0.6, Aggro = 64, Radius = 2.1, Crystal = 10 },
+	Goblin = { FromWave = 1, Weight = 14, Aggro = 76, Radius = 1.4, Crystal = 1 },
+	Slime = { FromWave = 1, Weight = 3, Aggro = 60, Radius = 2.0, Crystal = 1 },
+	Wolf = { FromWave = 2, Weight = 3, Aggro = 100, Radius = 1.9, Crystal = 2 },
+	Skeleton = { FromWave = 2, Weight = 4, Aggro = 82, Radius = 1.4, Crystal = 3 },
+	GoblinWarrior = { FromWave = 4, Weight = 3.5, Aggro = 78, Radius = 1.7, Crystal = 3 },
+	BoneWarlock = { FromWave = 6, Weight = 0.9, Aggro = 96, Radius = 2.1, Crystal = 10 },
 	-- Only ever raised by a warlock. No crystal, or standing by one would be a farm.
 	Boneling = { FromWave = math.huge, Weight = 0, Aggro = 60, Radius = 1.1, Crystal = 0 },
 	-- None of these is ever in the ordinary mix. WaveService sends them.
@@ -89,6 +94,24 @@ WaveConfig.Catapults = { From = 4, Chance = 0.5, Most = 2, MostWithThree = 3 }
 -- then ignores players. Stops one fast player kiting a whole wave away.
 WaveConfig.ChaseSeconds = 8
 WaveConfig.IgnoreSeconds = 4
+-- Shoot one from up to this far off and it comes for you, if it can see you. Without this
+-- a wave could be picked off from a distance and never look round.
+WaveConfig.ProvokeReach = 170
+
+--[[ Now and then one of a wave is an elite: the same body with a glow, and much worse.
+     Bit is how a client is told, next to the bits in ElementConfig. The others are times
+     the usual; Haste under 1 is quicker. ]]
+export type Elite = { Bit: number, Color: Color3, Health: number, Damage: number, Speed: number, Haste: number }
+WaveConfig.Elites = {
+	Frenzied = { Bit = 8, Color = Color3.fromRGB(255, 40, 30), Health = 2, Damage = 1.2, Speed = 1.45, Haste = 0.55 },
+	Armoured = { Bit = 16, Color = Color3.fromRGB(255, 190, 50), Health = 5, Damage = 1.5, Speed = 0.85, Haste = 1 },
+} :: { [string]: Elite }
+WaveConfig.EliteOrder = { "Frenzied", "Armoured" }
+WaveConfig.EliteFrom = 3
+WaveConfig.EliteChance, WaveConfig.EliteChancePerWave, WaveConfig.EliteChanceMost = 0.04, 0.01, 0.16
+WaveConfig.EliteCrystal = 4 -- times what it drops
+WaveConfig.EliteCoins = 3
+WaveConfig.EliteHeal = 0.2 -- of the health of whoever kills it
 
 --[[
 	The ways in, as x,z points from the forest to the castle gate. Each enemy takes one
@@ -201,9 +224,11 @@ WaveConfig.MaxCrystals = 160 -- beyond this, new ones merge into old ones
 WaveConfig.CrystalSeconds = 120 -- how long one lies there before it is gone
 WaveConfig.CrystalFlicker = 5 -- the last of those seconds, when it warns you
 
---[[ A bigger team kills more, and every level pays every player, so it costs more. ]]
+--[[ A bigger team kills more, and every level pays every player, so it costs more.
+     The first few come quickly, so nobody is left behind, and then each is a real wait. ]]
 function WaveConfig.ExperienceFor(level: number, players: number): number
-	return math.floor((8 + (level - 1) * 5) * (1 + math.max(players - 1, 0) * WaveConfig.PerExtraPlayer))
+	local past = level - 1
+	return math.floor((6 + past * 6 + past * past * 1.6) * (1 + math.max(players - 1, 0) * WaveConfig.PerExtraPlayer))
 end
 
 function WaveConfig.HealthMultiplier(wave: number, players: number): number
@@ -215,6 +240,20 @@ end
 
 function WaveConfig.DamageMultiplier(wave: number): number
 	return WaveConfig.DamageBase * (1 + (wave - 1) * WaveConfig.DamagePerWave)
+end
+
+--[[ What to multiply the wait between attacks by. ]]
+function WaveConfig.HasteMultiplier(wave: number): number
+	return math.max(1 - (wave - 1) * WaveConfig.HastePerWave, WaveConfig.HasteMost)
+end
+
+--[[ Which kind of elite the next arrival is, if it is one. ]]
+function WaveConfig.RollElite(wave: number, random: Random): string?
+	local chance = math.min(WaveConfig.EliteChance + (wave - WaveConfig.EliteFrom) * WaveConfig.EliteChancePerWave, WaveConfig.EliteChanceMost)
+	if wave < WaveConfig.EliteFrom or random:NextNumber() >= chance then
+		return nil
+	end
+	return WaveConfig.EliteOrder[random:NextInteger(1, #WaveConfig.EliteOrder)]
 end
 
 function WaveConfig.IsHorde(wave: number): boolean

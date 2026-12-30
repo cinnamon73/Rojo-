@@ -19,6 +19,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
+local RunPhase = require(Modules.RunPhase)
 local GameConfig = require(ReplicatedStorage:WaitForChild("Config").GameConfig)
 local Logger = require(Modules.Logger)
 local Remotes = require(Modules.Remotes)
@@ -70,7 +71,7 @@ local function standing(player: Player): BasePart?
 end
 
 local function friendStanding(player: Player): boolean
-	for _, other in ipairs(Players:GetPlayers()) do
+	for _, other in ipairs(RunPhase.Playing()) do
 		if other ~= player and standing(other) then
 			return true
 		end

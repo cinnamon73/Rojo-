@@ -29,6 +29,7 @@ local Kit = require(script.Parent.StoreKit)
 local TreasuryController = {}
 
 local WIDE, TALL, EDGE, GAP = 1200, 812, 28, 10
+local BUNDLE = 270 -- how wide its card is
 local JADE = Color3.fromRGB(90, 220, 140)
 local VIOLET = Color3.fromRGB(190, 120, 255)
 local CENTRE = Enum.TextXAlignment.Center
@@ -66,16 +67,24 @@ end
 
 local function draw()
 	local showBundle = bundleOn()
-	local start = if showBundle then 330 + GAP else 0
-	local wide = (WIDE - EDGE * 2 - start - GAP * 3) / 4
+	local start = if showBundle then BUNDLE + GAP else 0
+	local shown = {}
+	for _, key in ipairs(MonetizationConfig.PassOrder) do
+		local open = not MonetizationConfig.Gamepasses[key].Random or chances() or Kit.Has(key)
+		passes[key].Frame.Visible = open
+		if open then
+			table.insert(shown, key)
+		end
+	end
+	local wide = (WIDE - EDGE * 2 - start - GAP * (#shown - 1)) / #shown
 	products.StarterBundle.Frame.Visible = showBundle
 	local thing: any = MonetizationConfig.Products.StarterBundle
 	products.StarterBundle.Set({ Title = thing.Name, Blurb = thing.Description, Button = price(thing), Dull = not MonetizationConfig.OnSale(thing), ButtonColor = JADE, Tag = "ONE TIME" })
-	for index, key in ipairs(MonetizationConfig.PassOrder) do
+	for index, key in ipairs(shown) do
 		local pass, card = MonetizationConfig.Gamepasses[key], passes[key]
 		local mine = Kit.Has(key)
-		card.Frame.Position = UDim2.fromOffset(EDGE + start + (index - 1) * (wide + GAP) + 104, 112 + 145)
-		local more = if key == "VIP" and chances() then string.format(" Spins every %d hours.", ShopConfig.VipSpinHours) else ""
+		card.Frame.Position = UDim2.fromOffset(EDGE + start + (index - 1) * (wide + GAP) + wide / 2, 112 + 145)
+		local more = if key == "VIP" and chances() then string.format(" %gx egg luck, and spins every %d hours. Adds up with the other passes.", 1 + ShopConfig.VipLuck, ShopConfig.VipSpinHours) else ""
 		card.Set({
 			Title = pass.Name, Blurb = pass.Description .. more,
 			Button = if mine then "YOURS" else price(pass), Dull = mine or not MonetizationConfig.OnSale(pass), ButtonColor = JADE,
@@ -83,7 +92,7 @@ local function draw()
 	end
 	for key, card in pairs(products) do
 		if key ~= "StarterBundle" then
-			local product = MonetizationConfig.Products[key]
+			local product: any = MonetizationConfig.Products[key]
 			card.Frame.Visible = not product.Random or chances()
 			card.Set({ Title = product.Name, Blurb = product.Description, Tag = product.Tag, Button = price(product), Dull = not MonetizationConfig.OnSale(product), ButtonColor = JADE })
 		end
@@ -95,12 +104,12 @@ local function build()
 	window = Kit.Window("Treasury", "TREASURY", WIDE, TALL, JADE, draw)
 	window.Note.Text = "Bought with Robux. Everything you need can also be earned by playing."
 	Kit.Heading(window.Body, "FOREVER", 82, JADE)
-	products.StarterBundle = Kit.Card(window.Body, { Name = "StarterBundle", X = EDGE, Y = 112, Wide = 330, Tall = 290, Picture = 150, Model = "Axolotl", Color = VIOLET }, function()
+	products.StarterBundle = Kit.Card(window.Body, { Name = "StarterBundle", X = EDGE, Y = 112, Wide = BUNDLE, Tall = 290, Picture = 150, Model = "Axolotl", Color = VIOLET }, function()
 		Kit.Show(bundle)
 	end)
 	for _, key in ipairs(MonetizationConfig.PassOrder) do
 		local pass = MonetizationConfig.Gamepasses[key]
-		passes[key] = Kit.Card(window.Body, { Name = key, X = 0, Y = 112, Wide = 194, Tall = 290, Picture = 118, Model = pass.Model, Color = pass.Color }, function()
+		passes[key] = Kit.Card(window.Body, { Name = key, X = 0, Y = 112, Wide = 164, Tall = 290, Picture = 108, Model = pass.Model, Color = pass.Color }, function()
 			if not Kit.Has(key) then
 				Kit.Offer(key, nil)
 			end
@@ -224,7 +233,11 @@ function TreasuryController.Start(clientState: any)
 			task.wait(0.25)
 		end
 	end)
-	for _, name in ipairs({ "PaidRandom", "Pass_VIP", "Pass_DoubleCoins", "Pass_AutoHatch", "Pass_TripleHatch" }) do
+	local names = { "PaidRandom" }
+	for _, key in ipairs(MonetizationConfig.PassOrder) do
+		table.insert(names, "Pass_" .. key)
+	end
+	for _, name in ipairs(names) do
 		player:GetAttributeChangedSignal(name):Connect(function()
 			if window and Kit.Opened() == window then
 				draw()

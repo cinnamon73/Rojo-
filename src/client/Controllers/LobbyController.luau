@@ -17,6 +17,7 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
+local RunPhase = require(Modules.RunPhase)
 local Config = ReplicatedStorage:WaitForChild("Config")
 local UIModules = Modules:WaitForChild("UI")
 
@@ -58,6 +59,7 @@ type Figure = {
 }
 
 local client: any
+local pill: TextLabel
 local runState: Instance
 
 local folder: Folder? = nil
@@ -192,6 +194,9 @@ local function hang(stand: Stand)
 end
 
 local function clear()
+	if pill then
+		pill.Visible = false
+	end
 	if folder then
 		folder:Destroy()
 		folder = nil
@@ -318,10 +323,20 @@ local function buildCover()
 		TextColor3 = Color3.fromRGB(214, 196, 255), Text = "", Parent = cover,
 	}) :: TextLabel
 	gui.Parent = player:WaitForChild("PlayerGui")
+	local callGui = Create.new("ScreenGui", {
+		Name = "RunCall", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 19, Parent = player:WaitForChild("PlayerGui"),
+	})
+	pill = Create.new("TextLabel", {
+		Name = "Call", AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 40), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 18),
+		BackgroundColor3 = Theme.Color.Backdrop, BackgroundTransparency = 0.12, BorderSizePixel = 0, Font = Theme.Font.Bold, TextSize = 18, Text = "", Visible = false, Parent = callGui,
+	}, {
+		Create.Corner(UDim.new(1, 0)), Create.Stroke(VEIL, 2),
+		Create.Padding(0, { PaddingLeft = UDim.new(0, 22), PaddingRight = UDim.new(0, 22) }),
+	}) :: TextLabel
 	local function onTravel()
 		local going = player:GetAttribute("Travelling") == true
 		if going then
-			coverText.Text = if runState:GetAttribute("Phase") == "Lobby" then "THE ISLAND" else "DEFEND THE CASTLE"
+			coverText.Text = if RunPhase.Of(player) == "Lobby" then "THE ISLAND" else "DEFEND THE CASTLE"
 			VFX.Sound("Cast", Workspace.CurrentCamera)
 		end
 		local how = TweenInfo.new(LobbyConfig.Fade, Enum.EasingStyle.Quad)
@@ -394,17 +409,31 @@ local function step(dt: number)
 
 	local color = if inside then READY else WAITING
 	local here, ready = runState:GetAttribute("Here") or 1, runState:GetAttribute("Ready") or 0
-	local endsAt = runState:GetAttribute("PhaseEndsAt") or 0
+	-- While others are away on a run, what counts is when you join them.
+	local late = player:GetAttribute("Waiting") == true
+	local endsAt = (if late then player:GetAttribute("JoinsAt") :: number? else runState:GetAttribute("PhaseEndsAt")) or 0
 	local left = if endsAt > 0 then math.max(math.ceil(endsAt - Workspace:GetServerTimeNow()), 0) else 0
 	if title and detail then
 		-- White over the portal, which is green by then.
 		title.TextColor3 = if endsAt > 0 then Color3.new(1, 1, 1) else color
-		title.Text = if endsAt > 0 then string.format("STARTING IN %d", left) elseif here > 1 and inside then string.format("%d OF %d READY", ready, here) else "STAND HERE TO START"
-		detail.Text = if endsAt > 0 then "Step off to stop it"
-			elseif here > 1 then (if inside then missing() else string.format("%d of %d ready", ready, here))
+		title.Text = if endsAt > 0 then string.format(if late then "JOINING IN %d" else "STARTING IN %d", left)
+			elseif late then "STAND HERE TO JOIN" else "STAND HERE TO START"
+		detail.Text = if late then string.format("A run is on. They are at wave %d", runState:GetAttribute("Wave") or 1)
+			elseif endsAt > 0 then (if ready >= here then "Step off to stop it" elseif inside then missing() else "It starts without you if you are not here")
 			elseif client.Loadout.Class then "" else "Choose a class at one of the shrines first"
 	end
 	dress(inside, endsAt > 0, left, dt)
+	-- For anyone who is off shopping or right under the sign, and would miss what it says.
+	local call = if not root then ""
+		elseif inside then (if endsAt == 0 then "" elseif late then string.format("Joining in %d", left)
+			elseif ready >= here then string.format("Starting in %d.  Step off to stop it", left)
+			else string.format("Starting in %d.  %s", left, missing()))
+		elseif late then string.format("A run is on, wave %d.  Stand at the portal to join in", runState:GetAttribute("Wave") or 1)
+		elseif endsAt > 0 then string.format("The run starts in %d.  Stand at the portal, or stay here and join later", left)
+		else ""
+	pill.Text = call
+	pill.Visible = call ~= ""
+	pill.TextColor3 = if not late and left <= 10 then WAITING else Theme.Color.Text
 
 	if endsAt > 0 and left ~= countdown and left > 0 then
 		VFX.Sound("Pick", Workspace.CurrentCamera)
@@ -424,14 +453,14 @@ function LobbyController.Start(clientState: any)
 	buildCover()
 
 	local function onPhase()
-		local open = runState:GetAttribute("Phase") == "Lobby"
+		local open = RunPhase.Of(player) == "Lobby"
 		if open and not folder then
 			build()
 		elseif not open and folder then
 			clear()
 		end
 	end
-	runState:GetAttributeChangedSignal("Phase"):Connect(onPhase)
+	RunPhase.Changed(player, onPhase)
 	onPhase()
 
 	-- The guns may arrive after the shrines are up.

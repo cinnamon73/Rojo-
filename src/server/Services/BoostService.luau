@@ -12,11 +12,14 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local RunPhase = require(ReplicatedStorage:WaitForChild("Modules").RunPhase)
+
 local ShopConfig = require(ReplicatedStorage:WaitForChild("Config").ShopConfig)
 local Logger = require(ReplicatedStorage:WaitForChild("Modules").Logger)
 
 local DataService = require(script.Parent.DataService)
 local PassService = require(script.Parent.PassService)
+local QuestService = require(script.Parent.QuestService)
 
 local log = Logger.new("BoostService")
 
@@ -68,6 +71,7 @@ function BoostService.Earn(player: Player, amount: number)
 	change[player] = owed - whole
 	profile.Currency.Coins += whole
 	profile.Stats.CoinsEarned += whole
+	QuestService.Count(player, "Coins", whole)
 end
 
 local started = false
@@ -78,7 +82,6 @@ function BoostService.Start()
 		return
 	end
 	started = true
-	local runState = ReplicatedStorage:WaitForChild("RunState")
 	local function load(player: Player, profile: any)
 		for id, left in pairs(profile.Shop.Boosts) do
 			show(player, id, left)
@@ -97,9 +100,9 @@ function BoostService.Start()
 	task.spawn(function()
 		while true do
 			local dt = task.wait(1)
-			local phase = runState:GetAttribute("Phase")
-			local now = if phase == "Wave" then "Run" elseif phase == "Lobby" then "Lobby" else ""
 			for _, player in ipairs(Players:GetPlayers()) do
+				local phase = RunPhase.Of(player)
+				local now = if phase == "Wave" then "Run" elseif phase == "Lobby" then "Lobby" else ""
 				local profile = DataService.Get(player)
 				for id, left in pairs(if profile then profile.Shop.Boosts else {}) do
 					if ShopConfig.BoostRuns[id] == now then

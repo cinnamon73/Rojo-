@@ -28,7 +28,9 @@ local LobbyConfig = require(Config.LobbyConfig)
 local Logger = require(ReplicatedStorage:WaitForChild("Modules").Logger)
 local MonetizationConfig = require(Config.MonetizationConfig)
 local PetConfig = require(Config.PetConfig)
+local QuestConfig = require(Config.QuestConfig)
 local Remotes = require(ReplicatedStorage:WaitForChild("Modules").Remotes)
+local RunPhase = require(ReplicatedStorage:WaitForChild("Modules").RunPhase)
 local ShopConfig = require(Config.ShopConfig)
 
 local BoostService = require(script.Parent.BoostService)
@@ -38,7 +40,9 @@ local LoadoutService = require(script.Parent.LoadoutService)
 local NetGuard = require(script.Parent.NetGuard)
 local PassService = require(script.Parent.PassService)
 local PetService = require(script.Parent.PetService)
+local QuestService = require(script.Parent.QuestService)
 local ReplicationService = require(script.Parent.ReplicationService)
+local StatsService = require(script.Parent.StatsService)
 
 local log = Logger.new("ShopService")
 local random = Random.new()
@@ -58,17 +62,14 @@ local function yes(said: string?): Answer
 	return { Success = true, Said = said }
 end
 
-local function phase(): string
-	return (runState:GetAttribute("Phase") :: string?) or ""
-end
-
-local function inRun(): boolean
-	return phase() == "Wave" or phase() == "Starting"
+local function inRun(player: Player): boolean
+	local phase = RunPhase.Of(player)
+	return phase == "Wave" or phase == "Starting"
 end
 
 local function onIsland(player: Player): boolean
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	return phase() == "Lobby" and root ~= nil and LobbyConfig.OnIsland(root.Position)
+	return RunPhase.Of(player) == "Lobby" and root ~= nil and LobbyConfig.OnIsland(root.Position)
 end
 
 --========================================================================
@@ -90,7 +91,18 @@ local function take(profile: any, id: string): boolean
 	return true
 end
 
+local dress: (Player, any) -> ()
+
 local function give(player: Player, profile: any, reward: ShopConfig.Reward)
+	local look = reward.Look and ShopConfig.Cosmetics[reward.Look]
+	if look and profile.Cosmetics.Owned[look.Id] then
+		-- Got it some other way while Roblox was asking, so they have what it is worth instead.
+		profile.Currency.Coins += look.Price or 500000
+	elseif look then
+		profile.Cosmetics.Owned[look.Id] = true
+		profile.Cosmetics.Equipped[look.Kind] = look.Id
+		dress(player, profile)
+	end
 	if reward.Coins then
 		profile.Currency.Coins += reward.Coins
 	end
@@ -103,11 +115,11 @@ local function give(player: Player, profile: any, reward: ShopConfig.Reward)
 end
 
 --[[ What everyone can see someone wearing. ]]
-local function dress(player: Player, profile: any)
+function dress(player: Player, profile: any)
 	local on = profile.Cosmetics.Equipped
 	for _, kind in ipairs({ "Trail", "Aura" }) do
 		local look = ShopConfig.Cosmetics[on[kind] or ""]
-		player:SetAttribute(kind, if look and (not look.Pass or PassService.Has(player, look.Pass)) then look.Id else nil)
+		player:SetAttribute(kind, if look and (not look.Pass or PassService.Has(player, look.Pass)) and (not look.Owner or PassService.IsOwner(player)) then look.Id else nil)
 	end
 end
 
@@ -155,7 +167,7 @@ end
 local function secondWind(player: Player): boolean
 	local profile = DataService.Get(player)
 	local used = usedThisRun[player] or {}
-	if not profile or not profile.Shop.Ready.SecondWind or used.SecondWind or phase() ~= "Wave" then
+	if not profile or not profile.Shop.Ready.SecondWind or used.SecondWind or RunPhase.Of(player) ~= "Wave" then
 		return false
 	end
 	used.SecondWind = true
@@ -245,7 +257,7 @@ asks.Use = function(player, id)
 	end
 	local ready = profile.Shop.Ready
 	-- A perk set aside goes back in the bag if you press it again.
-	if item.Kind == "Perk" and ready[id] and not (inRun() and id ~= "SecondWind") then
+	if item.Kind == "Perk" and ready[id] and not (inRun(player) and id ~= "SecondWind") then
 		ready[id] = nil
 		addItem(profile, id, 1)
 		return yes(item.Name .. " is back in your bag")
@@ -259,13 +271,13 @@ asks.Use = function(player, id)
 		take(profile, id)
 		return yes(item.Name .. " is on")
 	elseif item.Kind == "Perk" then
-		if inRun() and id ~= "SecondWind" then
+		if inRun(player) and id ~= "SecondWind" then
 			if not apply(player, id) then
 				return no("Only one a run.")
 			end
 			take(profile, id)
 			return yes(item.Name .. " is on")
-		elseif inRun() and (usedThisRun[player] or {})[id] then
+		elseif inRun(player) and (usedThisRun[player] or {})[id] then
 			return no("Only one a run.")
 		end
 		take(profile, id)
@@ -285,6 +297,8 @@ asks.Wear = function(player, id)
 	local profile = DataService.Get(player)
 	local look = type(id) == "string" and ShopConfig.Cosmetics[id]
 	if not profile or not look then
+		return no("You do not have that.")
+	elseif look.Owner and not PassService.IsOwner(player) then
 		return no("You do not have that.")
 	elseif look.Pass and not PassService.Has(player, look.Pass) then
 		return no("That one comes with " .. look.Pass .. ".")
@@ -317,6 +331,49 @@ local function playOf(player: Player, profile: any): any
 		end
 	end
 	return play
+end
+
+--[[ Today's quests, and anything done yesterday but never taken. ]]
+local function rollQuests(player: Player, profile: any)
+	local before = profile.Quests.Day
+	local owed = QuestService.Roll(profile)
+	for _, reward in ipairs(owed) do
+		give(player, profile, reward)
+	end
+	if profile.Quests.Day ~= before then
+		ReplicationService.Push(player)
+	end
+	if #owed > 0 then
+		ReplicationService.Notify(player, "New quests! What you earned yesterday is yours", "Shop")
+	end
+end
+
+asks.Quest = function(player, id)
+	local profile = DataService.Get(player)
+	if not profile or type(id) ~= "string" then
+		return no("There is nothing to take.")
+	end
+	rollQuests(player, profile)
+	local saved = profile.Quests
+	local reward: ShopConfig.Reward? = nil
+	if id == QuestConfig.BonusId then
+		reward = if QuestService.AllDone(profile) then QuestConfig.Bonus else nil
+	else
+		for tier, quest in ipairs(QuestConfig.List(saved.Day)) do
+			if quest.Id == id and QuestService.IsDone(profile, quest) then
+				reward = QuestConfig.Tiers[tier].Reward
+			end
+		end
+	end
+	if not reward then
+		return no("Not yet.")
+	elseif saved.Taken[id] then
+		return no("You already took that one.")
+	end
+	saved.Taken[id] = true
+	give(player, profile, reward)
+	log:Info("%s took quest %s", player.Name, id)
+	return yes()
 end
 
 asks.Claim = function(player, index)
@@ -401,6 +458,7 @@ local function receipt(info: any): Enum.ProductPurchaseDecision
 		end
 		table.insert(done, info.PurchaseId)
 		DataSchema.TrimReceipts(profile)
+		StatsService.Spent(player, info.CurrencySpent or 0)
 		ReplicationService.Push(player)
 		ReplicationService.Notify(player, product.Name .. ": thank you!", "Shop")
 		log:Info("%s bought %s", player.Name, key)
@@ -454,9 +512,19 @@ function ShopService.Start()
 	MarketplaceService.ProcessReceipt = receipt
 
 	local function load(player: Player, profile: any)
+		-- An owner's own things are theirs from the start, and on the first time.
+		if PassService.IsOwner(player) then
+			for id, look in pairs(ShopConfig.Cosmetics) do
+				if look.Owner and not profile.Cosmetics.Owned[id] then
+					profile.Cosmetics.Owned[id] = true
+					profile.Cosmetics.Equipped[look.Kind] = id
+				end
+			end
+		end
 		dress(player, profile)
 		playOf(player, profile)
-		if inRun() then
+		rollQuests(player, profile)
+		if inRun(player) then
 			-- LoadoutService may still be giving them somewhere to put it.
 			task.delay(2, begin, player)
 		end
@@ -469,6 +537,12 @@ function ShopService.Start()
 			local profile = DataService.Get(player)
 			if profile then
 				dress(player, profile)
+			end
+		end)
+		-- Someone who sat the start out has joined after all.
+		player:GetAttributeChangedSignal("Waiting"):Connect(function()
+			if inRun(player) then
+				begin(player)
 			end
 		end)
 		local profile = DataService.Get(player)
@@ -484,9 +558,9 @@ function ShopService.Start()
 		usedThisRun[player] = nil
 	end)
 	runState:GetAttributeChangedSignal("Phase"):Connect(function()
-		if phase() == "Starting" then
+		if runState:GetAttribute("Phase") == "Starting" then
 			usedThisRun = {}
-			for _, player in ipairs(Players:GetPlayers()) do
+			for _, player in ipairs(RunPhase.Playing()) do
 				begin(player)
 			end
 		end
@@ -499,6 +573,7 @@ function ShopService.Start()
 				local profile = DataService.Get(player)
 				if profile then
 					playOf(player, profile).Seconds += dt
+					rollQuests(player, profile)
 				end
 			end
 		end
@@ -506,7 +581,9 @@ function ShopService.Start()
 
 	if RunService:IsStudio() then
 		-- For testing, and all of it is KEPT: "Name:CoinBoost:3" puts things in a bag,
-		-- "Name:Play:3600" sets the time played today, "Name:Spin:0" lets them spin again, and
+		-- "Name:Play:3600" sets the time played today, "Name:Spin:0" lets them spin again,
+		-- "Name:Quests:50" counts that much towards each of today's quests, 0 starts them over,
+		-- "Name:Paid:<product id>" hands over a Robux product as if it had just been paid for, and
 		-- "Name:Reset:0" takes back everything from the shop, trails and auras too.
 		runState:GetAttributeChangedSignal("ShopAsk"):Connect(function()
 			local name, what, amount = string.match(tostring(runState:GetAttribute("ShopAsk")), "^([%w_]+):(%w+):(%d+)$")
@@ -516,10 +593,19 @@ function ShopService.Start()
 				return
 			end
 			local count = tonumber(amount) or 0
-			if what == "Play" then
+			if what == "Paid" then
+				receipt({ PlayerId = player.UserId, ProductId = count, PurchaseId = "test" .. os.clock() })
+			elseif what == "Play" then
 				profile.Shop.Play = { Day = ShopConfig.Day(os.time()), Seconds = count, Taken = {} }
 			elseif what == "Spin" then
 				profile.Shop.SpunAt = 0
+			elseif what == "Quests" then
+				for _, quest in ipairs(QuestConfig.List(profile.Quests.Day)) do
+					QuestService.Count(player, quest.What, count)
+				end
+				if count == 0 then
+					profile.Quests = { Day = profile.Quests.Day, Count = {}, Taken = {} }
+				end
 			elseif what == "Reset" then
 				local new = DataSchema.CreateDefault()
 				profile.Shop, profile.Cosmetics = new.Shop, new.Cosmetics

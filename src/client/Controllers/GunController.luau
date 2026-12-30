@@ -21,6 +21,7 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
+local RunPhase = require(Modules.RunPhase)
 local Config = ReplicatedStorage:WaitForChild("Config")
 
 local ElementConfig = require(Config.ElementConfig)
@@ -91,8 +92,7 @@ end
 
 --[[ Nothing to shoot at in the lobby, so automatic waits there. ]]
 local function resting(): boolean
-	local runState = ReplicatedStorage:FindFirstChild("RunState")
-	return runState ~= nil and runState:GetAttribute("Phase") == "Lobby"
+	return RunPhase.Of(player) == "Lobby"
 end
 
 --[[ True while the guns fire by themselves. ]]

@@ -21,6 +21,7 @@ local Modules = ReplicatedStorage:WaitForChild("Modules")
 
 local ElementConfig = require(ReplicatedStorage:WaitForChild("Config").ElementConfig)
 local GunConfig = require(ReplicatedStorage:WaitForChild("Config").GunConfig)
+local WaveConfig = require(ReplicatedStorage:WaitForChild("Config").WaveConfig)
 local Logger = require(Modules.Logger)
 local Remotes = require(Modules.Remotes)
 
@@ -30,6 +31,7 @@ local ElementService = require(script.Parent.ElementService)
 local EnemyService = require(script.Parent.EnemyService)
 local HurtService = require(script.Parent.HurtService)
 local LoadoutService = require(script.Parent.LoadoutService)
+local QuestService = require(script.Parent.QuestService)
 local StatsService = require(script.Parent.StatsService)
 local NetGuard = require(script.Parent.NetGuard)
 local ReplicationService = require(script.Parent.ReplicationService)
@@ -295,6 +297,9 @@ local function fireOne(player: Player, origin: Vector3, slot: any, hits: any, en
 	if shot.BlastRadius > 0 then
 		if paths[1] then
 			CombatService.Explode(player, paths[1], shot.BlastRadius, shot.Damage * critScale, crit, element)
+			for _, enemy in ipairs(EnemyService.InRadius(paths[1], shot.BlastRadius)) do
+				EnemyService.Provoke(enemy, player)
+			end
 			if gun.Chain then
 				chain(player, paths[1], gun, shot, element)
 			end
@@ -328,6 +333,7 @@ local function fireOne(player: Player, origin: Vector3, slot: any, hits: any, en
 		local position = EnemyService.Centre(enemy)
 		local damage = shot.Damage * count * critScale * random:NextNumber(0.95, 1.05)
 		CombatService.Hurt(player, enemy, damage, crit)
+		EnemyService.Provoke(enemy, player)
 		EnemyService.KnockDown(enemy)
 		if gun.Execute and not enemy.Boss and enemy.Health > 0 and enemy.Health < enemy.MaxHealth * gun.Execute then
 			-- Its last breath is one more hit, so credit and rewards work as ever.
@@ -382,11 +388,18 @@ end
 -- Kills come dozens a second; the profile is sent at most once a second.
 local changed: { [Player]: boolean } = {}
 
-local function onEnemyKilled(player: Player, definition: any)
-	LoadoutService.OnKill(player)
+local function onEnemyKilled(player: Player, definition: any, _: Vector3, _: string, elite: boolean)
+	LoadoutService.OnKill(player, elite)
 	StatsService.Count(player, "Kills")
 	if definition.IsBoss then
 		StatsService.Count(player, "Bosses")
+		QuestService.CountAll("Bosses")
+	end
+	QuestService.Count(player, "Kills", 1)
+	if definition.Id == "Catapult" then
+		QuestService.CountAll("Catapult")
+	else
+		QuestService.Count(player, definition.Id, 1)
 	end
 
 	local profile = DataService.Get(player)
@@ -394,7 +407,7 @@ local function onEnemyKilled(player: Player, definition: any)
 		return
 	end
 
-	BoostService.Earn(player, definition.CoinReward)
+	BoostService.Earn(player, definition.CoinReward * (if elite then WaveConfig.EliteCoins else 1))
 	changed[player] = true
 end
 

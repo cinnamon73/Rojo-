@@ -25,6 +25,7 @@ local ServerStorage = game:GetService("ServerStorage")
 local Workspace = game:GetService("Workspace")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
+local RunPhase = require(Modules.RunPhase)
 local Config = ReplicatedStorage:WaitForChild("Config")
 
 local EnemyAnimation = require(Modules.EnemyAnimation)
@@ -46,7 +47,7 @@ local random = Random.new()
 
 local EnemyService = {}
 
---[[ Fires (player, definition, position, enemyId) for a kill with a killer. ]]
+--[[ Fires (player, definition, position, kind, elite) for a kill with a killer. ]]
 EnemyService.EnemyKilled = Signal.new()
 
 --[[ A leap in progress. Phase is one of EnemyNet.Leap, and lasts Seconds from At. ]]
@@ -91,6 +92,7 @@ export type Enemy = {
 	Burn: number, BurnBy: Player?, NextBurnAt: number,
 	FrostUntil: number, FrostBy: Player?, Slow: number, Status: number,
 	SolidUntil: number?,
+	Haste: number, Elite: WaveConfig.Elite?, -- see WaveConfig
 	Boss: BossBrain.State?, -- see BossBrain
 	Floor: number?, -- its health stops here until its boss's brain says so
 	Open: number?, -- how many times the usual damage it takes just now
@@ -116,6 +118,7 @@ export type Enemy = {
 export type Lair = { Id: string, Centre: Vector3, Radius: number, Leash: number, Raid: ((enemy: any) -> ())? }
 export type SpawnOptions = { Health: number, Damage: number, Speed: number, S: number?, Owner: Enemy?, At: Vector3?, Lair: Lair?,
 	Post: Vector3?, Prize: Vector3?, Stubborn: boolean?, Aggro: number?,
+	Haste: number?, Elite: string?,
 	InAir: boolean? } -- At is not on the ground
 -- Someone a catapult has thrown, from when they leave it until they are back on their feet.
 type Thrown = { At: number, Seconds: number, From: Vector3, To: CatapultBrain.Landing, Height: number, Down: boolean }
@@ -335,20 +338,22 @@ function EnemyService.Spawn(kind: string, options: SpawnOptions): Enemy?
 		x, y, z = options.At.X, options.At.Y, options.At.Z
 	end
 	local lair = options.Lair
-	local health = math.max(1, math.floor(definition.Health * options.Health + 0.5))
+	local elite = if options.Elite then WaveConfig.Elites[options.Elite] else nil
+	local health = math.max(1, math.floor(definition.Health * options.Health * (if elite then elite.Health else 1) + 0.5))
 	local enemy: Enemy = {
 		Id = freeId(), Kind = kind, TypeNumber = typeNumber, Definition = definition,
 		X = x, Y = if options.InAir then y else heightAt(x, y, z), Z = z, Yaw = if owner then owner.Yaw elseif lair then math.atan2(lair.Centre.X - x, lair.Centre.Z - z) else 0,
 		-- A little variety, or a wave marches like one block.
 		Speed = if isBoss then definition.WalkSpeed
-			else definition.WalkSpeed * options.Speed * random:NextNumber(0.88, 1.12),
+			else definition.WalkSpeed * options.Speed * (if elite then elite.Speed else 1) * random:NextNumber(0.88, 1.12),
+		Haste = (options.Haste or 1) * (if elite then elite.Haste else 1), Elite = elite,
 		Radius = entry.Radius, Aggro = options.Aggro or (if lair then lair.Radius else entry.Aggro),
-		Health = health, MaxHealth = health, Damage = definition.Damage * options.Damage,
+		Health = health, MaxHealth = health, Damage = definition.Damage * options.Damage * (if elite then elite.Damage else 1),
 		State = if lair then "Guard" else "March", Road = road, S = s, Lane = lane,
 		Stand = random:NextNumber(0, if definition.Ranged then WaveConfig.StandBack else WaveConfig.StandBackMelee),
 		Target = nil, ChaseUntil = 0, IgnoreUntil = 0, ThinkAt = os.clock() + random:NextNumber(0, 0.5),
 		NextSwingAt = 0, LandAt = nil, LandOn = nil, Leap = nil, NextLeapAt = 0, Aim = nil, Fired = 0, DamageBy = {},
-		Burn = 0, BurnBy = nil, NextBurnAt = 0, FrostUntil = 0, FrostBy = nil, Slow = 0, Status = 0,
+		Burn = 0, BurnBy = nil, NextBurnAt = 0, FrostUntil = 0, FrostBy = nil, Slow = 0, Status = if elite then elite.Bit else 0,
 		Boss = if isBoss then BossBrain.New() else nil, Options = options,
 		Magic = if definition.Spells or owner then SpellBrain.New(if owner then "Rise" else nil, os.clock()) else nil,
 		Owner = owner, Lair = lair, Post = if lair then options.Post or Vector3.new(x, y, z) else nil,
@@ -368,6 +373,9 @@ function EnemyService.Spawn(kind: string, options: SpawnOptions): Enemy?
 	enemies[enemy.Id] = enemy
 	alive += if lair then 0 else 1
 	EnemyNet.Push(events, EnemyNet.Op.Spawn, enemy.Id, typeNumber, enemy.X, enemy.Y, enemy.Z)
+	if elite then
+		EnemyNet.Push(events, EnemyNet.Op.Status, enemy.Id, enemy.Status)
+	end
 	return enemy
 end
 
@@ -478,7 +486,7 @@ function EnemyService.Damage(enemy: Enemy, raw: number, source: Player?): number
 		end
 		-- What it drops is for people on the ground.
 		local y = if enemy.Flying then groundBelow(enemy.X, enemy.Y, enemy.Z) or enemy.Y else enemy.Y
-		EnemyService.EnemyKilled:Fire(best, definition, Vector3.new(enemy.X, y, enemy.Z), kind)
+		EnemyService.EnemyKilled:Fire(best, definition, Vector3.new(enemy.X, y, enemy.Z), kind, enemy.Elite ~= nil)
 	end
 	return dealt
 end
@@ -500,7 +508,11 @@ function EnemyService.Visible(from: Vector3, enemy: Enemy): boolean
 end
 
 local function speedOf(enemy: Enemy): number
-	return if os.clock() < enemy.FrostUntil then enemy.Speed * (1 - enemy.Slow) else enemy.Speed
+	local speed = enemy.Speed
+	if enemy.State == "Chase" and not enemy.Boss and not enemy.Owner then
+		speed *= WaveConfig.ChaseSpeed
+	end
+	return if os.clock() < enemy.FrostUntil then speed * (1 - enemy.Slow) else speed
 end
 
 --[[ Where its feet will be in a moment, if it keeps going. ]]
@@ -649,7 +661,7 @@ type Prey = { Player: Player, Root: BasePart, Humanoid: Humanoid, Position: Vect
 
 local function livingPlayers(): { Prey }
 	local list = {}
-	for _, player in ipairs(Players:GetPlayers()) do
+	for _, player in ipairs(RunPhase.Playing()) do
 		local character = player.Character
 		local root = character and character:FindFirstChild("HumanoidRootPart")
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -741,6 +753,30 @@ local function think(enemy: Enemy, now: number, prey: { Prey })
 	end
 end
 
+--[[ A bullet found it. If it can see who fired, it leaves the road for them. ]]
+function EnemyService.Provoke(enemy: Enemy, player: Player)
+	local now = os.clock()
+	if enemies[enemy.Id] ~= enemy or enemy.Boss or enemy.Master or enemy.Machine or enemy.Thrown or enemy.Lair or enemy.Stubborn
+		or enemy.State == "Chase" and now < enemy.ChaseUntil - WaveConfig.ChaseSeconds / 2
+	then
+		return
+	end
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+	local here = Vector3.new(enemy.X, enemy.Y + 2.5, enemy.Z)
+	if (root.Position - here).Magnitude > WaveConfig.ProvokeReach
+		or math.abs(root.Position.Y - here.Y) > chaseHeight(enemy)
+		or not canSee(enemy, root.Position)
+	then
+		return
+	end
+	enemy.State, enemy.Target = "Chase", player
+	enemy.ChaseUntil = now + WaveConfig.ChaseSeconds
+end
+
 -- Tried in this order, on the side it last turned to first.
 local TURNS = { 0.6, 1.2, 1.8 }
 local LOOK_EVERY = 0.2
@@ -798,7 +834,7 @@ local function swing(enemy: Enemy, now: number, target: Player?)
 	local wait = if ranged and target
 		then ranged.Cooldown * random:NextNumber(0.85, 1.15)
 		else enemy.Definition.AttackCooldown
-	enemy.NextSwingAt = now + math.max(wait, poses.AttackDuration)
+	enemy.NextSwingAt = now + math.max(wait * (if target then enemy.Haste else 1), poses.AttackDuration)
 	enemy.Aim = nil
 	enemy.Fired = 0
 	enemy.LandAt = now + poses.AttackDuration * poses.AttackImpactPhase
@@ -1148,7 +1184,7 @@ local function tryLeap(enemy: Enemy, now: number, p: Prey, distance: number): bo
 	local here = Vector3.new(enemy.X, enemy.Y, enemy.Z)
 	local leap: Leap = { Phase = 0, At = now, Seconds = 0, Target = p.Player, From = here, To = here, Hit = false, Health = enemy.Health }
 	enemy.Leap = leap
-	enemy.NextLeapAt = now + pounce.Cooldown * random:NextNumber(0.85, 1.25)
+	enemy.NextLeapAt = now + pounce.Cooldown * enemy.Haste * random:NextNumber(0.85, 1.25)
 	leapPhase(enemy, leap, EnemyNet.Leap.Ready, poses.ReadySeconds, now)
 	return true
 end
@@ -1470,6 +1506,7 @@ local function throw(order: CatapultBrain.Throw, now: number)
 	end
 	local config = owner.Definition.Thrower :: EnemyConfig.Thrower
 	local options = table.clone(owner.Options)
+		options.Elite = nil
 	options.At, options.InAir = order.From, true
 	local enemy = EnemyService.Spawn(order.Kind, options)
 	if not enemy then
@@ -1965,6 +2002,7 @@ function EnemyService.Start()
 				-- He may have been killed in the middle of it.
 				if enemies[owner.Id] == owner then
 					local options = table.clone(owner.Options)
+		options.Elite = nil
 					options.S, options.Owner, options.At = owner.S, owner, call.Position
 					local risen = EnemyService.Spawn(call.Kind, options)
 					if risen then

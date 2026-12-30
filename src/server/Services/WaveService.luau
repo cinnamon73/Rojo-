@@ -36,6 +36,7 @@ local Modules = ReplicatedStorage:WaitForChild("Modules")
 local Config = ReplicatedStorage:WaitForChild("Config")
 
 local Logger = require(Modules.Logger)
+local RunPhase = require(Modules.RunPhase)
 local WaveConfig = require(Config.WaveConfig)
 
 local CrystalService = require(script.Parent.CrystalService)
@@ -46,6 +47,7 @@ local LairService = require(script.Parent.LairService)
 local LeaderboardService = require(script.Parent.LeaderboardService)
 local LoadoutService = require(script.Parent.LoadoutService)
 local LobbyService = require(script.Parent.LobbyService)
+local QuestService = require(script.Parent.QuestService)
 local StatsService = require(script.Parent.StatsService)
 
 local log = Logger.new("WaveService")
@@ -101,8 +103,10 @@ local function buildWard(): BasePart
 	return part
 end
 
+--[[ Is there anyone left in the run? ]]
 local function anyoneHere(): boolean
-	return #Players:GetPlayers() > 0
+	-- With LobbyAsk, the player who is not real is still in there; see LobbyService.
+	return #RunPhase.Playing() > 0 or RunService:IsStudio() and runState:GetAttribute("LobbyAsk") ~= nil and #Players:GetPlayers() > 0
 end
 
 --[[ Waits, ending early if everyone leaves. Returns false in that case. ]]
@@ -156,16 +160,23 @@ local function sendBoss()
 end
 
 local function schedule(wave: number)
-	local ids = WaveConfig.Compose(wave, #Players:GetPlayers(), random)
+	local ids = WaveConfig.Compose(wave, #RunPhase.Playing(), random)
 	local options = {
-		Health = WaveConfig.HealthMultiplier(wave, #Players:GetPlayers()),
+		Health = WaveConfig.HealthMultiplier(wave, #RunPhase.Playing()),
 		Damage = WaveConfig.DamageMultiplier(wave),
 		Speed = WaveConfig.SpeedMultiplier,
+		Haste = WaveConfig.HasteMultiplier(wave),
 	}
 	local now = os.clock()
 	local gap = WaveConfig.WaveSeconds * WaveConfig.SpawnShare / #ids
 	for i, kind in ipairs(ids) do
-		table.insert(queue, { Kind = kind, At = now + (i - 1) * gap, Options = options })
+		local elite = WaveConfig.RollElite(wave, random)
+		local own: any = options
+		if elite then
+			own = table.clone(options)
+			own.Elite = elite
+		end
+		table.insert(queue, { Kind = kind, At = now + (i - 1) * gap, Options = own })
 	end
 	-- Straight in, ahead of the queue, or a full field could hold it back. If the
 	-- last one is still standing, that is trouble enough.
@@ -175,7 +186,7 @@ local function schedule(wave: number)
 		sendBoss()
 	end
 	local catapults = WaveConfig.Catapults
-	local most = if #Players:GetPlayers() >= 3 then catapults.MostWithThree else catapults.Most
+	local most = if #RunPhase.Playing() >= 3 then catapults.MostWithThree else catapults.Most
 	if wave >= catapults.From and not WaveConfig.IsHorde(wave) and EnemyService.CountKind("Catapult") < most
 		and (wave == catapults.From or random:NextNumber() < catapults.Chance)
 	then
@@ -258,6 +269,9 @@ local function runOnce()
 			if wiped then
 				setCastle(castleHealth + WaveConfig.CastleHealth * WaveConfig.CastleRepair)
 			end
+			if wave > 0 then
+				QuestService.CountAll("Waves")
+			end
 			wave += 1
 			endsAt = os.clock() + WaveConfig.WaveSeconds
 			LoadoutService.SetWave(wave)
@@ -281,7 +295,7 @@ local function runOnce()
 		if RunService:IsStudio() and runState:GetAttribute("CatapultAsk") then
 			set("CatapultAsk", nil)
 			EnemyService.Spawn("Catapult", {
-				Health = WaveConfig.HealthMultiplier(wave, #Players:GetPlayers()),
+				Health = WaveConfig.HealthMultiplier(wave, #RunPhase.Playing()),
 				Damage = WaveConfig.DamageMultiplier(wave), Speed = WaveConfig.SpeedMultiplier,
 			})
 		end
@@ -294,7 +308,7 @@ local function runOnce()
 					EnemyService.Discard(boss)
 				end
 				bossDue = { Kind = asked, Options = {
-					Health = WaveConfig.HealthMultiplier(wave, #Players:GetPlayers()),
+					Health = WaveConfig.HealthMultiplier(wave, #RunPhase.Playing()),
 					Damage = WaveConfig.DamageMultiplier(wave), Speed = WaveConfig.SpeedMultiplier,
 				} }
 			else
@@ -352,6 +366,12 @@ function WaveService.Start()
 		end
 	end)
 
+	EnemyService.EnemyKilled:Connect(function(_, definition)
+		if definition.IsBoss and runState:GetAttribute("Phase") == "Wave" and castleHealth > 0 then
+			setCastle(castleHealth + WaveConfig.CastleHealth * WaveConfig.BossRepair)
+		end
+	end)
+
 	EventService.SetRepair(function(share)
 		if runState:GetAttribute("Phase") == "Wave" then
 			setCastle(castleHealth + WaveConfig.CastleHealth * share)
@@ -361,7 +381,7 @@ function WaveService.Start()
 	task.spawn(function()
 		local first = true
 		while true do
-			while not anyoneHere() do
+			while #Players:GetPlayers() == 0 do
 				set("Phase", "Waiting")
 				task.wait(0.5)
 			end

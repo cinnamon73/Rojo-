@@ -73,6 +73,7 @@ type Body = {
 	Quiet: number, -- a boss does not flash or flinch again until then
 	Steady: number,
 	Fire: ParticleEmitter?, Frost: ParticleEmitter?, -- made the first time it burns or freezes
+	Aura: ParticleEmitter?, Glow: Highlight?, -- made the first time it is an elite
 }
 
 local BLUE = Color3.fromRGB(90, 190, 255)
@@ -193,8 +194,48 @@ local function emitter(body: Body, element: string): ParticleEmitter
 	return e
 end
 
+local function showElite(body: Body, bits: number)
+	local color: Color3? = nil
+	for _, elite in pairs(WaveConfig.Elites) do
+		if bit32.band(bits, elite.Bit) ~= 0 then
+			color = elite.Color
+		end
+	end
+	local aura = body.Aura
+	if color and not aura then
+		aura = emitter(body, "Fire")
+		aura.Name = "Aura"
+		aura.Rate = 26
+		aura.LightEmission = 0.8
+		aura.Lifetime = NumberRange.new(0.5, 0.9)
+		aura.Speed = NumberRange.new(2, 4)
+		aura.LockedToPart = true
+		aura.Shape = Enum.ParticleEmitterShape.Cylinder
+		aura.ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface
+		body.Aura = aura
+		local made = Instance.new("Highlight")
+		made.Name = "Glow"
+		made.DepthMode = Enum.HighlightDepthMode.Occluded
+		made.FillTransparency = 0.62
+		made.OutlineTransparency = 0
+		made.Adornee = body.Model
+		made.Parent = body.Model
+		body.Glow = made
+	end
+	local glow = body.Glow
+	if aura and glow then
+		if color then
+			aura.Color = ColorSequence.new(color)
+			glow.FillColor, glow.OutlineColor = color, color
+		end
+		aura.Enabled = color ~= nil
+		glow.Enabled = color ~= nil
+	end
+end
+
 --[[ Alight, frozen, both or neither. ]]
 local function showStatus(body: Body, bits: number)
+	showElite(body, bits)
 	local burning = bit32.band(bits, ElementConfig.Burning) ~= 0
 	local frozen = bit32.band(bits, ElementConfig.Frozen) ~= 0
 	local solid = bit32.band(bits, ElementConfig.Solid) ~= 0

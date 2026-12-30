@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 
 local ShopConfig = require(ReplicatedStorage:WaitForChild("Config").ShopConfig)
+local RunPhase = require(ReplicatedStorage:WaitForChild("Modules").RunPhase)
 local UIModules = ReplicatedStorage:WaitForChild("Modules"):WaitForChild("UI")
 local Create = require(UIModules.Create)
 local Theme = require(UIModules.Theme)
@@ -22,7 +23,6 @@ local ACROSS = 5
 local TEAL = Color3.fromRGB(98, 200, 190)
 
 local player = Players.LocalPlayer
-local runState: Instance
 local window: Kit.Window
 local cards: { [string]: Kit.Card } = {}
 local pills: { [string]: { Back: Frame, Time: TextLabel } } = {}
@@ -31,7 +31,7 @@ local empty: TextLabel
 local noLooks: TextLabel
 
 local function inRun(): boolean
-	local phase = runState:GetAttribute("Phase")
+	local phase = RunPhase.Of(player)
 	return phase == "Wave" or phase == "Starting"
 end
 
@@ -75,22 +75,32 @@ local function draw()
 		end
 	end
 	empty.Visible = place == 0
-	local across, line = 0, 0
-	for _, id in ipairs(ShopConfig.CosmeticOrder) do
-		local look, chip = ShopConfig.Cosmetics[id], chips[id]
-		local mine = if look.Pass then Kit.Has(look.Pass) else looks.Owned[id]
-		chip.Visible = mine == true
+	local owner = Players.LocalPlayer:GetAttribute("Owner") == true
+	local own = {}
+	for _, id in ipairs(ShopConfig.BagOrder) do
+		local look = ShopConfig.Cosmetics[id]
+		local mine = if look.Owner then owner else if look.Pass then Kit.Has(look.Pass) else looks.Owned[id]
+		chips[id].Visible = mine == true
 		if mine then
-			local on = looks.Equipped[look.Kind] == id
-			chip.Position = UDim2.fromOffset(EDGE + across * 160, 672 + line * 42)
-			across += 1
-			if across >= 6 then
-				across, line = 0, line + 1
-			end
-			chip.Text = (if on then "✓ " else "") .. look.Name
-			chip.BackgroundTransparency = if on then 0 else 0.62
-			chip.TextColor3 = if on then Theme.Color.Backdrop else Theme.Color.Text
+			table.insert(own, id)
 		end
+	end
+	-- Two lines of six, or of seven for an owner who has everything.
+	local columns = if #own > 12 then 7 else 6
+	local step = (WIDE - EDGE * 2 + 8) / columns
+	local across, line = 0, 0
+	for _, id in ipairs(own) do
+		local look, chip = ShopConfig.Cosmetics[id], chips[id]
+		local on = looks.Equipped[look.Kind] == id
+		chip.Size = UDim2.fromOffset(step - 8, 34)
+		chip.Position = UDim2.fromOffset(EDGE + across * step, 672 + line * 42)
+		across += 1
+		if across >= columns then
+			across, line = 0, line + 1
+		end
+		chip.Text = (if on then "✓ " else "") .. look.Name
+		chip.BackgroundTransparency = if on then 0 else 0.62
+		chip.TextColor3 = if on then Theme.Color.Backdrop else Theme.Color.Text
 	end
 	noLooks.Visible = across == 0 and line == 0
 	drawPills()
@@ -125,7 +135,7 @@ local function build()
 	})
 	Kit.Heading(window.Body, "TRAILS AND AURAS", 640, Color3.fromRGB(190, 120, 255))
 	noLooks = Kit.Text("Fergus sells these too.", window.Body, UDim2.fromOffset(400, 30), UDim2.fromOffset(EDGE, 674), 15, { TextColor3 = Theme.Color.TextMuted })
-	for _, id in ipairs(ShopConfig.CosmeticOrder) do
+	for _, id in ipairs(ShopConfig.BagOrder) do
 		local look = ShopConfig.Cosmetics[id]
 		local chip = Create.new("TextButton", {
 			Name = id, Size = UDim2.fromOffset(152, 34), BackgroundColor3 = look.Colors[1]:Lerp(look.Colors[#look.Colors], 0.25), BorderSizePixel = 0, Font = Theme.Font.Bold, TextSize = 13, Text = "", Parent = window.Body,
@@ -151,7 +161,6 @@ function BagController.Start()
 		return
 	end
 	started = true
-	runState = ReplicatedStorage:WaitForChild("RunState")
 	task.spawn(function()
 		ReplicatedStorage:WaitForChild("PetModels")
 		if not game:IsLoaded() then

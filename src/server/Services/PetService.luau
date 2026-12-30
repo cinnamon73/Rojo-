@@ -24,6 +24,7 @@ local LobbyConfig = require(Config.LobbyConfig)
 local PetConfig = require(Config.PetConfig)
 local ShopConfig = require(Config.ShopConfig)
 local Modules = ReplicatedStorage:WaitForChild("Modules")
+local RunPhase = require(Modules.RunPhase)
 local Logger = require(Modules.Logger)
 local Remotes = require(Modules.Remotes)
 
@@ -50,7 +51,7 @@ type Out = { Id: string, Level: number }
 local out: { [Player]: { Out } } = {}
 local readyAt: { [Player]: { [string]: number } } = {}
 -- How long it stands still for its own thing, where that is not a moment.
-local BUSY = { Charge = 0.6, Whirl = 0.7, Breath = 0.9, Beam = 1.15, Slam = 0.8, Bite = 0.45, Roar = 0.6 } :: { [string]: number }
+local BUSY = { Charge = 0.6, Whirl = 0.7, Breath = 0.9, Beam = 1.15, Slam = 0.8, Bite = 0.45, Roar = 0.6, Souls = 1 } :: { [string]: number }
 local wallParams = RaycastParams.new()
 wallParams.RespectCanCollide = true
 wallParams.FilterType = Enum.RaycastFilterType.Include
@@ -69,7 +70,8 @@ local function show(player: Player, profile: any)
 	local list, words = {}, {}
 	for _, id in ipairs(profile.Pets.Equipped) do
 		local level = PetConfig.LevelOf(owned[id] or 0)
-		if PetConfig.Get(id) and level > 0 and #list < PetConfig.MaxOut then
+		local pet = PetConfig.Get(id)
+		if pet and level > 0 and #list < PetConfig.MaxOut and (not pet.Owner or PassService.IsOwner(player)) then
 			table.insert(list, { Id = id, Level = level })
 			table.insert(words, id .. ":" .. level)
 		end
@@ -78,16 +80,33 @@ local function show(player: Player, profile: any)
 	player:SetAttribute("Pets", table.concat(words, ","))
 end
 
+--[[ An owner's own pets are theirs from the start, and come along the first time. ]]
+local function arrive(player: Player, profile: any)
+	if PassService.IsOwner(player) then
+		local mine = profile.Pets
+		for _, id in ipairs(PetConfig.Order) do
+			if (PetConfig.Get(id) :: PetConfig.Pet).Owner and not mine.Owned[id] then
+				mine.Owned[id] = PetConfig.Copies[PetConfig.MaxLevel]
+				while #mine.Equipped >= PetConfig.MaxOut do
+					table.remove(mine.Equipped)
+				end
+				table.insert(mine.Equipped, 1, id)
+			end
+		end
+	end
+	show(player, profile)
+end
+
 local function inLobby(player: Player): boolean
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	return runState:GetAttribute("Phase") == "Lobby" and root ~= nil and LobbyConfig.OnIsland(root.Position)
+	return RunPhase.Of(player) == "Lobby" and root ~= nil and LobbyConfig.OnIsland(root.Position)
 end
 
 local EPIC = table.find(PetConfig.Rarities, "Epic") :: number
 
 --[[ One roll of an egg. `sure` leaves out everything under Epic. ]]
-local function roll(egg: PetConfig.Egg, sure: boolean, lucky: boolean): string
-	local odds = PetConfig.OddsOf(egg, if lucky then ShopConfig.LuckBoost else 1)
+local function roll(egg: PetConfig.Egg, sure: boolean, luck: number): string
+	local odds = PetConfig.OddsOf(egg, luck)
 	local total = 0
 	local open: { { Rarity: string, Weight: number } } = {}
 	for place, rarity in ipairs(PetConfig.Rarities) do
@@ -118,7 +137,7 @@ end
 --[[ Rolls one that is already paid for, and puts it with their pets. ]]
 local function hatchOne(player: Player, egg: PetConfig.Egg, profile: any): any
 	local pets = profile.Pets
-	local id = roll(egg, pets.Pity + 1 >= PetConfig.Pity, BoostService.Has(player, "Luck"))
+	local id = roll(egg, pets.Pity + 1 >= PetConfig.Pity, ShopConfig.LuckTimes(BoostService.Has(player, "Luck"), PassService.Has(player, "LuckyEggs"), PassService.Has(player, "VIP") and player:GetAttribute("PaidRandom") == true))
 	local pet = PetConfig.Get(id) :: PetConfig.Pet
 	local place = table.find(PetConfig.Rarities, pet.Rarity) or 1
 	pets.Eggs += 1
@@ -213,7 +232,7 @@ end
 local function scrap(player: Player, id: any, all: any)
 	local profile = DataService.Get(player)
 	local pet = PetConfig.Get(id)
-	if not profile or not pet or not inLobby(player) then
+	if not profile or not pet or pet.Owner or not inLobby(player) then
 		return
 	end
 	local pets = profile.Pets
@@ -603,6 +622,54 @@ acts.Roots = function(player, slot, pet, numbers, aim, stats)
 	return true
 end
 
+--[[ A star in the sky over the thickest crowd holds them where they are. A ghost fox for each
+     of them, or more for the last ones left, and then the star comes down on all of them. ]]
+acts.Souls = function(player, slot, pet, numbers, aim, stats)
+	local middle = crowd(player, aim, pet.Range, numbers.Radius)
+	if not middle then
+		return false
+	end
+	local spot = EnemyService.Ahead(middle, 0.2)
+	local function inside(): { any }
+		local list = {}
+		for _, enemy in ipairs(EnemyService.InRadius(spot + Vector3.new(0, 2, 0), numbers.Radius)) do
+			if player.Parent and EnemyService.CanHurt(enemy, player) then
+				table.insert(list, enemy)
+			end
+		end
+		return list
+	end
+	local caught = inside()
+	if #caught == 0 then
+		caught = { middle }
+	end
+	for _, enemy in ipairs(caught) do
+		ElementService.Apply(player, enemy, "Frost", 0, pet.Slow)
+	end
+	local shots = {}
+	for i = 1, pet.Count or 1 do
+		local enemy = caught[1 + (i - 1) % #caught]
+		local wait = PetConfig.SoulsOpen + (i - 1) * PetConfig.SoulsEvery
+		shots[i] = { Id = enemy.Id, Pos = EnemyService.Centre(enemy), Wait = wait }
+		task.delay(wait + PetConfig.SoulsDive, function()
+			-- Whoever it was after may be gone already.
+			local prey = if player.Parent and EnemyService.Get(enemy.Id) == enemy and EnemyService.CanHurt(enemy, player) then enemy else inside()[1]
+			if prey then
+				local crit, scale = CombatService.RollCrit(stats)
+				CombatService.Hurt(player, prey, numbers.Damage * scale, crit)
+			end
+		end)
+	end
+	task.delay(PetConfig.SoulsFinale, function()
+		local crit, scale = CombatService.RollCrit(stats)
+		for _, enemy in ipairs(inside()) do
+			CombatService.Hurt(player, enemy, numbers.Damage * (pet.Finale or 1) * scale, crit)
+		end
+	end)
+	announce(player, slot, pet, { Pos = spot, Radius = numbers.Radius, Shots = shots })
+	return true
+end
+
 --[[ Everyone who has come close. ]]
 acts.Roar = function(player, slot, pet, numbers, aim, stats)
 	local near = {}
@@ -873,7 +940,7 @@ local function stepPlayer(player: Player, now: number, dt: number)
 			continue
 		end
 		local power = PetConfig.Power(owned.Level)
-		local hard = power * stats.Damage * (1 + PetConfig.PowerPerWave * (wave - 1)) * treats
+		local hard = power * stats.Damage * (PetConfig.PowerAtStart + PetConfig.PowerPerWave * (wave - 1)) * treats
 		stepPet(player, slot, pet, mind, {
 			Damage = pet.Damage * hard, Strike = (pet.Strike or 0) * hard,
 			Radius = (pet.Radius or 0) * stats.Area, Heal = (pet.Heal or 0) * PetConfig.HealPower(owned.Level), Level = owned.Level,
@@ -942,11 +1009,11 @@ function PetService.Start()
 		return list
 	end)
 	EnemyService.EnemyKilled:Connect(pay)
-	DataService.ProfileLoaded:Connect(show)
+	DataService.ProfileLoaded:Connect(arrive)
 	for _, player in ipairs(Players:GetPlayers()) do
 		local profile = DataService.Get(player)
 		if profile then
-			show(player, profile)
+			arrive(player, profile)
 		end
 	end
 	runState:GetAttributeChangedSignal("Phase"):Connect(function()

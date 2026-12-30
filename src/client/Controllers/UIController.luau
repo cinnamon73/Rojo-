@@ -15,6 +15,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
+local RunPhase = require(Modules.RunPhase)
 local UIModules = Modules:WaitForChild("UI")
 
 local Create = require(UIModules.Create)
@@ -130,13 +131,12 @@ function UIController.Start(client: any)
 
 	-- On its own, so nothing after this waits for the server.
 	task.spawn(function()
-		local runState = ReplicatedStorage:WaitForChild("RunState")
 		local function onPhase()
 			if coins then
-				coins.Visible = runState:GetAttribute("Phase") == "Lobby"
+				coins.Visible = RunPhase.Of(player) == "Lobby"
 			end
 		end
-		runState:GetAttributeChangedSignal("Phase"):Connect(onPhase)
+		RunPhase.Changed(player, onPhase)
 		onPhase()
 	end)
 

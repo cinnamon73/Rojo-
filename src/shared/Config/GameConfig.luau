@@ -94,7 +94,7 @@ GameConfig.Movement = {
 	AirJumpHeight = 11,
 	MaxSpeed = 150,
 
-	RespawnSeconds = 3,
+	RespawnSeconds = 6,
 }
 
 --[[ The F grapple: hold to reel in, let go to keep everything you gained. ]]

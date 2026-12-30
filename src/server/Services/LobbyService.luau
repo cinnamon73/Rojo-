@@ -1,11 +1,13 @@
 --!strict
 --[[
-	LobbyService — keeps everyone on the island until they are all ready, then sends
-	them to the town.
+	LobbyService — keeps everyone on the island until they are ready, then sends them to
+	the town. One who is not there in time stays behind, with a Waiting attribute, and can
+	join from the dais whenever they like; see RunPhase.
 
 	While RunState's Phase is "Lobby":
 	  Here, Ready    how many players there are, and how many are on the dais
-	  PhaseEndsAt    when it starts, in server time, or 0 while someone is not on it
+	  PhaseEndsAt    when it starts, in server time, or 0 while nobody is on it
+	A player's JoinsAt is when they join a run that is on, while they stand on the dais.
 
 	One loop puts anyone who is in the wrong place where they should be: the island
 	while it is open, the town while it is not. That covers spawning, joining late and
@@ -15,10 +17,12 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local LobbyConfig = require(ReplicatedStorage:WaitForChild("Config").LobbyConfig)
 local Logger = require(ReplicatedStorage:WaitForChild("Modules").Logger)
+local RunPhase = require(ReplicatedStorage:WaitForChild("Modules").RunPhase)
 
 local LoadoutService = require(script.Parent.LoadoutService)
 
@@ -34,6 +38,11 @@ local island: Instance? = nil
 local function rootOf(player: Player): BasePart?
 	local character = player.Character
 	return character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+--[[ Is the island where they should be now? ]]
+local function stays(player: Player): boolean
+	return open or player:GetAttribute("Waiting") == true
 end
 
 --[[ Where this player goes, so that nobody lands inside anybody. ]]
@@ -58,7 +67,7 @@ local function travel(player: Player, toIsland: boolean)
 		-- Not before their screen is covered.
 		task.wait(math.max(LobbyConfig.Fade + 0.2 - (os.clock() - began), 0))
 		local character, root = player.Character, rootOf(player)
-		if character and root and open == toIsland then
+		if character and root and stays(player) == toIsland then
 			-- Held still until the ground is there on their side too.
 			root.Anchored = true
 			root.AssemblyLinearVelocity = Vector3.zero
@@ -75,13 +84,35 @@ local function travel(player: Player, toIsland: boolean)
 	end
 end
 
+--[[ Lets someone who sat the start out into the run that is on. ]]
+local function welcome(player: Player, root: BasePart)
+	local runState = ReplicatedStorage:FindFirstChild("RunState")
+	local phase = runState and runState:GetAttribute("Phase")
+	if (phase ~= "Wave" and phase ~= "Starting") or not LobbyConfig.InCircle(root.Position) then
+		player:SetAttribute("JoinsAt", nil)
+		return
+	end
+	local at = player:GetAttribute("JoinsAt") :: number?
+	if not at then
+		player:SetAttribute("JoinsAt", Workspace:GetServerTimeNow() + LobbyConfig.JoinSeconds)
+	elseif Workspace:GetServerTimeNow() >= at then
+		player:SetAttribute("JoinsAt", nil)
+		player:SetAttribute("Waiting", nil)
+		log:Info("%s joins the run", player.Name)
+	end
+end
+
 local function settle()
 	for _, player in ipairs(Players:GetPlayers()) do
 		local root = rootOf(player)
 		if root and not player:GetAttribute("Travelling") then
 			local there = LobbyConfig.OnIsland(root.Position)
-			if there ~= open then
-				task.spawn(travel, player, open)
+			if there and not open and player:GetAttribute("Waiting") then
+				welcome(player, root)
+			end
+			local here = stays(player)
+			if there ~= here then
+				task.spawn(travel, player, here)
 			elseif there and root.Position.Y < LobbyConfig.FallenBelow then
 				root.AssemblyLinearVelocity = Vector3.zero
 				;(player.Character :: Model):PivotTo(placeFor(player, true))
@@ -118,6 +149,13 @@ local function count(): (number, number)
 			ready += 1
 		end
 	end
+	-- Studio only, for testing with one player: "1:0" is one more, who is not ready.
+	local ask = RunService:IsStudio() and (ReplicatedStorage :: any).RunState:GetAttribute("LobbyAsk")
+	if ask then
+		local more, set = string.match(tostring(ask), "^(%d+):(%d+)$")
+		here += tonumber(more) or 0
+		ready += tonumber(set) or 0
+	end
 	return here, ready
 end
 
@@ -127,7 +165,12 @@ function LobbyService.Wait(set: (string, any) -> ()): boolean
 	LoadoutService.OpenClasses()
 	set("PhaseEndsAt", 0)
 	set("Phase", "Lobby")
-	local startsAt: number? = nil
+	for _, player in ipairs(Players:GetPlayers()) do
+		player:SetAttribute("Waiting", nil)
+		player:SetAttribute("JoinsAt", nil)
+	end
+	local allSince: number?, someSince: number? = nil, nil
+	local shownEnd: number? = nil
 	while true do
 		local here, ready = count()
 		if here == 0 then
@@ -135,18 +178,30 @@ function LobbyService.Wait(set: (string, any) -> ()): boolean
 		end
 		local now = os.clock()
 		-- Without the island there is nowhere to stand, so the game just starts.
-		if ready == here or not island then
-			if not startsAt then
-				startsAt = now + LobbyConfig.Countdown
-				set("PhaseEndsAt", Workspace:GetServerTimeNow() + LobbyConfig.Countdown)
+		local all = ready == here or not island
+		allSince = if all then allSince or now else nil
+		someSince = if all or ready > 0 then someSince or now else nil
+		local startsAt: number? = nil
+		if someSince then
+			startsAt = someSince + LobbyConfig.Patience
+			if allSince then
+				startsAt = math.min(startsAt :: number, allSince + LobbyConfig.Countdown)
 			end
-		elseif startsAt then
-			startsAt = nil
-			set("PhaseEndsAt", 0)
+		end
+		if startsAt ~= shownEnd then
+			shownEnd = startsAt
+			set("PhaseEndsAt", if startsAt then Workspace:GetServerTimeNow() + startsAt - now else 0)
 		end
 		set("Here", here)
 		set("Ready", ready)
 		if startsAt and now >= startsAt then
+			for _, player in ipairs(if island then Players:GetPlayers() else {}) do
+				local root = rootOf(player)
+				if not root or not LobbyConfig.InCircle(root.Position) then
+					player:SetAttribute("Waiting", true)
+					log:Info("%s stays behind", player.Name)
+				end
+			end
 			LoadoutService.CloseClasses()
 			setOpen(false)
 			settle()

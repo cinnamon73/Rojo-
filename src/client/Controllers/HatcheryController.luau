@@ -18,6 +18,7 @@ local SoundService = game:GetService("SoundService")
 local Workspace = game:GetService("Workspace")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
+local RunPhase = require(Modules.RunPhase)
 local UIModules = Modules:WaitForChild("UI")
 local Create = require(UIModules.Create)
 local Config = ReplicatedStorage:WaitForChild("Config")
@@ -55,7 +56,7 @@ type Slot = {
 }
 type Stand = {
 	Egg: PetConfig.Egg, Spot: CFrame, Root: BasePart, Slots: { Slot }, Count: number,
-	Offer: Frame, Price: TextLabel, Odds: { [string]: TextLabel }, Lucky: boolean,
+	Offer: Frame, Price: TextLabel, Odds: { [string]: TextLabel }, Luck: number,
 	State: string, -- Idle, Shaking, Open, Landing
 	Since: number, Answered: boolean, Rest: number, Complain: number, Complaint: string,
 }
@@ -308,11 +309,11 @@ local function step(now: number)
 		local price, coins = priceOf(stand.Egg, 1)
 		local free = ShopConfig.FreeEggs(client.Profile, stand.Egg.Id)
 		stand.Price.Text = if free > 0 then free .. " FREE" else comma(price) .. " coins"
-		local lucky = player:GetAttribute("Boost_Luck") ~= nil
-		if lucky ~= stand.Lucky then
+		local luck = ShopConfig.LuckTimes(player:GetAttribute("Boost_Luck") ~= nil, has("LuckyEggs"), has("VIP") and player:GetAttribute("PaidRandom") == true)
+		if luck ~= stand.Luck then
 			-- The board always shows the odds as they are for you.
-			stand.Lucky = lucky
-			for rarity, odds in pairs(PetConfig.OddsOf(stand.Egg, if lucky then ShopConfig.LuckBoost else 1)) do
+			stand.Luck = luck
+			for rarity, odds in pairs(PetConfig.OddsOf(stand.Egg, luck)) do
 				local label = stand.Odds[rarity]
 				local better = odds > stand.Egg.Odds[rarity] + 0.0001
 				label.Text = string.format("%g%%", math.round(odds * 100) / 100)
@@ -524,7 +525,7 @@ local function place()
 
 		slots[1].Model.Parent = Workspace
 		local stand: Stand = {
-			Egg = egg, Spot = spot.CFrame, Root = root, Slots = slots, Count = 1, Offer = offer, Price = price, Odds = odds, Lucky = false,
+			Egg = egg, Spot = spot.CFrame, Root = root, Slots = slots, Count = 1, Offer = offer, Price = price, Odds = odds, Luck = 1,
 			State = "Idle", Since = 0, Answered = false, Rest = AUTO, Complain = 0, Complaint = "",
 		}
 		table.insert(stands, stand)
@@ -567,7 +568,7 @@ function HatcheryController.Start(clientState: any)
 	-- The island streams in, and all of this is put away while a run is on.
 	task.spawn(function()
 		while true do
-			local lobby = runState:GetAttribute("Phase") == "Lobby"
+			local lobby = RunPhase.Of(player) == "Lobby"
 			if lobby and #stands == 0 then
 				place()
 			elseif not lobby and #stands > 0 then

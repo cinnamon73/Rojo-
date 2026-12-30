@@ -23,6 +23,7 @@ local ServerStorage = game:GetService("ServerStorage")
 local Workspace = game:GetService("Workspace")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
+local RunPhase = require(Modules.RunPhase)
 local Config = ReplicatedStorage:WaitForChild("Config")
 
 local EventConfig = require(Config.EventConfig)
@@ -34,6 +35,7 @@ local EnemyService = require(script.Parent.EnemyService)
 local HurtService = require(script.Parent.HurtService)
 local LairService = require(script.Parent.LairService)
 local LoadoutService = require(script.Parent.LoadoutService)
+local QuestService = require(script.Parent.QuestService)
 
 local log = Logger.new("EventService")
 local random = Random.new()
@@ -263,7 +265,7 @@ local function open(event: EventConfig.Event)
 		log:Warn("nowhere to hold %s", event.Id)
 		return
 	end
-	local count = EventConfig.Count(waveNow, #Players:GetPlayers())
+	local count = EventConfig.Count(waveNow, #RunPhase.Playing())
 	local total = count * EventConfig.BlowsPerRaider
 	local now = os.clock()
 	local raid: Raid
@@ -311,7 +313,7 @@ local function arrive(raid: Raid, arrival: Arrival)
 	local prize = (raid.Frame * CFrame.new(0, 4, 1.5)).Position
 	local goal = if raid.Event.Id == "Farm" then raid.Frame.Position + Vector3.new(0, 1, 0) else post
 	local enemy = EnemyService.Spawn(arrival.Kind, {
-		Health = WaveConfig.HealthMultiplier(waveNow, #Players:GetPlayers()),
+		Health = WaveConfig.HealthMultiplier(waveNow, #RunPhase.Playing()),
 		Damage = WaveConfig.DamageMultiplier(waveNow), Speed = WaveConfig.SpeedMultiplier * 1.25,
 		At = doorway(goal), Lair = raid.Place, Post = post, Prize = prize, Stubborn = arrival.Stubborn,
 		Aggro = EventConfig.Aggro,
@@ -325,7 +327,8 @@ local function arrive(raid: Raid, arrival: Arrival)
 end
 
 local function reward(event: EventConfig.Event)
-	for _, player in ipairs(Players:GetPlayers()) do
+	QuestService.CountAll("Town")
+	for _, player in ipairs(RunPhase.Playing()) do
 		LoadoutService.GrantPicks(player, 1)
 		local character = player.Character
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -364,7 +367,7 @@ end
 --[[ How many living players there are, and how many are here to help. ]]
 local function helpers(raid: Raid): (number, number)
 	local all, near = 0, 0
-	for _, player in ipairs(Players:GetPlayers()) do
+	for _, player in ipairs(RunPhase.Playing()) do
 		all += 1
 		local character = player.Character
 		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?

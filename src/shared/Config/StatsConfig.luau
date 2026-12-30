@@ -11,6 +11,7 @@ export type Board = {
 	Title: string,
 	Stat: string, -- field of the profile's Stats
 	Store: string, -- never rename one that is live, or everyone's score is gone
+	Stand: boolean?, -- its best three stand on the island instead of it being on a board or on L
 }
 
 local StatsConfig = {}
@@ -18,6 +19,7 @@ local StatsConfig = {}
 StatsConfig.Boards = {
 	{ Id = "Wave", Title = "HIGHEST WAVE", Stat = "BestWave", Store = "Top_BestWave_v1" },
 	{ Id = "Kills", Title = "MOST KILLS", Stat = "EnemiesKilled", Store = "Top_Kills_v1" },
+	{ Id = "Donors", Title = "TOP DONATORS", Stat = "RobuxSpent", Store = "Top_Robux_v1", Stand = true },
 } :: { Board }
 
 StatsConfig.Listed = 100 -- how many places each board keeps track of
@@ -34,7 +36,7 @@ StatsConfig.JoinedByWave = 3
 StatsConfig.Page = {
 	{ Stat = "BestWave", Name = "Highest wave" },
 	{ Stat = "EnemiesKilled", Name = "Enemies killed" },
-	{ Stat = "BossesDefeated", Name = "Goblin Kings beaten" },
+	{ Stat = "BossesDefeated", Name = "Bosses beaten" },
 	{ Stat = "BestRunKills", Name = "Most kills in one run" },
 	{ Stat = "Revives", Name = "Friends picked up" },
 	{ Stat = "RunsPlayed", Name = "Runs played" },

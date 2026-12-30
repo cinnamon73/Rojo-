@@ -14,6 +14,9 @@
 
 local AnalyticsService = game:GetService("AnalyticsService")
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local RunPhase = require(ReplicatedStorage:WaitForChild("Modules").RunPhase)
 local RunService = game:GetService("RunService")
 
 local LoadoutService = require(script.Parent.LoadoutService)
@@ -65,7 +68,7 @@ function InsightService.SetWave(wave: number)
 	end
 	local milestone = WAVES[wave]
 	if milestone then
-		for _, player in ipairs(Players:GetPlayers()) do
+		for _, player in ipairs(RunPhase.Playing()) do
 			step(player, milestone.Step, milestone.Name)
 		end
 	end
@@ -73,7 +76,7 @@ end
 
 --[[ The castle fell. ]]
 function InsightService.EndRun()
-	for _, player in ipairs(Players:GetPlayers()) do
+	for _, player in ipairs(RunPhase.Playing()) do
 		note(player, "RunEnded", current)
 	end
 	current = 0
@@ -96,7 +99,7 @@ function InsightService.Start()
 		joined(player)
 	end
 	Players.PlayerRemoving:Connect(function(player)
-		if current > 0 then
+		if current > 0 and not player:GetAttribute("Waiting") then
 			note(player, "LeftOnWave", current)
 		end
 		reached[player] = nil

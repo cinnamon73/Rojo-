@@ -58,6 +58,7 @@ DataSchema.Default = {
 		Revives = 0,
 		RunsPlayed = 0,
 		CoinsEarned = 0,
+		RobuxSpent = 0, -- only ever by StatsService.Spent
 		-- Rank rather than name, so comparisons stay cheap and ordering is
 		-- safe if rarity names are ever reworded.
 		BestRarityRank = 0,
@@ -65,10 +66,11 @@ DataSchema.Default = {
 		HighestPower = 0,
 	},
 
+	-- See QuestService.
 	Quests = {
-		Active = {},
-		Completed = {},
-		LastRefreshDay = 0,
+		Day = 0,
+		Count = {},
+		Taken = {},
 	},
 
 	Daily = {
@@ -132,6 +134,8 @@ DataSchema.Default = {
 		-- Receipt ids already granted, newest last. Capped — see
 		-- MaxProcessedReceipts — because this list would otherwise grow forever.
 		ProcessedReceipts = {},
+		-- Gamepasses, by key, whose price is already in Stats.RobuxSpent.
+		Counted = {},
 	},
 
 	Tutorial = {

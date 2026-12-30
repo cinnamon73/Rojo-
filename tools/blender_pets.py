@@ -966,9 +966,64 @@ def Axolotl():
     for s in (-1, 1): star(T((s * .2, -1.6, 1.06)) @ R(0, 0, s * -82), .15, GOLD_L, WHITE, .06)
 
 
+def Kitsune():
+    """Only for the two owners. A nine-tailed king made of moonlight and gold, a flame on every tail."""
+    W, WL, V1, V2, V3, IN = rgb(226, 222, 250), WHITE, rgb(122, 58, 226), rgb(186, 104, 255), rgb(255, 110, 214), rgb(52, 32, 112)
+    g.BRIGHT.update((V2, V3))
+    # Body, with a gold breastplate and a gem in it.
+    on("Body"); blob((0, -.3, 1.36), (.78, 1.12, .7), W, WL); blob((0, .4, 1.3), (.66, .56, .7), WL, WHITE)
+    for i, (x, z, h) in enumerate(((0, 1.5, .9), (-.34, 1.56, .72), (.34, 1.56, .72))): cone((x, .72, z), (x * 1.1, 1.02, z - h), .26, WL, W, 5, .08)
+    stack([(1.86, .66, 1.0, -.3, .3), (2.04, .6, .94, -.26, .28)], GOLD, .045, None, GOLD_L)
+    hull([(x, y, z) for x, z in ((0, 1.96), (.27, 1.72), (0, 1.36), (-.27, 1.72)) for y in (.9, 1.1)], GOLD, .03, None, GOLD_L); hull([(x, .98, z) for x, z in ((0, 1.88), (.18, 1.71), (0, 1.47), (-.18, 1.71))] + [(0, 1.22, 1.7)], CYAN, .008, None, WHITE)
+    for s in (-1, 1):
+        # A saddle of gold over the shoulders, and marks along its sides.
+        hull([(s * x, y, z) for x, y, z in ((.3, .3, 2.04), (.3, -.3, 2.06), (.84, .24, 1.66), (.84, -.24, 1.66), (.88, 0, 1.4))], GOLD, .05, None, GOLD_L); oval(T((s * .87, .0, 1.66)) @ R(0, 0, -s * 90), .12, .15, -.05, .06, V3, 6, .01)
+        for y, z, k in ((-.52, 1.52, .3), (-.86, 1.46, .24)): hull([(s * .72, y + a, z + b) for a, b in ((-.06, k), (.1, k * .3), (.06, -k), (-.1, -k * .3))] + [(s * .83, y, z)], V1, .01, None, V2)
+    on("Head", (0, .5, 1.95)); blob((0, .72, 2.64), (1.0, .84, .84), W, WL)
+    for s in (-1, 1):
+        blob((s * .44, 1.02, 2.3), (.42, .44, .34), WL, WHITE); cone((s * .92, .8, 2.3), (s * 1.34, .5, 2.06), .24, WL, W, 5, .06)
+        cone((s * .6, .56, 3.16), (s * .98, .34, 4.36), .37, W, WL, 5, .1); cone((s * .61, .72, 3.2), (s * .92, .52, 4.02), .22, V1, V3, 5, .08); cone((s * .9, .38, 4.0), (s * 1.0, .32, 4.5), .17, V2, V3, 5, .05)
+        # Red-carpet eye paint, as foxes of this kind wear.
+        hull([(s * x, y, z) for x, y, z in ((.66, 1.36, 2.86), (.98, 1.02, 3.1), (.94, 1.08, 2.94), (.7, 1.38, 2.72), (.8, 1.1, 2.84))], V3, .012); oval(T((s * .66, 1.36, 2.38)) @ R(0, 0, -s * 36), .15, .05, -.05, .06, V2, 6, .005)
+    hull([(a * x, y, z) for a in (-1, 1) for x, y, z in ((.34, 1.25, 2.16), (.34, 1.25, 2.54), (.12, 1.88, 2.3), (.12, 1.84, 2.44))], WL, .05, None, WHITE); blob((0, 1.88, 2.45), (.14, .11, .11), INK, None, None, 7, .02); smile(.2, 1.72, 2.24, .07)
+    eyes(.46, 1.44, 2.74, .25, 18, GOLD_L, True, 1.12); brows(.46, 1.48, 3.1, .42, GOLD, 16, 18, .1)
+    hull([(x, y, z) for x, z in ((0, 3.3), (.12, 3.08), (0, 2.84), (-.12, 3.08)) for y in (1.36, 1.6 )], V1, .01, None, V3)
+    # The crown.
+    stack([(3.34, .5, 1.16, .32, .18), (3.54, .55, 1.2, .28, .2)], GOLD, .03, None, GOLD_L); stack([(3.5, .46, 1.1, .38, .16), (3.72, .3, .94, .54, .1)], IN, .04, None, V1)
+    for x, y, h, c in ((-.5, 1.06, .52, V3), (0, 1.2, .84, CYAN), (.5, 1.06, .52, V3), (-.52, .4, .46, V3), (.52, .4, .46, V3), (0, .3, .5, CYAN)):
+        cone((x, y, 3.5), (x * 1.16, y + (y - .75) * .16, 3.5 + h), .17, GOLD, GOLD_L, 4, .1, .015); blob((x * 1.17, y + (y - .75) * .17, 3.56 + h), (.1, .1, .11), c, WHITE, None, 6, .01)
+    oval(T((0, 1.2, 3.46)), .12, .12, -.05, .06, CYAN, 6, .01)
+    # The halo: a ring with rays, turning by itself.
+    c = (0, -.12, 2.72); on("Halo", c); n = 20; m0 = T(c)
+    for i in range(n):
+        a, b = math.tau * i / n, math.tau * (i + 1) / n; hull([(math.sin(q) * r, y, math.cos(q) * r) for q in (a, b) for r in (1.62, 1.78) for y in (-.06, .06)], GOLD, .006, m0, GOLD_L)
+    for i in range(12):
+        m = m0 @ R(0, 30 * i, 0); l = .62 if i % 3 == 0 else .32; hull([(x, y, z) for x, z in ((0, 1.74), (.13, 1.9), (0, 1.8 + l), (-.13, 1.9)) for y in (-.05, .05)], GOLD if i % 3 else CYAN, .008, m, GOLD_L if i % 3 else WHITE)
+    paws(.42, (.42, -.86), 1.02, .32, W, IN)
+    # Nine tails in a fan. Each sways on its own.
+    for i in range(9):
+        q = math.radians(-76 + 19 * i); k = 1 - .08 * abs(i - 4) / 4; back = -.35 * math.cos(q); r0 = V((math.sin(q) * .24, -1.12 - .05 * (i % 2), 1.36)); on("Fan%d" % (i + 1), tuple(r0))
+        d = V((math.sin(q), -.62 - .14 * (i % 2), math.cos(q) * .95 + .18)).normalized(); side = V((math.cos(q), 0, -math.sin(q))) * (1 if i > 4 else -1 if i < 4 else 0)
+        p = [r0 + d * a * k + side * o + V((0, b, 0)) for a, o, b in ((0, 0, 0), (.6, -.05, -.1), (1.2, -.1, -.14), (1.75, -.1, -.08), (2.25, -.02, .06), (2.7, .13, .26), (3.05, .33, .5))]
+        for (a, b), (w, w2), col, top in zip(zip(p, p[1:]), ((.17, .4), (.4, .62), (.62, .7), (.7, .62), (.62, .48), (.48, .34)), (W, W, V2, V2, V1, V1), (WL, WL, WL, V3, V3, V2)):
+            z = (b - a).normalized(); x = z.cross(V((0, 1, 0))).normalized(); y = z.cross(x); e = z * .03; hull([o + x * math.cos(math.tau * j / 9) * r * .5 + y * math.sin(math.tau * j / 9) * r * .5 for o, r in ((a - e, w), (b + e, w2)) for j in range(9)], col, .012, None, top)
+        for j in range(5):
+            # Tufts where the white runs into the colour.
+            t = math.tau * j / 5 + .3; z = (p[3] - p[2]).normalized(); x = z.cross(V((0, 1, 0))).normalized(); y = z.cross(x); o = (x * math.cos(t) + y * math.sin(t)); cone(tuple(p[2] + o * .23 - z * .1), tuple(p[2] + o * .36 + z * .5), .17, W, WL, 4, .06, .008)
+        # The flame grows out of the end of the tail, on along the same curve, wrapped round it.
+        c, l = (CYAN, WHITE) if i % 2 == 0 else (GOLD, GOLD_L); z0 = (p[6] - p[5]).normalized(); z1 = (z0 + V((0, 0, .55))).normalized(); z2 = (z1 + V((0, 0, .7))).normalized(); h = .92 if i % 2 == 0 else .76
+        t = [p[6] - z0 * .16]; t.append(t[0] + z0 * h * .3); t.append(t[1] + z1 * h * .4); t.append(t[2] + z2 * h * .55)
+        for a, b, w, w2 in ((t[0], t[1], .4, .5), (t[1], t[2], .5, .34), (t[2], t[3], .34, .02)):
+            z = (b - a).normalized(); x = z.cross(V((0, 1, 0))).normalized(); y = z.cross(x); e = z * .03; hull([o + x * math.cos(math.tau * j / 8) * r * .5 + y * math.sin(math.tau * j / 8) * r * .5 for o, r in ((a - e, w), (b + e, w2)) for j in range(8)], c, .01, None, l)
+        x = z0.cross(V((0, 1, 0))).normalized(); y = z0.cross(x)
+        for j in range(5):
+            # Licks of it lying back over the fur.
+            q = math.tau * j / 5; o = x * math.cos(q) + y * math.sin(q); cone(tuple(t[0] + o * .15 + z0 * .1), tuple(t[0] + o * .27 - z0 * .3), .11, c, l, 4, .05, .006)
+
+
 ALL = (Fox, Penguin, Bat, Toadstool, Owl, Gloop, Piglet, Yeti, Golem, Dragon, Phoenix, Moon, Rooster, Lion, Sun, Hedgehog, Stag, Ghost, Scarab,
        Frog, Boar, Beaver, Squirrel, Bear, Treant, Spider, Rat, Crow, Skull, Imp, Cat, Pumpkin, Mummy, Gargoyle, Werewolf, Cerberus,
-       Gecko, Cactus, Crab, Bee, Meerkat, Cobra, Tortoise, Monkey, Sunflower, Camel, Elephant, Griffin, Jackpot, Axolotl, ForestEgg, MoonEgg, SunEgg)
+       Gecko, Cactus, Crab, Bee, Meerkat, Cobra, Tortoise, Monkey, Sunflower, Camel, Elephant, Griffin, Jackpot, Axolotl, Kitsune, ForestEgg, MoonEgg, SunEgg)
 
 
 def pack(data, path):

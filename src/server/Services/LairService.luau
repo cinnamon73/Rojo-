@@ -19,6 +19,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
+local RunPhase = require(Modules.RunPhase)
 local Config = ReplicatedStorage:WaitForChild("Config")
 
 local LairConfig = require(Config.LairConfig)
@@ -28,6 +29,7 @@ local WaveConfig = require(Config.WaveConfig)
 local EnemyService = require(script.Parent.EnemyService)
 local HurtService = require(script.Parent.HurtService)
 local LoadoutService = require(script.Parent.LoadoutService)
+local QuestService = require(script.Parent.QuestService)
 
 local log = Logger.new("LairService")
 
@@ -67,7 +69,7 @@ end
 --[[ How many living players there are, how many are inside, and one within reach of a point. ]]
 local function count(lair: LairConfig.Lair, near: Vector3): (number, number, Player?)
 	local all, inside, taker = 0, 0, nil
-	for _, player in ipairs(Players:GetPlayers()) do
+	for _, player in ipairs(RunPhase.Playing()) do
 		all += 1
 		local character = player.Character
 		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -94,7 +96,7 @@ local function nextLair(): LairConfig.Lair?
 end
 
 local function open(lair: LairConfig.Lair)
-	local team = #Players:GetPlayers()
+	local team = #RunPhase.Playing()
 	local health = WaveConfig.HealthMultiplier(waveNow, team)
 	local place = { Id = lair.Id, Centre = lair.Centre, Radius = lair.Radius, Leash = lair.Leash }
 	local function spawn(kind: string, at: Vector3, share: number): any
@@ -196,6 +198,7 @@ local function step(now: number)
 		if state.Phase == "Relic" then
 			if taker then
 				LoadoutService.GiveRelic(lair.Relic)
+				QuestService.CountAll("Relic")
 				close(taker.Name .. " took the " .. lair.Relic)
 			end
 		elseif EnemyService.Get(state.Boss.Id) ~= state.Boss then

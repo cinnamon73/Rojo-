@@ -108,6 +108,12 @@ local function turned(name: string, now: number, step: number, go: number, act: 
 		return CFrame.Angles(math.sin(now * 1.7) * 0.05 - act * 0.35 + math.sin(step * 2) * 0.05 * go, math.sin(now * 0.8) * 0.12 * (1 - go), math.sin(now * 1.1) * 0.05)
 	elseif name == "Tail" then
 		return CFrame.Angles(math.sin(now * 2.3) * 0.08, math.sin(now * (3 + go * 6)) * 0.28, 0)
+	elseif string.sub(name, 1, 3) == "Fan" then
+		-- One of nine tails, each a beat behind the one before. They spread when it fires.
+		local place = (tonumber(string.sub(name, 4)) or 5) - 5
+		return CFrame.Angles(math.sin(now * 1.7 + place * 0.8) * 0.09 + go * 0.22, 0, math.sin(now * 1.3 + place * 0.6) * 0.07 - act * place * 0.07)
+	elseif name == "Halo" then
+		return CFrame.Angles(0, 0, now * (0.5 + act * 4))
 	elseif name == "Jaw" then
 		return CFrame.Angles(-math.max(act * 0.5, math.max(math.sin(now * 0.9) - 0.85, 0) * 2), 0, 0)
 	end
@@ -182,7 +188,7 @@ local function dress(owner: Player)
 		-- The trail its owner has bought and put on, or else a wisp of its own colour when it dashes.
 		local bought = ShopConfig.Cosmetics[owner:GetAttribute("Trail") or ""]
 		local streak: Trail? = nil
-		local fancy = if body and bought then CosmeticController.Streak(bought, body, 1.15 * scale, Vector3.zero) else nil
+		local fancy = if body and bought then CosmeticController.Streak(bought, body, (if bought.Grand then 0.7 else 1.15) * scale, Vector3.zero) else nil
 		if body and not fancy then
 			local top, bottom = Instance.new("Attachment"), Instance.new("Attachment")
 			top.Position, bottom.Position = Vector3.new(0, 0.55 * scale, 0), Vector3.new(0, -0.55 * scale, 0)
@@ -684,6 +690,215 @@ draw.Meteor = function(body, payload)
 		throw(shot.Pos + Vector3.new(-26, 80, -34), shot.Pos, nil, shot.Wait, PetConfig.MeteorSeconds, 0, 3.4, body.Pet.Color)
 	end
 	VFX.GroundRing(body.Position, body.Pet.Color, 5, 0.5)
+end
+
+--[[
+	Nine Souls. A nine-pointed star of light opens high over a crowd, with its shadow on the
+	ground under it. A ghost fox leaps out of each point, goes through someone, and runs
+	round the crowd with the others, higher and higher, until the star drops down through
+	all of them as a pillar of light.
+]]
+local SPIRITS = { Color3.fromRGB(40, 190, 255), Color3.fromRGB(255, 184, 44), Color3.fromRGB(172, 60, 255) }
+local SKY = 26 -- how high it opens
+type Soul = { Model: Model, Pieces: { Piece }, Color: Color3, From: Vector3, At: number, Shot: any, Hit: boolean, Turn: number, Last: Vector3, Look: Vector3, Trail: Trail }
+
+local function light(parent: Instance, size: Vector3, color: Color3, clear: number, shape: Enum.PartType?): Part
+	local part = Instance.new("Part")
+	part.Shape = shape or Enum.PartType.Block
+	part.Size, part.Color, part.Transparency, part.Material = size, color, clear, Enum.Material.Neon
+	part.Anchored = true
+	part.CanCollide, part.CanQuery, part.CanTouch, part.CastShadow = false, false, false, false
+	part.Parent = parent
+	return part
+end
+
+--[[ A flat ring, or a star with as many points as count if it skips some, in places of its own round the middle. ]]
+local function wheel(parent: Instance, radius: number, count: number, skip: number, thick: number, color: Color3, clear: number): { { Part: Part, Rest: CFrame } }
+	local list = {}
+	for i = 0, count - 1 do
+		local a, b = i / count * 2 * math.pi, (i + skip) / count * 2 * math.pi
+		local from, to = Vector3.new(math.cos(a), 0, math.sin(a)) * radius, Vector3.new(math.cos(b), 0, math.sin(b)) * radius
+		table.insert(list, { Part = light(parent, Vector3.new(thick, thick * 0.5, (to - from).Magnitude + thick * 0.4), color, clear), Rest = CFrame.lookAt((from + to) / 2, to) })
+	end
+	return list
+end
+
+draw.Souls = function(body, payload)
+	local middle, radius = payload.Pos, payload.Radius
+	local floor = middle + Vector3.new(0, 0.7, 0)
+	local began = os.clock()
+	local finale = PetConfig.SoulsFinale
+	local folder = Instance.new("Folder")
+	folder.Name = "NineSouls"
+	folder.Parent = Workspace
+	Debris:AddItem(folder, finale + 2)
+	local root = body.Model.PrimaryPart :: BasePart
+	local gold, pale = Color3.fromRGB(255, 176, 36), Color3.fromRGB(255, 226, 150)
+
+	-- What turns: the outer rim, the star in it, and a small ring going the other way.
+	local wheels = {
+		{ List = wheel(folder, radius, 36, 1, 0.7, gold, 0), Spin = 0.7, High = 1 },
+		{ List = wheel(folder, radius * 0.97, 9, 4, 0.45, pale, 0.05), Spin = 0.7, High = 1 },
+		{ List = wheel(folder, radius * 0.56, 24, 1, 0.5, SPIRITS[1], 0), Spin = -1.6, High = 1 },
+		{ List = wheel(folder, radius * 1.18, 27, 1, 0.3, SPIRITS[3], 0.1), Spin = -0.9, High = 1 },
+		{ List = wheel(folder, radius, 30, 1, 0.35, gold, 0.35), Spin = 0.7, High = 0 },
+		{ List = wheel(folder, radius * 0.97, 9, 4, 0.25, SPIRITS[1], 0.5), Spin = 0.7, High = 0 },
+	}
+	VFX.Sound("Cast", root, { 0.55, 1 })
+	VFX.GroundRing(floor, gold, radius * 1.2, 0.6)
+
+	local souls: { Soul } = {}
+	for i, shot in ipairs(payload.Shots) do
+		-- Ghosts of itself, with three tails each and no halo.
+		local model, whole = PetController.Copy("Kitsune", 0.95)
+		if model then
+			local list: { Piece } = {}
+			for _, piece in ipairs(whole) do
+				if piece.Name == "Halo" or string.match(piece.Name, "^Fan[124689]$") then
+					piece.Part:Destroy()
+				else
+					table.insert(list, piece)
+				end
+			end
+			local color = SPIRITS[(i - 1) % #SPIRITS + 1]
+			for _, piece in ipairs(list) do
+				piece.Part.Material = Enum.Material.Neon
+				piece.Part.Color = color:Lerp(Color3.new(1, 1, 1), 0.1)
+				piece.Part.Transparency = 0.15
+				piece.Part.CastShadow = false
+			end
+			local ribs = (model:FindFirstChild("Body") or list[1].Part) :: BasePart
+			local top, bottom = Instance.new("Attachment"), Instance.new("Attachment")
+			top.Position, bottom.Position = Vector3.new(0, 0.75, 0.6), Vector3.new(0, -0.75, 0.6)
+			top.Parent, bottom.Parent = ribs, ribs
+			local trail = Instance.new("Trail")
+			trail.Attachment0, trail.Attachment1 = top, bottom
+			trail.Color = ColorSequence.new(color:Lerp(Color3.new(1, 1, 1), 0.35), color)
+			trail.Brightness, trail.LightEmission, trail.LightInfluence = 1.2, 0.25, 0
+			trail.Lifetime, trail.FaceCamera = 0.55, true
+			trail.Transparency, trail.WidthScale = NumberSequence.new(0.1, 1), NumberSequence.new(1, 0)
+			trail.Parent = ribs
+			local glow = Instance.new("PointLight")
+			glow.Color, glow.Range, glow.Brightness, glow.Shadows = color, 12, 1.2, false
+			glow.Parent = ribs
+			local turn = i / #payload.Shots * 2 * math.pi
+			local from = middle + Vector3.new(math.cos(turn) * radius * 0.9, SKY, math.sin(turn) * radius * 0.9)
+			table.insert(souls, { Model = model, Pieces = list, Color = color, From = from, At = shot.Wait, Shot = shot, Hit = false, Turn = turn, Last = from, Look = -Vector3.yAxis, Trail = trail })
+		end
+	end
+
+	task.spawn(function()
+		local movers: { BasePart }, spots: { CFrame } = {}, {}
+		while folder.Parent do
+			local now = os.clock()
+			local t = now - began
+			if t >= finale then
+				break
+			end
+			table.clear(movers)
+			table.clear(spots)
+			if t < 1 and body.Model.Parent then
+				body.Face, body.FaceUntil, body.ActAt = middle, now + 0.4, now - 0.15
+			end
+			-- It opens with a snap, and drops at the very end.
+			local open = math.min(t / (PetConfig.SoulsOpen * 0.8), 1)
+			open = 1 - (1 - open) ^ 3
+			local drop = math.clamp((t - (finale - 0.16)) / 0.16, 0, 1)
+			for _, ring in ipairs(wheels) do
+				local at = CFrame.new(floor + Vector3.new(0, ring.High * SKY * (1 - drop * drop), 0)) * CFrame.Angles(0, ring.Spin * t * (1 + t * 0.7) + (1 - open) * 3, 0)
+				for _, bit in ipairs(ring.List) do
+					table.insert(movers, bit.Part)
+					table.insert(spots, at * (bit.Rest.Rotation + bit.Rest.Position * open))
+				end
+			end
+			for _, soul in ipairs(souls) do
+				local since = t - soul.At
+				if since >= 0 then
+					if not soul.Model.Parent then
+						soul.Model.Parent = folder
+						VFX.Sound("Leap", root, { 1.3 + soul.Turn * 0.08, 0.4 })
+					end
+					local prey = (not soul.Hit and HordeController.CentreOf(soul.Shot.Id)) or soul.Shot.Pos
+					local spot: Vector3
+					if since < PetConfig.SoulsDive then
+						soul.Shot.Pos = prey
+						local k = since / PetConfig.SoulsDive
+						-- Out and over, then down on them.
+						local out = soul.From + Vector3.new(math.cos(soul.Turn), 0.5, math.sin(soul.Turn)) * 9
+						spot = soul.From:Lerp(out, k):Lerp(out:Lerp(prey, k), k)
+					else
+						if not soul.Hit then
+							soul.Hit = true
+							VFX.Burst(prey, soul.Color, 1.3)
+							VFX.GroundRing(Vector3.new(prey.X, floor.Y, prey.Z), soul.Color, 6, 0.4)
+							VFX.Sound("Thud", root, { 1.4, 0.35 })
+						end
+						-- Round and round the crowd, climbing, and into the middle for the end.
+						local k = math.clamp((since - PetConfig.SoulsDive) / (finale - soul.At - PetConfig.SoulsDive), 0, 1)
+						local angle = soul.Turn + t * 5.5
+						local wide = radius * 0.85 * (1 - k ^ 5)
+						local lap = middle + Vector3.new(math.cos(angle) * wide, 2.5 + k * k * (SKY - 5), math.sin(angle) * wide)
+						spot = prey:Lerp(lap, math.min((since - PetConfig.SoulsDive) / 0.3, 1))
+					end
+					local step = spot - soul.Last
+					if step.Magnitude > 0.05 then
+						soul.Look = soul.Look:Lerp(step.Unit, 0.4)
+					end
+					soul.Last = spot
+					local up = if math.abs(soul.Look.Unit.Y) > 0.98 then Vector3.xAxis else Vector3.yAxis
+					local at = CFrame.lookAt(spot, spot + soul.Look, up) * CFrame.new(0, -1.5, 0)
+					PetController.Pose("Kitsune", soul.Pieces, at, now, now * 22 + soul.Turn, 1, 0, movers, spots)
+				end
+			end
+			Workspace:BulkMoveTo(movers, spots, Enum.BulkMoveMode.FireCFrameChanged)
+			RunService.RenderStepped:Wait()
+		end
+		if not folder.Parent then
+			return
+		end
+
+		-- Down it comes.
+		for _, soul in ipairs(souls) do
+			soul.Model:Destroy()
+		end
+		VFX.Blast(floor, radius, gold)
+		VFX.GroundRing(floor, SPIRITS[1], radius * 1.7, 0.7)
+		VFX.GroundRing(floor + Vector3.new(0, 0.2, 0), gold, radius * 1.25, 0.5)
+		VFX.Sound("Slam", root, { 0.65, 1 })
+		VFX.Sound("LevelUp", root, { 0.6, 0.5 })
+		for _, ring in ipairs(wheels) do
+			for _, bit in ipairs(ring.List) do
+				local part = bit.Part
+				local away = part.Position - floor
+				TweenService:Create(part, TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { CFrame = part.CFrame + Vector3.new(away.X, 0, away.Z) * 0.45, Transparency = 1 }):Play()
+			end
+		end
+		for i, layer in ipairs({ { 0.2, Color3.fromRGB(255, 250, 226), 0.05 }, { 0.42, SPIRITS[1], 0.55 }, { 0.68, gold, 0.75 } }) do
+			local tall = 90
+			local pillar = light(folder, Vector3.new(tall, 1, 1), layer[2] :: Color3, layer[3] :: number, Enum.PartType.Cylinder)
+			pillar.CFrame = CFrame.new(floor + Vector3.new(0, tall / 2, 0)) * CFrame.Angles(0, 0, math.rad(90))
+			local wide = radius * 2 * (layer[1] :: number)
+			TweenService:Create(pillar, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = Vector3.new(tall, wide, wide) }):Play()
+			task.delay(0.2 + i * 0.05, function()
+				TweenService:Create(pillar, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Size = Vector3.new(tall, 0.1, 0.1), Transparency = 1 }):Play()
+			end)
+		end
+		local pin = light(folder, Vector3.new(radius, 0.2, radius), gold, 1)
+		pin.CFrame = CFrame.new(floor)
+		for _, color in ipairs(SPIRITS) do
+			local stars = Instance.new("ParticleEmitter")
+			stars.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+			stars.Color = ColorSequence.new(color:Lerp(Color3.new(1, 1, 1), 0.4), color)
+			stars.LightEmission, stars.LightInfluence, stars.Brightness = 0.5, 0, 1.8
+			stars.Lifetime, stars.Speed, stars.Drag = NumberRange.new(0.7, 1.5), NumberRange.new(14, 40), 2.5
+			stars.EmissionDirection, stars.SpreadAngle = Enum.NormalId.Top, Vector2.new(38, 38)
+			stars.Size = NumberSequence.new(1.3, 0)
+			stars.Rotation, stars.RotSpeed = NumberRange.new(0, 360), NumberRange.new(-200, 200)
+			stars.Rate = 0
+			stars.Parent = pin
+			stars:Emit(26)
+		end
+	end)
 end
 
 draw.Bomb = function(body, payload, from)
