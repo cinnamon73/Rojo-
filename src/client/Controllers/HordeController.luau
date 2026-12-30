@@ -82,7 +82,7 @@ local bodies: { [number]: Body } = {}
 local corpses: { Body } = {}
 local spare: { [string]: { Body } } = {}
 
-type Crystal = { Part: BasePart, Home: Vector3, Seed: number, Taker: Player?, TakenAt: number, GoneAt: number? }
+type Crystal = { Part: BasePart, Home: Vector3, Seed: number, Taker: Player?, TakenAt: number, GoneAt: number?, Pet: BasePart? }
 local crystals: { [number]: Crystal } = {}
 local taken: { Crystal } = {}
 local spareCrystals: { BasePart } = {}
@@ -661,6 +661,12 @@ local function fadeCrystal(id: number, seconds: number)
 	end
 end
 
+-- PetController answers which of someone's pets is near a spot.
+local petNear: ((number, Vector3) -> BasePart?)? = nil
+function HordeController.SetPetNear(find: (number, Vector3) -> BasePart?)
+	petNear = find
+end
+
 local function takeCrystal(id: number, userId: number)
 	local crystal = crystals[id]
 	if not crystal then
@@ -668,6 +674,9 @@ local function takeCrystal(id: number, userId: number)
 	end
 	crystals[id] = nil
 	crystal.Taker = Players:GetPlayerByUserId(userId)
+	-- To its owner if they are close, or else it was their pet.
+	local theirs = crystal.Taker and crystal.Taker.Character and crystal.Taker.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	crystal.Pet = if petNear and theirs and (theirs.Position - crystal.Home).Magnitude > 25 then petNear(userId, crystal.Home) else nil
 	crystal.TakenAt = os.clock()
 	crystal.Part.Transparency = 0
 	crystal.Home = crystal.Part.Position
@@ -770,8 +779,8 @@ local function step(dt: number)
 		local crystal = taken[i]
 		local t = (now - crystal.TakenAt) / 0.28
 		local character = crystal.Taker and crystal.Taker.Character
-		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if t >= 1 or not root then
+		local root = crystal.Pet or character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if t >= 1 or not root or not root.Parent then
 			table.remove(taken, i)
 			crystal.Part.Parent = nil
 			table.insert(spareCrystals, crystal.Part)
@@ -868,6 +877,15 @@ end
 function HordeController.CentreOf(id: number): Vector3?
 	local body = bodies[id]
 	return if body then body.Position + Vector3.new(0, body.Hitbox.Size.Y / 2, 0) else nil
+end
+
+--[[ Where an enemy stands, and half how wide it is. ]]
+function HordeController.StandOf(id: number): (Vector3?, number)
+	local body = bodies[id]
+	if not body then
+		return nil, 0
+	end
+	return body.Position, math.max(body.Hitbox.Size.X, body.Hitbox.Size.Z) / 2
 end
 
 --[[ Calls back with every enemy and every crystal on the ground, for the map. ]]

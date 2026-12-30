@@ -2,8 +2,8 @@
 --[[
 	CrystalService — what enemies leave behind, and who has reached it.
 
-	Every kill drops a crystal. A player within pickup range takes it and the
-	whole team gains the experience. One left lying for two minutes flickers and goes. The server decides who reached what; clients
+	Every kill drops a crystal. A player within pickup range takes it, or one of their pets
+	does, and the whole team gains the experience. One left lying for two minutes flickers and goes. The server decides who reached what; clients
 	only draw them.
 ]]
 
@@ -80,6 +80,24 @@ local function take(crystal: Crystal, player: Player?)
 	EnemyService.PushEvent(EnemyNet.Op.Take, crystal.Id, if player then player.UserId else 0)
 end
 
+--[[ The nearest crystal on the ground. ]]
+function CrystalService.Nearest(from: Vector3, reach: number): Crystal?
+	local best, nearest = nil, reach
+	for _, crystal in pairs(crystals) do
+		local distance = (crystal.Position - from).Magnitude
+		if distance < nearest then
+			best, nearest = crystal, distance
+		end
+	end
+	return best
+end
+
+-- PetService says where the pets are; it needs this service, so not the other way round.
+local gatherers: (() -> { { Player: Player, Position: Vector3 } })? = nil
+function CrystalService.SetGatherers(list: () -> { { Player: Player, Position: Vector3 } })
+	gatherers = list
+end
+
 --[[ With the King's Crown, what falls near any of the team is worth more. ]]
 local function crowned(position: Vector3): number
 	if LoadoutService.HasRelic("Crown") then
@@ -128,6 +146,14 @@ local function step()
 					gained += crystal.Value
 					take(crystal, player)
 				end
+			end
+		end
+	end
+	for _, pet in ipairs(if gatherers then gatherers() else {}) do
+		for _, crystal in pairs(table.clone(crystals)) do
+			if (crystal.Position - pet.Position).Magnitude <= WaveConfig.PetPickupRadius then
+				gained += crystal.Value
+				take(crystal, pet.Player)
 			end
 		end
 	end

@@ -34,21 +34,42 @@ local DownController = require(script.Parent.DownController)
 
 local ViewModelController = {}
 
--- Where each gun's grip sits: right, up, back from the eye. Filled in this
--- order, so the two sides stay even. The first two are in your hands.
-type Mount = { At: Vector3, Side: number, Hand: string?, Lean: number }
-local MOUNTS: { Mount } = {
-	{ At = Vector3.new(0.34, -0.44, -0.80), Side = 1, Hand = "HandRight", Lean = 0 },
-	{ At = Vector3.new(-0.34, -0.44, -0.80), Side = -1, Hand = "HandLeft", Lean = 0 },
-	{ At = Vector3.new(0.66, -0.50, -0.86), Side = 1, Hand = nil, Lean = 8 },
-	{ At = Vector3.new(-0.66, -0.50, -0.86), Side = -1, Hand = nil, Lean = 8 },
-	{ At = Vector3.new(0.98, -0.44, -0.94), Side = 1, Hand = nil, Lean = 16 },
-	{ At = Vector3.new(-0.98, -0.44, -0.94), Side = -1, Hand = nil, Lean = 16 },
-	{ At = Vector3.new(1.30, -0.30, -1.04), Side = 1, Hand = nil, Lean = 24 },
-	{ At = Vector3.new(-1.30, -0.30, -1.04), Side = -1, Hand = nil, Lean = 24 },
+-- Where each gun's grip sits: right, up, back from the eye, for the right side; the left
+-- is its mirror. Guns fill the two sides in turn, from the middle out, and the first two
+-- are in your hands, the rest in the hands of metal arms. There is one arrangement for each number of guns a side. The outer
+-- ones turn away like a hand of cards: side by side and all straight ahead, each would be
+-- seen from its flank, lying across the next.
+type Mount = { At: Vector3, Side: number, Hand: string, Robot: boolean, Lean: number, Yaw: number, Size: number }
+type Place = { At: Vector3, Lean: number, Yaw: number, Size: number }
+local FANS: { { Place } } = {
+	{
+		{ At = Vector3.new(0.34, -0.44, -0.80), Lean = 0, Yaw = -2, Size = 1 },
+	},
+	{
+		{ At = Vector3.new(0.33, -0.45, -0.80), Lean = 0, Yaw = -2, Size = 0.90 },
+		{ At = Vector3.new(0.93, -0.46, -0.94), Lean = 7, Yaw = 14, Size = 0.84 },
+	},
+	{
+		{ At = Vector3.new(0.32, -0.47, -0.82), Lean = 0, Yaw = -2, Size = 0.80 },
+		{ At = Vector3.new(0.81, -0.50, -0.95), Lean = 6, Yaw = 11, Size = 0.72 },
+		{ At = Vector3.new(1.25, -0.38, -1.04), Lean = 13, Yaw = 23, Size = 0.68 },
+	},
+	{
+		{ At = Vector3.new(0.31, -0.49, -0.84), Lean = 0, Yaw = -2, Size = 0.72 },
+		{ At = Vector3.new(0.73, -0.53, -0.97), Lean = 5, Yaw = 9, Size = 0.63 },
+		{ At = Vector3.new(1.08, -0.45, -1.05), Lean = 11, Yaw = 19, Size = 0.59 },
+		{ At = Vector3.new(1.40, -0.27, -1.13), Lean = 18, Yaw = 29, Size = 0.56 },
+	},
 }
--- Each gun past the second makes all of them this much smaller, to leave room.
-local CROWDING = 0.055
+
+local function mountOf(slot: number, rows: number): Mount
+	local side = if slot % 2 == 1 then 1 else -1
+	local place = FANS[math.clamp(rows, 1, #FANS)][math.ceil(slot / 2)]
+	return {
+		At = Vector3.new(place.At.X * side, place.At.Y, place.At.Z), Side = side, Lean = place.Lean, Yaw = place.Yaw, Size = place.Size,
+		Hand = if side > 0 then "HandRight" else "HandLeft", Robot = slot > 2,
+	}
+end
 -- Long guns are drawn smaller, or two of them hide the whole road.
 local SCALE: { [string]: number } = {
 	Pistol = 0.42, Revolver = 0.40, SMG = 0.34, Shotgun = 0.32, Rifle = 0.31, Marksman = 0.29, Launcher = 0.25,
@@ -81,7 +102,7 @@ type Gun = {
 	Id: string, Element: string?, Mount: Mount, Scale: number, Real: boolean, Pieces: { Piece },
 	Pivots: { [string]: Vector3 }, Muzzle: Vector3, Flash: BasePart,
 	DrawnAt: number, FiredAt: number, FireLength: number, Reload: number?,
-	Base: CFrame, Label: Vector3,
+	Base: CFrame, Label: Vector3, At: Vector3,
 }
 type Power = {
 	Id: string, Color: Color3, Perch: Perch, Real: boolean, Pieces: { Piece }, Item: { Piece },
@@ -160,15 +181,44 @@ local function infoOf(name: string): any
 	return if module then require(module) :: any else {}
 end
 
-local function buildGun(want: Wanted, slot: number, crowd: number, drawnAt: number): Gun
+--[[ A metal hand on a gun, and the forearm it is on, down out of view. ]]
+local function robotArm(list: { Piece }, hand: string, scale: number, side: number)
+	if not GunMeshes.Has(hand) then
+		return
+	end
+	for _, part in ipairs(GunMeshes.Robot(hand, scale)) do
+		prepare(part)
+		table.insert(list, { Part = part, Offset = part.CFrame, Group = "Hand", Full = part.Size })
+	end
+	local wrist, elbow = Vector3.new(0.36 * side, -0.62, 1.4) * scale, Vector3.new(0.95 * side, -1.9, 3.4) * scale
+	local along = CFrame.lookAt(wrist, elbow)
+	local function tube(near: number, far: number, width: number, material: string)
+		local look = GunMeshes.Materials[material]
+		local part = Instance.new("Part")
+		part.Name = "Arm"
+		part.Shape = Enum.PartType.Cylinder
+		part.Size = Vector3.new(far - near, width, width) * scale
+		part.Color, part.Material, part.Reflectance = look.Color:Lerp(Color3.new(), 0.2), look.Material, look.Reflectance
+		prepare(part)
+		table.insert(list, {
+			Part = part, Offset = along * CFrame.new(0, 0, -(near + far) / 2 * scale) * CFrame.Angles(0, math.pi / 2, 0),
+			Group = "Hand", Full = part.Size,
+		})
+	end
+	tube(0, 1.1, 0.34, "Steel")
+	tube(0.7, 0.86, 0.72, "Brass")
+	tube(0.8, 2.6, 0.58, "Iron")
+end
+
+local function buildGun(want: Wanted, slot: number, rows: number, drawnAt: number, from: Vector3?): Gun
 	local id = want.Id
 	local color = GunConfig.ColorOf(id, want.Element)
 	local body = GunConfig.BodyOf(id)
 	local info = infoOf(body)
-	local mount = MOUNTS[slot]
-	local scale = SCALE[body] * crowd * (if body ~= id then EVOLVED_SCALE else 1)
+	local mount = mountOf(slot, rows)
+	local scale = SCALE[body] * mount.Size * (if body ~= id then EVOLVED_SCALE else 1)
 	local hand = mount.Hand
-	local real = GunMeshes.Has(id) and (hand == nil or GunMeshes.Has(hand))
+	local real = GunMeshes.Has(id) and GunMeshes.Has(hand)
 
 	local list = pieces(id, scale, nil, color)
 	if #list == 0 then
@@ -178,7 +228,9 @@ local function buildGun(want: Wanted, slot: number, crowd: number, drawnAt: numb
 			CFrame.new(Vector3.new(0, info.Muzzle.Y, info.Muzzle.Z / 2) * scale)
 		))
 	end
-	if hand then
+	if mount.Robot then
+		robotArm(list, hand, scale, mount.Side)
+	else
 		for _, piece in ipairs(pieces(hand, scale, "Hand")) do
 			table.insert(list, piece)
 		end
@@ -198,7 +250,7 @@ local function buildGun(want: Wanted, slot: number, crowd: number, drawnAt: numb
 		Mount = mount, Scale = scale, Real = real, Pieces = list,
 		Pivots = info.Pivots or {}, Muzzle = info.Muzzle * scale, Flash = flash,
 		DrawnAt = drawnAt, FiredAt = -100, FireLength = 0.1, Reload = nil,
-		Base = FAR, Label = Vector3.zero,
+		Base = FAR, Label = Vector3.zero, At = from or mount.At,
 	}
 end
 
@@ -301,27 +353,27 @@ local function dropPower(power: Power)
 	clear(power.Item)
 end
 
-local crowdNow = 1
+local rowsNow = 1 -- guns a side
 
 --[[ Makes what is on screen match what is wanted, rebuilding only what differs. ]]
 local function refresh()
-	local crowd = 1 - CROWDING * math.max(#wanted - 2, 0)
-	local resized = crowd ~= crowdNow
-	crowdNow = crowd
+	local rows = math.max(math.ceil(#wanted / 2), 1)
+	local resized = rows ~= rowsNow
+	rowsNow = rows
 	for slot = math.max(#guns, #wanted), 1, -1 do
 		local gun, want = guns[slot], wanted[slot]
 		local same = gun and want and gun.Id == want.Id and gun.Element == want.Element
 		if gun and (resized or not same or (not gun.Real and GunMeshes.Has(gun.Id))) then
 			dropGun(gun)
 			if want then
-				guns[slot] = buildGun(want, slot, crowd, if same then gun.DrawnAt else clock)
+				guns[slot] = buildGun(want, slot, rows, if same then gun.DrawnAt else clock, if same then gun.At else nil)
 			else
 				table.remove(guns, slot)
 			end
 		end
 	end
 	for slot = #guns + 1, #wanted do
-		guns[slot] = buildGun(wanted[slot], slot, crowd, clock)
+		guns[slot] = buildGun(wanted[slot], slot, rows, clock)
 	end
 	for slot, gun in ipairs(guns) do
 		hangCharms(gun, slot)
@@ -521,10 +573,13 @@ local function poseCharms(gun: Gun, eye: CFrame, alive: boolean)
 	end
 end
 
-local function poseGun(gun: Gun, eye: CFrame, drift: Vector3, spread: number, hooked: boolean, alive: boolean)
+local function poseGun(gun: Gun, eye: CFrame, drift: Vector3, spread: number, hooked: boolean, alive: boolean, dt: number)
 	local moves = GunMoves.Get(gun.Id)
 	local mount = gun.Mount
 	local side = mount.Side
+	-- They move over to make room for a new one.
+	gun.At += (mount.At - gun.At) * (1 - math.exp(-9 * dt))
+	local place = gun.At
 
 	local tracks, t = nil, 0
 	if gun.Reload then
@@ -537,17 +592,17 @@ local function poseGun(gun: Gun, eye: CFrame, drift: Vector3, spread: number, ho
 	local low = 1 - ease((clock - gun.DrawnAt) / DRAW_SECONDS)
 	local drawn = if low > 0 then GunMoves.Part(moves.Draw, low, gun.Scale * 1.6, side) else CFrame.identity
 	-- The left hand is busy with the rope.
-	local away = if hooked and side < 0 and mount.Hand then hookOut else 0
+	local away = if hooked and side < 0 and not mount.Robot then hookOut else 0
 
-	local breathe = math.sin(clock * 1.6 + mount.At.X * 5) * 0.004
-	local at = CFrame.new(mount.At.X * spread + drift.X, mount.At.Y + drift.Y + breathe - 0.5 * away, mount.At.Z + 0.1 * away)
-		* CFrame.Angles(math.rad(1), math.rad(2 * side), math.rad(-mount.Lean * side))
+	local breathe = math.sin(clock * 1.6 + place.X * 5) * 0.004
+	local at = CFrame.new(place.X * spread + drift.X, place.Y + drift.Y + breathe - 0.5 * away, place.Z + 0.1 * away)
+		* CFrame.Angles(math.rad(1), math.rad(-mount.Yaw * side), math.rad(-mount.Lean * side))
 		* CFrame.Angles(0, -swayX * 1.2, -swayX * 1.5)
 		* drawn
 	local whole = if tracks and tracks.Gun then GunMoves.At(tracks.Gun, t, gun.Scale, side) else CFrame.identity
 	gun.Base = eye * at * whole
 	-- Steady: written on the mount, not on the kicking gun.
-	gun.Label = Vector3.new(mount.At.X * spread, mount.At.Y, mount.At.Z)
+	gun.Label = Vector3.new(place.X * spread, place.Y, place.Z)
 
 	local groups: { [string]: CFrame } = {}
 	local function groupFrame(name: string): CFrame
@@ -688,7 +743,7 @@ local function step(dt: number)
 	local zoom = math.tan(math.rad(camera.FieldOfView) / 2) / BASE_TAN
 
 	for _, gun in ipairs(guns) do
-		poseGun(gun, eye, drift, spread, hookOut > 0.03, alive)
+		poseGun(gun, eye, drift, spread, hookOut > 0.03, alive, dt)
 	end
 	for _, power in ipairs(powers) do
 		posePower(power, eye, drift, spread, zoom, alive, dt)
@@ -723,6 +778,12 @@ local function hideOwnTools(character: Model)
 			if part:IsA("BasePart") then
 				part.LocalTransparencyModifier = 1
 				part.CastShadow = false
+				-- Roblox's camera scripts show the parts of a Tool again, sometimes after this.
+				part:GetPropertyChangedSignal("LocalTransparencyModifier"):Connect(function()
+					if part.LocalTransparencyModifier < 1 then
+						part.LocalTransparencyModifier = 1
+					end
+				end)
 			end
 		end
 		tool.DescendantAdded:Connect(hidePart)

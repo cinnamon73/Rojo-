@@ -1,0 +1,539 @@
+--!strict
+--[[
+	ShopService — the coin shop, the bag, the presents for playing, the wheel, and what comes
+	of paying Robux. ShopConfig says what there is and what it costs.
+
+	It is in the profile under Shop:
+	  Items     how many of each are in the bag
+	  Ready     perks waiting for the next run
+	  Boosts    seconds left of each potion; see BoostService
+	  Deals     which of today's deals have been taken
+	  Play      seconds played today, and which presents have been taken
+	  SpunAt    when the wheel was last spun
+	  Bundle    has the starter bundle
+	Cosmetics holds the trails and auras owned, and which are on.
+
+	Clients ask for everything through ShopRequest: what to do, and to what.
+]]
+
+local MarketplaceService = game:GetService("MarketplaceService")
+local Players = game:GetService("Players")
+local PolicyService = game:GetService("PolicyService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Config = ReplicatedStorage:WaitForChild("Config")
+local DataSchema = require(ReplicatedStorage:WaitForChild("Modules").DataSchema)
+local LobbyConfig = require(Config.LobbyConfig)
+local Logger = require(ReplicatedStorage:WaitForChild("Modules").Logger)
+local MonetizationConfig = require(Config.MonetizationConfig)
+local PetConfig = require(Config.PetConfig)
+local Remotes = require(ReplicatedStorage:WaitForChild("Modules").Remotes)
+local ShopConfig = require(Config.ShopConfig)
+
+local BoostService = require(script.Parent.BoostService)
+local DataService = require(script.Parent.DataService)
+local HurtService = require(script.Parent.HurtService)
+local LoadoutService = require(script.Parent.LoadoutService)
+local NetGuard = require(script.Parent.NetGuard)
+local PassService = require(script.Parent.PassService)
+local PetService = require(script.Parent.PetService)
+local ReplicationService = require(script.Parent.ReplicationService)
+
+local log = Logger.new("ShopService")
+local random = Random.new()
+
+local ShopService = {}
+
+type Answer = { Success: boolean, Error: string?, Said: string?, Slice: number? }
+
+local runState: Instance
+local usedThisRun: { [Player]: { [string]: boolean } } = {}
+
+local function no(why: string): Answer
+	return { Success = false, Error = why }
+end
+
+local function yes(said: string?): Answer
+	return { Success = true, Said = said }
+end
+
+local function phase(): string
+	return (runState:GetAttribute("Phase") :: string?) or ""
+end
+
+local function inRun(): boolean
+	return phase() == "Wave" or phase() == "Starting"
+end
+
+local function onIsland(player: Player): boolean
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	return phase() == "Lobby" and root ~= nil and LobbyConfig.OnIsland(root.Position)
+end
+
+--========================================================================
+-- Giving
+--========================================================================
+
+local function addItem(profile: any, id: string, count: number)
+	local items = profile.Shop.Items
+	items[id] = math.min((items[id] or 0) + count, ShopConfig.MostOfOne)
+end
+
+local function take(profile: any, id: string): boolean
+	local items = profile.Shop.Items
+	local left = items[id] or 0
+	if left < 1 then
+		return false
+	end
+	items[id] = if left > 1 then left - 1 else nil
+	return true
+end
+
+local function give(player: Player, profile: any, reward: ShopConfig.Reward)
+	if reward.Coins then
+		profile.Currency.Coins += reward.Coins
+	end
+	if reward.Item then
+		addItem(profile, reward.Item, reward.Count or 1)
+	end
+	if reward.Pet then
+		PetService.Give(player, reward.Pet)
+	end
+end
+
+--[[ What everyone can see someone wearing. ]]
+local function dress(player: Player, profile: any)
+	local on = profile.Cosmetics.Equipped
+	for _, kind in ipairs({ "Trail", "Aura" }) do
+		local look = ShopConfig.Cosmetics[on[kind] or ""]
+		player:SetAttribute(kind, if look and (not look.Pass or PassService.Has(player, look.Pass)) then look.Id else nil)
+	end
+end
+
+--========================================================================
+-- Perks
+--========================================================================
+
+--[[ Puts one to work in the run that is on. ]]
+local function apply(player: Player, id: string): boolean
+	local used = usedThisRun[player] or {}
+	usedThisRun[player] = used
+	if used[id] then
+		return false
+	elseif id == "HeadStart" then
+		if not LoadoutService.GetStats(player) then
+			return false
+		end
+		LoadoutService.GrantPicks(player, 1)
+	elseif id == "Experience" then
+		if not LoadoutService.AddExperienceBonus(ShopConfig.ExperienceBoost, ShopConfig.MostExperience) then
+			return false
+		end
+	end
+	used[id] = true
+	log:Info("%s uses %s", player.Name, id)
+	return true
+end
+
+--[[ The ones they set aside for this run. Second Wind stays ready until it is needed. ]]
+local function begin(player: Player)
+	local profile = DataService.Get(player)
+	if not profile then
+		return
+	end
+	for _, id in ipairs({ "HeadStart", "Experience" }) do
+		if profile.Shop.Ready[id] and apply(player, id) then
+			profile.Shop.Ready[id] = nil
+			ReplicationService.Notify(player, ShopConfig.Items[id].Name .. " is on", "Shop")
+		end
+	end
+	ReplicationService.Push(player)
+end
+
+--[[ A blow is about to kill them. ]]
+local function secondWind(player: Player): boolean
+	local profile = DataService.Get(player)
+	local used = usedThisRun[player] or {}
+	if not profile or not profile.Shop.Ready.SecondWind or used.SecondWind or phase() ~= "Wave" then
+		return false
+	end
+	used.SecondWind = true
+	usedThisRun[player] = used
+	profile.Shop.Ready.SecondWind = nil
+	ReplicationService.Push(player)
+	ReplicationService.Notify(player, "Second Wind! You are back up", "Shop")
+	;(Remotes.Get("FXEvent") :: RemoteEvent):FireAllClients({ Kind = "SecondWind", UserId = player.UserId })
+	return true
+end
+
+--========================================================================
+-- What clients can ask for
+--========================================================================
+
+local asks: { [string]: (Player, any, any) -> Answer } = {}
+
+--[[ Pays, and hands over an item or something to wear. ]]
+local function sell(player: Player, profile: any, id: string, price: number): Answer
+	local item = ShopConfig.Items[id]
+	local look = ShopConfig.Cosmetics[id]
+	if item and (profile.Shop.Items[id] or 0) >= ShopConfig.MostOfOne then
+		return no("Your bag is full of those.")
+	elseif look and profile.Cosmetics.Owned[id] then
+		return no("You already have that one.")
+	elseif profile.Currency.Coins < price then
+		return no("Not enough coins.")
+	end
+	profile.Currency.Coins -= price
+	log:Info("%s bought %s for %d", player.Name, id, price)
+	if look then
+		profile.Cosmetics.Owned[id] = true
+		profile.Cosmetics.Equipped[look.Kind] = id
+		dress(player, profile)
+		return yes(look.Name .. " is yours, and it is on")
+	end
+	if item.Kind == "Perk" and not profile.Shop.Ready[id] then
+		profile.Shop.Ready[id] = true
+		return yes(item.Name .. " is ready for your next run")
+	end
+	addItem(profile, id, 1)
+	return yes(item.Name .. " is in your bag")
+end
+
+asks.Buy = function(player, id)
+	local profile = DataService.Get(player)
+	local thing: any = type(id) == "string" and (ShopConfig.Items[id] or ShopConfig.Cosmetics[id])
+	if not profile or not thing or not thing.Price then
+		return no("That is not for sale.")
+	elseif not onIsland(player) then
+		return no("The shop is on the island.")
+	end
+	return sell(player, profile, id, thing.Price)
+end
+
+local function today(profile: any): any
+	local day = ShopConfig.Day(os.time())
+	if profile.Shop.Deals.Day ~= day then
+		profile.Shop.Deals = { Day = day, Taken = {} }
+	end
+	return profile.Shop.Deals
+end
+
+asks.Deal = function(player, index)
+	local profile = DataService.Get(player)
+	local day = ShopConfig.Day(os.time())
+	local deal = type(index) == "number" and ShopConfig.Deals(day)[index]
+	if not profile or not deal or not onIsland(player) then
+		return no("That is not for sale.")
+	end
+	local taken = today(profile).Taken
+	if taken[deal.Id] then
+		return no("Only one of each deal a day.")
+	end
+	local answer = sell(player, profile, deal.Id, deal.Price)
+	if answer.Success then
+		taken[deal.Id] = true
+	end
+	return answer
+end
+
+asks.Use = function(player, id)
+	local profile = DataService.Get(player)
+	local item = type(id) == "string" and ShopConfig.Items[id]
+	if not profile or not item then
+		return no("You do not have that.")
+	end
+	local ready = profile.Shop.Ready
+	-- A perk set aside goes back in the bag if you press it again.
+	if item.Kind == "Perk" and ready[id] and not (inRun() and id ~= "SecondWind") then
+		ready[id] = nil
+		addItem(profile, id, 1)
+		return yes(item.Name .. " is back in your bag")
+	end
+	if (profile.Shop.Items[id] or 0) < 1 then
+		return no("You have none left.")
+	elseif item.Kind == "Boost" then
+		if not BoostService.Add(player, item.Boost :: string, ShopConfig.BoostSeconds) then
+			return no("That is running for as long as it can.")
+		end
+		take(profile, id)
+		return yes(item.Name .. " is on")
+	elseif item.Kind == "Perk" then
+		if inRun() and id ~= "SecondWind" then
+			if not apply(player, id) then
+				return no("Only one a run.")
+			end
+			take(profile, id)
+			return yes(item.Name .. " is on")
+		elseif inRun() and (usedThisRun[player] or {})[id] then
+			return no("Only one a run.")
+		end
+		take(profile, id)
+		ready[id] = true
+		return yes(item.Name .. " is ready")
+	elseif item.Kind == "Token" then
+		if not LoadoutService.Reroll(player, ShopConfig.RerollsPerRun) then
+			return no("Use it when you have level-up cards. Up to " .. ShopConfig.RerollsPerRun .. " a run.")
+		end
+		take(profile, id)
+		return yes()
+	end
+	return no("Take it to that egg on the island. It opens for free.")
+end
+
+asks.Wear = function(player, id)
+	local profile = DataService.Get(player)
+	local look = type(id) == "string" and ShopConfig.Cosmetics[id]
+	if not profile or not look then
+		return no("You do not have that.")
+	elseif look.Pass and not PassService.Has(player, look.Pass) then
+		return no("That one comes with " .. look.Pass .. ".")
+	elseif not look.Pass and not profile.Cosmetics.Owned[id] then
+		return no("You do not have that.")
+	end
+	local on = profile.Cosmetics.Equipped
+	on[look.Kind] = if on[look.Kind] == id then nil else id
+	dress(player, profile)
+	return yes()
+end
+
+--[[ Today's time and presents. Anything earned yesterday and never opened is handed over. ]]
+local function playOf(player: Player, profile: any): any
+	local play = profile.Shop.Play
+	local day = ShopConfig.Day(os.time())
+	if play.Day ~= day then
+		local late = false
+		for index, step in ipairs(ShopConfig.Playtime) do
+			if play.Seconds >= step.Minutes * 60 and not play.Taken[tostring(index)] then
+				give(player, profile, step.Reward)
+				late = true
+			end
+		end
+		play = { Day = day, Seconds = 0, Taken = {} }
+		profile.Shop.Play = play
+		ReplicationService.Push(player)
+		if late then
+			ReplicationService.Notify(player, "A new day! Yesterday's gifts were put in your bag", "Shop")
+		end
+	end
+	return play
+end
+
+asks.Claim = function(player, index)
+	local profile = DataService.Get(player)
+	local step = type(index) == "number" and ShopConfig.Playtime[index]
+	if not profile or not step then
+		return no("There is nothing to open.")
+	end
+	local play = playOf(player, profile)
+	if play.Taken[tostring(index)] then
+		return no("You already opened that one.")
+	elseif play.Seconds < step.Minutes * 60 then
+		return no("Not yet.")
+	end
+	play.Taken[tostring(index)] = true
+	give(player, profile, step.Reward)
+	return yes()
+end
+
+--[[ VIP spins come sooner, except where paying for more chances is not allowed. ]]
+local function nextSpin(player: Player, profile: any): number
+	return ShopConfig.NextSpin(profile.Shop.SpunAt, PassService.Has(player, "VIP") and player:GetAttribute("PaidRandom") == true)
+end
+
+asks.Spin = function(player)
+	local profile = DataService.Get(player)
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not profile or not root or not onIsland(player) or (root.Position - LobbyConfig.Wheel.Position).Magnitude > LobbyConfig.WheelReach then
+		return no("Walk up to the wheel first.")
+	elseif os.time() < nextSpin(player, profile) then
+		return no("Not yet.")
+	end
+	profile.Shop.SpunAt = os.time()
+	local at = random:NextNumber() * 100
+	local slice = 1
+	for index, entry in ipairs(ShopConfig.Wheel) do
+		slice = index
+		at -= entry.Odds
+		if at <= 0 then
+			break
+		end
+	end
+	local reward = ShopConfig.Wheel[slice].Reward
+	give(player, profile, reward)
+	log:Info("%s spun slice %d", player.Name, slice)
+	if reward.Pet then
+		local pet = PetConfig.Get(reward.Pet) :: PetConfig.Pet
+		task.delay(ShopConfig.SpinSeconds + 0.5, function()
+			ReplicationService.Announce(string.format("%s won %s on the wheel!", player.DisplayName, pet.Name), pet.Rarity)
+		end)
+	end
+	local answer = yes()
+	answer.Slice = slice
+	return answer
+end
+
+--========================================================================
+-- Robux
+--========================================================================
+
+--[[ Roblox calls this until it hears that the purchase was handed over, so each one is
+     written down in the profile, and only a profile that was saved counts. ]]
+local function receipt(info: any): Enum.ProductPurchaseDecision
+	local player = Players:GetPlayerByUserId(info.PlayerId)
+	local profile = player and DataService.Get(player)
+	local key, product = MonetizationConfig.GetProductById(info.ProductId)
+	if not player or not profile or not product then
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+	local done = profile.Purchases.ProcessedReceipts
+	if not table.find(done, info.PurchaseId) then
+		-- Never shown to them, so this should not happen. Roblox gives the Robux back.
+		if product.Random and player:GetAttribute("PaidRandom") == false then
+			log:Warn("%s may not buy %s", player.Name, key)
+			return Enum.ProductPurchaseDecision.NotProcessedYet
+		end
+		for _, reward in ipairs(product.Grant) do
+			give(player, profile, reward)
+		end
+		if key == "StarterBundle" then
+			profile.Shop.Bundle = true
+		end
+		table.insert(done, info.PurchaseId)
+		DataSchema.TrimReceipts(profile)
+		ReplicationService.Push(player)
+		ReplicationService.Notify(player, product.Name .. ": thank you!", "Shop")
+		log:Info("%s bought %s", player.Name, key)
+	end
+	return if DataService.Save(player) then Enum.ProductPurchaseDecision.PurchaseGranted else Enum.ProductPurchaseDecision.NotProcessedYet
+end
+
+--[[ Some countries do not allow paying for chances. PaidRandom is true once Roblox says it is
+     allowed for this player; until then nothing of the kind is sold to them. ]]
+local function askPolicy(player: Player)
+	for try = 1, 4 do
+		local ok, policy = pcall(function()
+			return PolicyService:GetPolicyInfoForPlayerAsync(player)
+		end)
+		if ok then
+			player:SetAttribute("PaidRandom", not policy.ArePaidRandomItemsRestricted)
+			return
+		end
+		task.wait(2 ^ try)
+		if not player.Parent then
+			return
+		end
+	end
+	log:Warn("no policy for %s, so nothing with chances is sold to them", player.Name)
+end
+
+--========================================================================
+
+local started = false
+
+--[[ After PetService and WaveService. ]]
+function ShopService.Start()
+	if started then
+		return
+	end
+	started = true
+	runState = ReplicatedStorage:WaitForChild("RunState")
+
+	NetGuard.OnFunction("ShopRequest", function(player: Player, what: any, which: any)
+		local ask = type(what) == "string" and asks[what]
+		if not ask then
+			return no("What?")
+		end
+		local answer = ask(player, which, nil)
+		if answer.Success then
+			ReplicationService.Push(player)
+		end
+		return answer
+	end)
+	HurtService.AddSaver(secondWind, ShopConfig.SecondWindHealth)
+	MarketplaceService.ProcessReceipt = receipt
+
+	local function load(player: Player, profile: any)
+		dress(player, profile)
+		playOf(player, profile)
+		if inRun() then
+			-- LoadoutService may still be giving them somewhere to put it.
+			task.delay(2, begin, player)
+		end
+	end
+	DataService.ProfileLoaded:Connect(load)
+	local function join(player: Player)
+		task.spawn(askPolicy, player)
+		-- The VIP aura has to wait until the pass is known.
+		player:GetAttributeChangedSignal("Pass_VIP"):Connect(function()
+			local profile = DataService.Get(player)
+			if profile then
+				dress(player, profile)
+			end
+		end)
+		local profile = DataService.Get(player)
+		if profile then
+			load(player, profile)
+		end
+	end
+	Players.PlayerAdded:Connect(join)
+	for _, player in ipairs(Players:GetPlayers()) do
+		join(player)
+	end
+	Players.PlayerRemoving:Connect(function(player)
+		usedThisRun[player] = nil
+	end)
+	runState:GetAttributeChangedSignal("Phase"):Connect(function()
+		if phase() == "Starting" then
+			usedThisRun = {}
+			for _, player in ipairs(Players:GetPlayers()) do
+				begin(player)
+			end
+		end
+	end)
+
+	task.spawn(function()
+		while true do
+			local dt = task.wait(1)
+			for _, player in ipairs(Players:GetPlayers()) do
+				local profile = DataService.Get(player)
+				if profile then
+					playOf(player, profile).Seconds += dt
+				end
+			end
+		end
+	end)
+
+	if RunService:IsStudio() then
+		-- For testing, and all of it is KEPT: "Name:CoinBoost:3" puts things in a bag,
+		-- "Name:Play:3600" sets the time played today, "Name:Spin:0" lets them spin again, and
+		-- "Name:Reset:0" takes back everything from the shop, trails and auras too.
+		runState:GetAttributeChangedSignal("ShopAsk"):Connect(function()
+			local name, what, amount = string.match(tostring(runState:GetAttribute("ShopAsk")), "^([%w_]+):(%w+):(%d+)$")
+			local player = name and Players:FindFirstChild(name) :: Player?
+			local profile = player and DataService.Get(player)
+			if not player or not profile then
+				return
+			end
+			local count = tonumber(amount) or 0
+			if what == "Play" then
+				profile.Shop.Play = { Day = ShopConfig.Day(os.time()), Seconds = count, Taken = {} }
+			elseif what == "Spin" then
+				profile.Shop.SpunAt = 0
+			elseif what == "Reset" then
+				local new = DataSchema.CreateDefault()
+				profile.Shop, profile.Cosmetics = new.Shop, new.Cosmetics
+				for _, id in ipairs(ShopConfig.BoostOrder) do
+					player:SetAttribute("Boost_" .. id, nil)
+				end
+				dress(player, profile)
+			elseif ShopConfig.Items[what] then
+				profile.Shop.Items[what] = if count > 0 then count else nil
+			end
+			ReplicationService.Push(player)
+		end)
+	end
+	log:Info("started")
+end
+
+return ShopService

@@ -46,10 +46,6 @@ DataSchema.Default = {
 		XP = 0,
 	},
 
-	-- Active temporary boosts: { [boostId] = { Multiplier, ExpiresAt } }.
-	-- ExpiresAt is os.time() on the SERVER, never a client clock.
-	Boosts = {},
-
 
 	Stats = {
 		TotalRolls = 0,
@@ -98,6 +94,18 @@ DataSchema.Default = {
 		Equipped = "",
 	},
 
+	-- See ShopService.
+	Shop = {
+		Items = {},
+		Ready = {},
+		Boosts = {},
+		Deals = { Day = 0, Taken = {} },
+		Play = { Day = 0, Seconds = 0, Taken = {} },
+		SpunAt = 0,
+		Bundle = false,
+	},
+
+	-- Trails and auras, by ShopConfig id. Equipped has at most one of each kind.
 	Cosmetics = {
 		Owned = {},
 		Equipped = {},

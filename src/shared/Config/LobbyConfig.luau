@@ -20,7 +20,7 @@ local function at(x: number, y: number, z: number): Vector3
 	return LobbyConfig.Origin + Vector3.new(x, y, z)
 end
 
-LobbyConfig.Spawn = at(0, 0, 74)
+LobbyConfig.Spawn = at(0, 0, 156)
 -- Where a run begins, in the town. Everyone gets a place of their own round it.
 LobbyConfig.Town = Vector3.new(0, 1, 360)
 LobbyConfig.ArrivalRing = 7
@@ -42,22 +42,26 @@ LobbyConfig.StandReach = 6.5
 -- Seconds the screen takes to go, and to come back, when you travel.
 LobbyConfig.Fade = 0.45
 
--- Who keeps the shop, and what he says while there is nothing to sell. The first line
+-- Who keeps the shop, and what he says. What he sells is ShopConfig. The first line
 -- is always the first thing you hear.
 LobbyConfig.Merchant = {
 	Name = "Fergus Pennywhistle",
 	Hears = 24, -- studs from him to where he starts talking
 	Says = 3.4, -- seconds a line stays up
 	Lines = {
-		"We ain't open yet!",
-		"Come back later. And bring coins.",
-		"No refunds. No sales either, mind you.",
-		"Don't touch the potions. I dunno what's in 'em.",
-		"Opening soon! I've been saying that for years.",
-		"See the big coin? Not for sale. Everything else will be.",
-		"Go shoot some goblins. I'll be here.",
+		"We're open! Finally! Come in, come in!",
+		"No refunds. Don't even ask.",
+		"The potions are safe. Mostly. I tried one once.",
+		"New deals every day. My accountant is crying.",
+		"See the big coin? Not for sale. Everything else is.",
+		"That trail? Looks better on you than on me.",
+		"Buy two, pay for two. Can't beat that.",
 	},
 }
+
+-- The wheel of luck, across the court from the eggs and facing them.
+LobbyConfig.Wheel = CFrame.lookAt(at(26, 0, 120), at(0, 0, 120))
+LobbyConfig.WheelReach = 30 -- the server's idea of standing at it
 
 -- The shooting range. It is only for fun: nothing here is kept.
 LobbyConfig.Range = {

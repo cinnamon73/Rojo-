@@ -196,6 +196,7 @@ WaveConfig.WardSize = Vector3.new(15, 16.6, 0.5)
 --[[ Crystals and levels. Experience is shared: one player's pick-up counts for
      the whole team, so nobody races a friend for loot. ]]
 WaveConfig.PickupRadius = 13
+WaveConfig.PetPickupRadius = 12 -- of a pet that is out
 WaveConfig.MaxCrystals = 160 -- beyond this, new ones merge into old ones
 WaveConfig.CrystalSeconds = 120 -- how long one lies there before it is gone
 WaveConfig.CrystalFlicker = 5 -- the last of those seconds, when it warns you

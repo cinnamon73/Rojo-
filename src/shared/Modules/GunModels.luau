@@ -3,8 +3,8 @@
 	GunModels — a gun as a Tool, built by the server.
 
 	Convention, and the reason it needs no per-gun grip numbers: the Handle is
-	where the hand goes, the barrel runs along -Z and up is +Y. That is exactly
-	how Roblox's own hold pose presents a Tool with an identity Grip.
+	where the hand goes, the barrel runs along -Z and up is +Y. That is how
+	Roblox's own hold pose presents a Tool. HOLD is where on it the fist closes.
 
 	The server's version carries the attachments and a plain stand-in body. Each
 	client replaces the body with the sculpted one; see GunMeshes.
@@ -17,6 +17,10 @@ local GunConfig = require(script.Parent.Parent.Config.GunConfig)
 local Data = script.Parent:WaitForChild("GunInfo")
 
 local GunModels = {}
+
+-- The middle of a gun's handle from its origin, which is up where the thumb goes. A
+-- hand closes round this.
+GunModels.HOLD = Vector3.new(0, -0.38, 0.12)
 
 local function plain(part: BasePart, tool: Tool)
 	part.CanCollide = false
@@ -39,6 +43,7 @@ function GunModels.Build(gunId: string, element: string?): Tool?
 	tool.CanBeDropped = false
 	tool.ManualActivationOnly = true
 	tool.RequiresHandle = true
+	tool.Grip = CFrame.new(GunModels.HOLD * gun.Size)
 	tool:SetAttribute("GunId", gunId)
 	tool:SetAttribute("Element", element)
 

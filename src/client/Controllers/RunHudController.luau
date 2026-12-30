@@ -49,6 +49,7 @@ local CameraController = require(script.Parent.CameraController)
 local GunController = require(script.Parent.GunController)
 local LairController = require(script.Parent.LairController)
 local MovementController = require(script.Parent.MovementController)
+local StoreKit = require(script.Parent.StoreKit)
 local ViewModelController = require(script.Parent.ViewModelController)
 
 local player = Players.LocalPlayer
@@ -116,6 +117,17 @@ local function device(): string
 		return "Touch"
 	end
 	return "Keys"
+end
+
+local function tokens(): number
+	return client.Profile and client.Profile.Shop and client.Profile.Shop.Items.Reroll or 0
+end
+
+local function swapCards()
+	if shownOffer and shownOffer[1].Kind ~= "Pact" and tokens() > 0 and os.clock() - shownAt >= PICK_DELAY then
+		shownAt = os.clock()
+		task.spawn(StoreKit.Ask, "Use", "Reroll")
+	end
 end
 
 local function build()
@@ -251,6 +263,12 @@ local function build()
 			}) }),
 		}),
 	})
+	-- Reroll Tokens from the shop. ShopService swaps the cards.
+	ui.swap = Create.new("TextButton", {
+		Name = "Swap", Text = "", BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0), Size = UDim2.fromOffset(300, 32), Position = UDim2.new(1, 0, 0, -34), ZIndex = 3, Visible = false,
+		Font = Theme.Worn.Font, TextSize = 24, TextColor3 = Theme.Worn.Gold, TextXAlignment = Enum.TextXAlignment.Right, TextStrokeTransparency = 0.5, Parent = ui.cards,
+	})
+	ui.swap.Activated:Connect(swapCards)
 	ui.cardTitle = Worn.Line("Title", ui.cards, UDim2.new(1, 0, 0, 30), UDim2.fromOffset(0, -32), 24, { TextXAlignment = CENTRE, ZIndex = 2 })
 	ui.cardRow = Create.new("Frame", {
 		Name = "Row", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 2, Parent = ui.cards,
@@ -737,6 +755,8 @@ local function step()
 	local dealing = first ~= nil and first.Kind == "Pact"
 	ui.cardTitle.Text = if dealing then "Make a pact. It lasts the whole run."
 		elseif picks > 1 then string.format("%d more after this", picks - 1) else ""
+	ui.swap.Visible = first ~= nil and not dealing and tokens() > 0
+	ui.swap.Text = string.format(if device() == "Touch" then "Swap cards (%d)" else "4. Swap cards (%d)", tokens())
 	local class = ClassConfig.Get(client.Loadout.Class)
 	local help = class and runState:GetAttribute("Wave") == 1 and phase ~= "Ended" and not ui.cards.Visible
 	ui.prompt.Text = if class and help then string.format(CONTROLS[device()], if device() == "Touch" then class.Ability.Name else string.lower(class.Ability.Name)) else ""
@@ -936,6 +956,8 @@ function RunHudController.Start(clientState: any)
 		if index and not processed then
 			if choosing then
 				chooseClass(index)
+			elseif index == 4 then
+				swapCards()
 			else
 				choose(index)
 			end

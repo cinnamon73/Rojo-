@@ -2,8 +2,8 @@
 --[[
 	MerchantController — Fergus Pennywhistle, behind the counter of the coin shop.
 
-	He tells you they are not open when you walk up, and again when you press E. He is
-	only on your screen and sells nothing. His body is ServerStorage.Villagers.Merchant,
+	He says hello when you walk up, and E opens the shop (CoinShopController). He is only on
+	your screen. His body is ServerStorage.Villagers.Merchant,
 	which EventService shares; he stands where the shop's invisible Keeper part is.
 ]]
 
@@ -22,6 +22,9 @@ local LobbyConfig = require(Config.LobbyConfig)
 local Moves: any = require(Modules.VillagerMoves)
 local Theme = require(UIModules.Theme)
 local VFX = require(Modules.VFX)
+
+local CoinShopController = require(script.Parent.CoinShopController)
+local StoreKit = require(script.Parent.StoreKit)
 
 local MerchantController = {}
 
@@ -109,13 +112,14 @@ local function build(): Body?
 
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.ObjectText = MERCHANT.Name
-	prompt.ActionText = "Talk"
+	prompt.ActionText = "Shop"
 	prompt.KeyboardKeyCode = Enum.KeyCode.E
 	prompt.MaxActivationDistance = PROMPT
 	prompt.RequiresLineOfSight = false
 	prompt.UIOffset = Vector2.new(0, 60)
 	prompt.Triggered:Connect(function()
 		say(false)
+		CoinShopController.Open()
 	end)
 	local hold = Instance.new("Attachment")
 	hold.Position = Vector3.new(0, 3, 0)
@@ -143,6 +147,10 @@ local function step(dt: number)
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local toward = if root then who.Root.CFrame:PointToObjectSpace(root.Position) else Vector3.new(0, 0, -SEEN)
 	local distance = toward.Magnitude
+	if CoinShopController.IsOpen() and distance > PROMPT + 12 then
+		StoreKit.Show(nil)
+	end
+	who.Prompt.Enabled = StoreKit.Opened() == nil
 	if distance > SEEN then
 		return
 	end

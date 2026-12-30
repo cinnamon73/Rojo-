@@ -20,7 +20,6 @@ local Workspace = game:GetService("Workspace")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
 local GameConfig = require(ReplicatedStorage:WaitForChild("Config").GameConfig)
-local PetConfig = require(ReplicatedStorage:WaitForChild("Config").PetConfig)
 local Logger = require(Modules.Logger)
 local Remotes = require(Modules.Remotes)
 
@@ -39,11 +38,21 @@ local downs: { [Player]: Down } = {}
 -- Just picked up, so not to be knocked straight down again.
 local safeUntil: { [Player]: number } = {}
 
-local saver: ((Player) -> boolean)? = nil
+local savers: { { Ask: (Player) -> boolean, Health: number } } = {}
 
---[[ Asked when a blow would kill. True means they live. ]]
-function HurtService.SetSaver(ask: (Player) -> boolean)
-	saver = ask
+--[[ Asked when a blow would kill, one after another. True means they live, with this share
+     of their health. ]]
+function HurtService.AddSaver(ask: (Player) -> boolean, health: number)
+	table.insert(savers, { Ask = ask, Health = health })
+end
+
+local function saved(player: Player): number?
+	for _, saver in ipairs(savers) do
+		if saver.Ask(player) then
+			return saver.Health
+		end
+	end
+	return nil
 end
 
 function HurtService.IsDown(player: Player): boolean
@@ -104,8 +113,9 @@ function HurtService.Hurt(prey: Prey, amount: number, from: Vector3)
 		return
 	end
 	local share = amount / math.max(humanoid.MaxHealth, 1)
-	if amount >= humanoid.Health and saver and saver(player) then
-		humanoid.Health = humanoid.MaxHealth * PetConfig.RebornHealth
+	local lives = if amount >= humanoid.Health then saved(player) else nil
+	if lives then
+		humanoid.Health = humanoid.MaxHealth * lives
 		safeUntil[player] = os.clock() + config.SafeSeconds
 	elseif amount >= humanoid.Health and friendStanding(player) then
 		putDown(player, humanoid)

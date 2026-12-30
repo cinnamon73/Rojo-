@@ -140,6 +140,25 @@ function GunMeshes.Copy(name: string, size: number, origin: CFrame, tint: Color3
 	return copies
 end
 
+-- The gloves made of metal, for the hands of a robot arm. What is not here is left off.
+local ROBOT: { [string]: string } = { Glove = "Steel", Steel = "Iron", Brass = "Brass" }
+
+--[[ Like Copy, for a hand: a robot's, without the sleeve. ]]
+function GunMeshes.Robot(name: string, size: number): { MeshPart }
+	local list = {}
+	for _, part in ipairs(GunMeshes.Copy(name, size, CFrame.identity)) do
+		local _, material = GunMeshes.Split(part.Name)
+		local look = MATERIALS[ROBOT[material] or ""]
+		if look then
+			part.Color, part.Material, part.Reflectance = look.Color:Lerp(Color3.new(), 0.2), look.Material, look.Reflectance
+			table.insert(list, part)
+		else
+			part:Destroy()
+		end
+	end
+	return list
+end
+
 --[[ Swaps a held gun's stand-in for the real thing. Safe to call twice. ]]
 function GunMeshes.Dress(tool: Tool)
 	local gunId = tool:GetAttribute("GunId") :: string?

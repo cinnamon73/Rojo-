@@ -39,7 +39,7 @@ J = {  # joint: (parent bone, bone, position)
 }
 GLOWS = {"GunGlow"}; PLAIN = {"GunGlow", "Gun"}  # painted by the game; not split up
 BRIGHT = {AMBER, WHITE, TUSK}  # colours that shadows barely darken
-EDGE = {}; LENS = 62; CENTRE = 2.75; FAR = 1  # how bright a bone's bevels are (1.14 if not listed); where the camera looks, and from how far
+EDGE = {}; LENS = 62; CENTRE = 2.75; FAR = 1; SHAPE = (700, 740)  # how bright a bone's bevels are (1.14 if not listed); where the camera looks, and from how far
 pieces = []; bone = ""; place = Matrix.Identity(4)
 
 
@@ -276,7 +276,7 @@ def finish():
                     if k < 0: d = -d; k = -k
                     tot += k; r = tree.ray_cast(p, d, .95)
                     if r[0]: hit += k * (1 - (r[3] / .95) ** 1.2 * .8)
-                ao = 1 - hit / tot; base = V(col)
+                ao = 1 - hit / max(tot, 1); base = V(col)
                 if col in BRIGHT: ao = max(ao, .9)
                 if top: base = base.lerp(V(top), max(0, (v.co.z - lo) / (hi - lo + 1e-6) - .35) / .65 * (.55 + .45 * max(0, n.z)))
                 k = (.42 + .58 * ao ** .9) * (1.0 + .10 * n.z) * (EDGE.get(b, 1.14) if f[lay] else 1)
@@ -318,7 +318,7 @@ def render(data, path, tweak=None):
     for loc, e, sz in (((-4, 5, 8), 620, 3), ((6, 4, 3), 160, 4), ((0, -6, 6), 260, 3)):
         l = bpy.data.lights.new("l", "AREA"); l.energy = e; l.size = sz; o = bpy.data.objects.new("l", l); o.location = loc; o.rotation_euler = (V((0, 0, 2.6)) - V(loc)).to_track_quat("-Z", "Y").to_euler(); sc.collection.objects.link(o)
     cam = bpy.data.cameras.new("c"); co = bpy.data.objects.new("c", cam); sc.collection.objects.link(co); sc.camera = co; cam.lens = LENS
-    sc.render.resolution_x = 700; sc.render.resolution_y = 740
+    sc.render.resolution_x, sc.render.resolution_y = SHAPE
     for name, d in dict(front=(.05, 11, 1.2), quarter=(-4, 10.2, 1.8), side=(11, 1.0, 1), back=(-4.5, -10, 2.4)).items():
         c = V((.1, .3, CENTRE)); co.location = c + V(d) * FAR; co.rotation_euler = (-V(d)).to_track_quat("-Z", "Y").to_euler(); sc.render.filepath = os.path.join(path, name + ".png"); bpy.ops.render.render(write_still=True)
 

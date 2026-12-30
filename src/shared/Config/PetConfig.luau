@@ -3,9 +3,10 @@
 	PetConfig — the pets, what each one does, and the eggs they hatch from.
 
 	Pets are kept for good, unlike guns. You buy eggs with coins at the hatchery on the
-	lobby island, a second copy of a pet makes the one you have stronger, and up to
-	MaxOut of them come along on a run. PetService decides what hatches and does the
-	fighting; PetController draws them; PetMenuController is the hatchery's window.
+	lobby island, a second copy of a pet makes the one you have stronger, copies can be
+	taken apart for coins, and up to MaxOut pets come along on a run. PetService decides
+	what hatches and does the fighting; PetController draws them; HatcheryController is
+	the eggs on their stands; PetMenuController is the window with the pets you own.
 
 	Adding a pet: an entry here and in Order, a model in tools/blender_pets.py, and if
 	its Act is a new one, an `acts` in PetService and a `draw` in PetController.
@@ -31,23 +32,53 @@ export type Pet = {
 	Slow: number?, -- of whatever is in it, 0 to 1
 	Heal: number?, -- health it gives back
 	Reborn: boolean?, -- saves its owner from dying, once a run
+	Strike: number?, -- what running up and hitting someone does; without it, it never does
+	Blow: string?, -- how that looks: Pounce, Smash, Spin or Swoop
+	Guard: boolean?, -- keeps close to its owner
+	Water: boolean?, -- its beam is a jet of water
+	Scrap: number?, -- coins for taking it apart, when it is not what its rarity gives
 }
-export type Egg = { Id: string, Name: string, Model: string, Price: number, Color: Color3, Odds: { [string]: number } }
+export type Egg = { Id: string, Name: string, Model: string, Price: number, Color: Color3, Odds: { [string]: number }, Pets: { string } }
 
 local PetConfig = {}
 
-PetConfig.MaxOut = 2
+PetConfig.MaxOut = 3 -- PetController has a place to walk for each
+PetConfig.MaxHatch = 3 -- eggs at once, with the TripleHatch gamepass
 -- How many copies each level takes, all told.
-PetConfig.Copies = { 1, 3, 6, 10, 15 }
+PetConfig.Copies = { 1, 3, 6, 10, 15, 20, 26, 33, 41, 50 }
 PetConfig.MaxLevel = #PetConfig.Copies
-PetConfig.PowerPerLevel = 0.25
+-- Little enough that one at its highest level stays under the next rarity of its egg.
+PetConfig.PowerPerLevel = 0.02
+PetConfig.HealPerLevel = 0.11
+PetConfig.FreezePerLevel = 0.11 -- seconds
 -- Enemies get tougher every wave, and pets keep up a little.
 PetConfig.PowerPerWave = 0.12
 -- A copy of a pet that is at its highest level gives back this share of the egg.
 PetConfig.Refund = 0.25
 -- This many eggs in a row without an Epic or better, and the last of them is one.
 PetConfig.Pity = 25
-PetConfig.Batches = { 1, 5 } -- how many eggs you can open at once
+-- Coins for each copy you take apart. Keep a whole egg's worth well under its price.
+PetConfig.Scrap = { Common = 3000, Uncommon = 5000, Rare = 7000, Epic = 24000, Legendary = 80000, Mythic = 250000 } :: { [string]: number }
+
+-- From pressing E to the egg breaking open, at the least.
+PetConfig.HatchSeconds = 1.15
+
+--[[ They run about by themselves. A fighter picks someone anywhere on the map, near it if it can, runs up and hits
+     them until they are dead, and does its own thing whenever that is ready. A healer goes
+     to whoever has the least health left. They pick up the crystals of whoever fell. With nothing to do they play round their owner. ]]
+PetConfig.Bigger = 1.3 -- than in the menu
+PetConfig.Run = 34 -- studs a second; PetController runs a touch quicker, to keep up
+PetConfig.Fly = 40
+PetConfig.Hunt = 900 -- how far from its owner it picks a fight: anywhere on the map
+PetConfig.GuardHunt = 90 -- and one that guards
+PetConfig.Leash = 1000 -- and how far before it gives up on it
+PetConfig.GiveUp = 8 -- seconds next to someone without getting one blow in
+PetConfig.Care = 75 -- how far from its owner a healer goes
+PetConfig.FetchClose = 34 -- crystals it goes for right after a kill, before the next fight
+PetConfig.FetchSeconds = 2.5 -- and for how long at most
+PetConfig.FetchHealer = 45 -- from its owner, while nobody is hurt
+PetConfig.StrikeEvery = 0.9
+PetConfig.StrikeSeconds = 0.18 -- from the jump to the blow
 
 -- Shared, so what you see and what hurts happen together.
 PetConfig.BoltSpeed = 80
@@ -55,44 +86,66 @@ PetConfig.BiteSeconds = 0.3
 PetConfig.LobSeconds = 0.75
 PetConfig.SlamSeconds = 0.65
 PetConfig.MeteorSeconds = 0.9
+PetConfig.RootSeconds = 0.5
 PetConfig.BreathTicks = 5
 PetConfig.BreathTick = 0.16
+PetConfig.BeamTicks = 6
+PetConfig.BeamTick = 0.18
 PetConfig.ZapJump = 24
+PetConfig.ChargeSeconds = 0.55 -- across the whole run
+PetConfig.ChargeFar = 34
+PetConfig.WhirlTicks = 3
+PetConfig.WhirlTick = 0.22
 PetConfig.CoinShare = 0.25 -- extra coins from a level 1 Piglet, and what each level adds
-PetConfig.CoinShareLevel = 0.1
+PetConfig.CoinShareLevel = 0.045
 PetConfig.RebornHealth = 0.6
 
-PetConfig.Rarities = { "Common", "Rare", "Epic", "Legendary", "Mythic" }
+PetConfig.Rarities = { "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic" }
 PetConfig.RarityColor = {
 	Common = Color3.fromRGB(190, 204, 222),
+	Uncommon = Color3.fromRGB(112, 224, 120),
 	Rare = Color3.fromRGB(86, 168, 255),
 	Epic = Color3.fromRGB(190, 104, 255),
 	Legendary = Color3.fromRGB(255, 190, 60),
 	Mythic = Color3.fromRGB(255, 70, 74),
 } :: { [string]: Color3 }
 
+--[[
+	How strong they are meant to be, each egg above the one before: the DPS that Facts works
+	out, on one enemy at level 1. In each group the ones that hit a crowd are the lower
+	ones. Keep this order when you change a number:
+
+	  Forest  Common 18-22  Uncommon 28-32  Rare 45       Epic 60-63    Legendary 85   Mythic 115
+	  Moon    Common 38-42  Uncommon 50-55  Rare 67-74    Epic 88-97    Legendary 135  Mythic 185
+	  Sun     Common 72-78  Uncommon 88-93  Rare 110-121  Epic 160-182  Legendary 190  Mythic 220
+
+	So the Forest Mythic beats the Moon Epic but not the Moon Legendary, and the Moon Mythic
+	is a touch under the Sun Legendary. A special that hits a whole crowd gets the smaller
+	share of its DPS, so nobody beats the rarity above on a crowd of four either.
+	Healers have no DPS, and the coin pet only a little.
+]]
 local pets: { [string]: Pet } = {
 	Fox = {
 		Id = "Fox", Name = "Cinder", Rarity = "Common", Role = "Burns",
 		Blurb = "Spits fireballs that set enemies alight.",
 		Color = Color3.fromRGB(255, 132, 48), Scale = 0.72,
-		Act = "Bolt", Cooldown = 2.4, Range = 90, Damage = 26, Element = "Fire",
+		Act = "Bolt", Cooldown = 2.4, Range = 90, Damage = 26, Strike = 9, Blow = "Pounce", Element = "Fire",
 	},
 	Penguin = {
 		Id = "Penguin", Name = "Waddles", Rarity = "Common", Role = "Slows",
 		Blurb = "Throws snowballs that slow down whoever they burst on.",
 		Color = Color3.fromRGB(150, 224, 255), Scale = 0.74,
-		Act = "Bolt", Cooldown = 2.8, Range = 85, Damage = 20, Element = "Frost", Radius = 7,
+		Act = "Bolt", Cooldown = 2.8, Range = 85, Damage = 28, Strike = 8, Blow = "Spin", Element = "Frost", Radius = 7,
 	},
 	Bat = {
 		Id = "Bat", Name = "Nibbles", Rarity = "Common", Role = "Fights", Flies = true,
 		Blurb = "Darts in and bites one enemy after another.",
 		Color = Color3.fromRGB(190, 110, 255), Scale = 0.7,
-		Act = "Bite", Cooldown = 1.5, Range = 70, Damage = 26,
+		Act = "Bite", Cooldown = 1.5, Range = 70, Damage = 18, Strike = 9, Blow = "Swoop",
 	},
 	Toadstool = {
 		Id = "Toadstool", Name = "Buttoncap", Rarity = "Common", Role = "Heals",
-		Blurb = "Puffs healing spores over you and friends close by.",
+		Blurb = "Runs to whoever is hurt the most and puffs healing spores over everyone there.",
 		Color = Color3.fromRGB(120, 240, 130), Scale = 0.72,
 		Act = "Heal", Cooldown = 6, Range = 28, Damage = 0, Heal = 9,
 	},
@@ -100,66 +153,330 @@ local pets: { [string]: Pet } = {
 		Id = "Owl", Name = "Hootspark", Rarity = "Rare", Role = "Shocks", Flies = true,
 		Blurb = "Lightning that jumps between four enemies.",
 		Color = Color3.fromRGB(255, 232, 90), Scale = 0.74,
-		Act = "Zap", Cooldown = 3, Range = 95, Damage = 24, Count = 4,
+		Act = "Zap", Cooldown = 3, Range = 95, Damage = 48, Strike = 46, Blow = "Swoop", Count = 4,
 	},
 	Gloop = {
 		Id = "Gloop", Name = "King Gloop", Rarity = "Rare", Role = "Sticky goo",
 		Blurb = "Lobs goo into a crowd. Whoever stands in it can hardly walk, and it stings.",
 		Color = Color3.fromRGB(110, 235, 90), Scale = 0.72,
-		Act = "Goo", Cooldown = 6.5, Range = 80, Damage = 9, Radius = 11, Seconds = 4, Slow = 0.6,
+		Act = "Goo", Cooldown = 6.5, Range = 80, Damage = 10, Strike = 29, Blow = "Smash", Radius = 11, Seconds = 4, Slow = 0.6,
 	},
 	Piglet = {
 		Id = "Piglet", Name = "Sir Oinks", Rarity = "Rare", Role = "More coins",
-		Blurb = "You get a quarter more coins for every kill, and more with each level.",
+		Blurb = "A quarter more coins for every kill, and more with each level. Headbutts people meanwhile.",
 		Color = Color3.fromRGB(255, 206, 92), Scale = 0.74,
-		Act = "Coins", Cooldown = 1, Range = 0, Damage = 0,
+		Act = "Coins", Cooldown = 1, Range = 0, Damage = 0, Strike = 22, Blow = "Pounce",
 	},
 	Yeti = {
 		Id = "Yeti", Name = "Brrrutus", Rarity = "Epic", Role = "Freezes solid",
 		Blurb = "Roars, and a whole crowd freezes solid. Bosses only slow down.",
 		Color = Color3.fromRGB(130, 215, 255), Scale = 0.86,
-		Act = "Freeze", Cooldown = 8, Range = 75, Damage = 8, Count = 7, Radius = 15, Seconds = 2.6,
+		Act = "Freeze", Cooldown = 7, Range = 75, Damage = 258, Strike = 46, Blow = "Smash", Count = 7, Radius = 15, Seconds = 2.6,
 	},
 	Golem = {
 		Id = "Golem", Name = "Boulderdash", Rarity = "Epic", Role = "Smashes",
 		Blurb = "Jumps into the thickest crowd and flattens it.",
 		Color = Color3.fromRGB(110, 225, 255), Scale = 0.88,
-		Act = "Slam", Cooldown = 5, Range = 75, Damage = 70, Radius = 13,
+		Act = "Slam", Cooldown = 5, Range = 75, Damage = 128, Strike = 31, Blow = "Smash", Radius = 13,
 	},
 	Dragon = {
 		Id = "Dragon", Name = "Scorch", Rarity = "Legendary", Role = "Fire breath", Flies = true,
 		Blurb = "Breathes fire over a whole crowd and leaves the ground burning.",
 		Color = Color3.fromRGB(255, 110, 40), Scale = 0.86,
-		Act = "Breath", Cooldown = 4.5, Range = 65, Damage = 13, Radius = 10, Element = "Fire", Count = 8,
+		Act = "Breath", Cooldown = 4.5, Range = 65, Damage = 52, Strike = 70, Blow = "Swoop", Radius = 10, Element = "Fire", Count = 8,
 	},
 	Phoenix = {
 		Id = "Phoenix", Name = "Ashes", Rarity = "Legendary", Role = "Saves your life", Flies = true, Reborn = true,
-		Blurb = "Once a run, a blow that would kill you does not. Throws exploding feathers and heals you as well.",
+		Blurb = "Once a run, a blow that would kill you does not. Throws exploding feathers, and heals whoever needs it most.",
 		Color = Color3.fromRGB(255, 170, 60), Scale = 0.8,
-		Act = "Bolt", Cooldown = 3, Range = 95, Damage = 58, Radius = 9, Element = "Fire", Heal = 4,
+		Act = "Bolt", Cooldown = 3, Range = 95, Damage = 142, Strike = 34, Blow = "Swoop", Radius = 9, Element = "Fire", Heal = 4,
 	},
 	Moon = {
 		Id = "Moon", Name = "Lil' Lunatic", Rarity = "Mythic", Role = "Meteors", Flies = true,
 		Blurb = "A chip off the moon, with the same temper. Drops meteors on everyone.",
 		Color = Color3.fromRGB(255, 74, 54), Scale = 0.9,
-		Act = "Meteor", Cooldown = 5, Range = 110, Damage = 85, Count = 4, Radius = 13, Element = "Fire",
+		Act = "Meteor", Cooldown = 5, Range = 110, Damage = 97, Strike = 97, Blow = "Swoop", Count = 4, Radius = 13, Element = "Fire",
+	},
+	Hedgehog = {
+		Id = "Hedgehog", Name = "Prickles", Rarity = "Uncommon", Role = "Quills",
+		Blurb = "Shoots three quills at once, each at someone else. The apple is not for sharing.",
+		Color = Color3.fromRGB(255, 214, 150), Scale = 0.72,
+		Act = "Quills", Cooldown = 2.6, Range = 85, Damage = 14, Strike = 13, Blow = "Spin", Count = 3,
+	},
+	Stag = {
+		Id = "Stag", Name = "Old Mossy", Rarity = "Mythic", Role = "Roots",
+		Blurb = "As old as the forest. Roots burst out under three crowds and hold on to their feet.",
+		Color = Color3.fromRGB(120, 255, 150), Scale = 0.84,
+		Act = "Roots", Cooldown = 5, Range = 95, Damage = 81, Strike = 60, Blow = "Pounce", Count = 3, Radius = 12, Slow = 0.6,
+	},
+	Ghost = {
+		Id = "Ghost", Name = "Boo Hoo", Rarity = "Uncommon", Role = "Drains life", Flies = true,
+		Blurb = "Flies right through someone, and takes a little of their health to whoever needs it most.",
+		Color = Color3.fromRGB(255, 92, 92), Scale = 0.74,
+		Act = "Bite", Cooldown = 1.6, Range = 75, Damage = 49, Strike = 22, Blow = "Swoop", Heal = 1.5,
+	},
+	Scarab = {
+		Id = "Scarab", Name = "Sir Rollsalot", Rarity = "Rare", Role = "Sun balls",
+		Blurb = "Rolls up little suns and throws them. Nobody asks what they are made of.",
+		Color = Color3.fromRGB(255, 160, 50), Scale = 0.78,
+		Act = "Bolt", Cooldown = 2.6, Range = 95, Damage = 156, Strike = 45, Blow = "Spin", Radius = 9, Element = "Fire",
+	},
+	Rooster = {
+		Id = "Rooster", Name = "Cluck Boom", Rarity = "Epic", Role = "Egg bombs",
+		Blurb = "Lobs three eggs at a time. They are not for eating.",
+		Color = Color3.fromRGB(255, 214, 120), Scale = 0.8,
+		Act = "Bomb", Cooldown = 4, Range = 85, Damage = 89, Strike = 84, Blow = "Pounce", Count = 3, Radius = 10,
+	},
+	Lion = {
+		Id = "Lion", Name = "Goldmane", Rarity = "Legendary", Role = "Protects you", Guard = true,
+		Blurb = "Never goes far from you, and roars when enemies come close. It hurts all of them and leaves them hardly able to walk.",
+		Color = Color3.fromRGB(255, 170, 50), Scale = 0.84,
+		Act = "Roar", Cooldown = 5, Range = 30, Damage = 234, Strike = 129, Blow = "Pounce", Slow = 0.6,
+	},
+	Sun = {
+		Id = "Sun", Name = "Lazy Ray", Rarity = "Mythic", Role = "Sunbeam", Flies = true,
+		Blurb = "Barely opens its eyes. When it does, a beam burns through everyone in a line.",
+		Color = Color3.fromRGB(255, 196, 70), Scale = 0.82,
+		Act = "Beam", Cooldown = 5, Range = 120, Damage = 77, Strike = 115, Blow = "Swoop", Radius = 5, Element = "Fire",
+	},
+	Frog = {
+		Id = "Frog", Name = "Ribbert", Rarity = "Common", Role = "Hops on heads",
+		Blurb = "Leaps high and lands on people. The lily pad stays on, somehow.",
+		Color = Color3.fromRGB(130, 220, 90), Scale = 0.72,
+		Act = "Slam", Cooldown = 3, Range = 60, Damage = 31, Strike = 7, Blow = "Pounce", Radius = 6,
+	},
+	Boar = {
+		Id = "Boar", Name = "Truffles", Rarity = "Uncommon", Role = "Charges",
+		Blurb = "Puts its head down and runs straight through a whole line of them.",
+		Color = Color3.fromRGB(255, 140, 60), Scale = 0.74,
+		Act = "Charge", Cooldown = 4, Range = 60, Damage = 27, Strike = 19, Blow = "Pounce", Radius = 5,
+	},
+	Beaver = {
+		Id = "Beaver", Name = "Chip", Rarity = "Uncommon", Role = "Swings a log",
+		Blurb = "Spins round with a log and hits everyone close by. The hat is for its own safety.",
+		Color = Color3.fromRGB(255, 214, 90), Scale = 0.72,
+		Act = "Whirl", Cooldown = 3.2, Range = 14, Damage = 9, Strike = 18, Blow = "Spin", Radius = 9,
+	},
+	Squirrel = {
+		Id = "Squirrel", Name = "Nutmeg", Rarity = "Uncommon", Role = "Acorns",
+		Blurb = "Throws acorns, two at a time and very fast. It has plenty.",
+		Color = Color3.fromRGB(255, 150, 70), Scale = 0.72,
+		Act = "Quills", Cooldown = 1.6, Range = 85, Damage = 14, Strike = 13, Blow = "Pounce", Count = 2,
+	},
+	Bear = {
+		Id = "Bear", Name = "Honeybun", Rarity = "Rare", Role = "Heals a lot",
+		Blurb = "Shares its honey with whoever is hurt the most, and everyone near them.",
+		Color = Color3.fromRGB(255, 190, 60), Scale = 0.78,
+		Act = "Heal", Cooldown = 5, Range = 30, Damage = 0, Heal = 16,
+	},
+	Treant = {
+		Id = "Treant", Name = "Grandpa Twig", Rarity = "Epic", Role = "One huge root",
+		Blurb = "Roots burst out under the thickest crowd and hold it there.",
+		Color = Color3.fromRGB(130, 230, 110), Scale = 0.78,
+		Act = "Roots", Cooldown = 4, Range = 85, Damage = 105, Strike = 33, Blow = "Smash", Count = 1, Radius = 13, Slow = 0.5,
+	},
+	Spider = {
+		Id = "Spider", Name = "Itsy", Rarity = "Common", Role = "Webs",
+		Blurb = "Throws a web over a few enemies. They slow right down in it.",
+		Color = Color3.fromRGB(214, 200, 255), Scale = 0.7,
+		Act = "Goo", Cooldown = 5, Range = 75, Damage = 9, Strike = 24, Blow = "Pounce", Radius = 8, Seconds = 3, Slow = 0.5,
+	},
+	Rat = {
+		Id = "Rat", Name = "Nibbler", Rarity = "Common", Role = "Bites fast",
+		Blurb = "Bites, lets go and bites again. It will not say where the cheese is from.",
+		Color = Color3.fromRGB(190, 180, 210), Scale = 0.72,
+		Act = "Bite", Cooldown = 1.3, Range = 55, Damage = 30, Strike = 17, Blow = "Pounce",
+	},
+	Crow = {
+		Id = "Crow", Name = "Mister Caw", Rarity = "Common", Role = "Hexes", Flies = true,
+		Blurb = "Flings little curses at one enemy after another.",
+		Color = Color3.fromRGB(190, 110, 255), Scale = 0.72,
+		Act = "Bolt", Cooldown = 1.8, Range = 90, Damage = 42, Strike = 17, Blow = "Swoop",
+	},
+	Skull = {
+		Id = "Skull", Name = "Numbskull", Rarity = "Common", Role = "Headbutts",
+		Blurb = "Jumps up and comes down hard. There is nothing in there to hurt.",
+		Color = Color3.fromRGB(130, 255, 180), Scale = 0.74,
+		Act = "Slam", Cooldown = 3, Range = 60, Damage = 64, Strike = 15, Blow = "Smash", Radius = 6,
+	},
+	Imp = {
+		Id = "Imp", Name = "Fibber", Rarity = "Common", Role = "Burns", Flies = true,
+		Blurb = "Throws fireballs, then says it was someone else.",
+		Color = Color3.fromRGB(255, 96, 90), Scale = 0.74,
+		Act = "Bolt", Cooldown = 2.6, Range = 90, Damage = 58, Strike = 16, Blow = "Swoop", Element = "Fire",
+	},
+	Cat = {
+		Id = "Cat", Name = "Hexley", Rarity = "Uncommon", Role = "Bad luck",
+		Blurb = "Crosses their path, and lightning jumps between three of them.",
+		Color = Color3.fromRGB(170, 120, 255), Scale = 0.76,
+		Act = "Zap", Cooldown = 3, Range = 90, Damage = 45, Strike = 32, Blow = "Pounce", Count = 3,
+	},
+	Pumpkin = {
+		Id = "Pumpkin", Name = "Jack", Rarity = "Uncommon", Role = "Seed bombs",
+		Blurb = "Lobs two seeds that go off like bombs. Very pleased with itself.",
+		Color = Color3.fromRGB(255, 160, 50), Scale = 0.76,
+		Act = "Bomb", Cooldown = 4, Range = 85, Damage = 57, Strike = 21, Blow = "Spin", Count = 2, Radius = 8,
+	},
+	Mummy = {
+		Id = "Mummy", Name = "Bandages", Rarity = "Uncommon", Role = "Heals",
+		Blurb = "Runs to whoever is hurt the most and wraps them up. It has bandages to spare.",
+		Color = Color3.fromRGB(110, 240, 214), Scale = 0.74,
+		Act = "Heal", Cooldown = 5.5, Range = 28, Damage = 0, Heal = 13,
+	},
+	Gargoyle = {
+		Id = "Gargoyle", Name = "Grumbles", Rarity = "Rare", Role = "Drops in", Flies = true,
+		Blurb = "A ton of stone that lands on the thickest crowd.",
+		Color = Color3.fromRGB(255, 130, 80), Scale = 0.76,
+		Act = "Slam", Cooldown = 4, Range = 75, Damage = 116, Strike = 37, Blow = "Smash", Radius = 11,
+	},
+	Werewolf = {
+		Id = "Werewolf", Name = "Fluffy", Rarity = "Rare", Role = "Whirling claws",
+		Blurb = "Spins with its claws out and shreds everyone round it. Do not call it Fluffy.",
+		Color = Color3.fromRGB(150, 166, 230), Scale = 0.76,
+		Act = "Whirl", Cooldown = 3, Range = 14, Damage = 22, Strike = 47, Blow = "Pounce", Radius = 9,
+	},
+	Cerberus = {
+		Id = "Cerberus", Name = "Good Boys", Rarity = "Epic", Role = "Three fires",
+		Blurb = "Three heads breathe fire at once. All of them want the same stick.",
+		Color = Color3.fromRGB(255, 120, 50), Scale = 0.8,
+		Act = "Breath", Cooldown = 4, Range = 60, Damage = 32, Strike = 51, Blow = "Pounce", Radius = 9, Element = "Fire", Count = 6,
+	},
+	Gecko = {
+		Id = "Gecko", Name = "Sizzle", Rarity = "Common", Role = "Burns",
+		Blurb = "Spits hot little fireballs. Its feet stick to anything but the ground.",
+		Color = Color3.fromRGB(255, 140, 60), Scale = 0.74,
+		Act = "Bolt", Cooldown = 2, Range = 90, Damage = 83, Strike = 31, Blow = "Pounce", Element = "Fire",
+	},
+	Cactus = {
+		Id = "Cactus", Name = "Prickly Pete", Rarity = "Common", Role = "Needles",
+		Blurb = "Shoots four needles at a time. Wants a hug and never gets one.",
+		Color = Color3.fromRGB(130, 230, 120), Scale = 0.74,
+		Act = "Quills", Cooldown = 2.6, Range = 85, Damage = 28, Strike = 31, Blow = "Spin", Count = 4,
+	},
+	Crab = {
+		Id = "Crab", Name = "Snips", Rarity = "Common", Role = "Spins",
+		Blurb = "Whirls round with both claws open. Sideways, of course.",
+		Color = Color3.fromRGB(255, 110, 80), Scale = 0.72,
+		Act = "Whirl", Cooldown = 2.5, Range = 14, Damage = 14, Strike = 50, Blow = "Pounce", Radius = 9,
+	},
+	Bee = {
+		Id = "Bee", Name = "Queen Bea", Rarity = "Common", Role = "Stings", Flies = true,
+		Blurb = "Stings, and stings again. She does not lose hers.",
+		Color = Color3.fromRGB(255, 214, 70), Scale = 0.74,
+		Act = "Bite", Cooldown = 1.2, Range = 75, Damage = 51, Strike = 32, Blow = "Swoop",
+	},
+	Meerkat = {
+		Id = "Meerkat", Name = "Scout Pip", Rarity = "Common", Role = "Pebble bombs",
+		Blurb = "Sees everything first, and throws something at it that goes off.",
+		Color = Color3.fromRGB(240, 196, 130), Scale = 0.76,
+		Act = "Bolt", Cooldown = 2.6, Range = 110, Damage = 103, Strike = 30, Blow = "Pounce", Radius = 6,
+	},
+	Cobra = {
+		Id = "Cobra", Name = "Sir Hiss", Rarity = "Uncommon", Role = "Venom",
+		Blurb = "Spits a pool of venom. It burns, and nobody walks fast in it.",
+		Color = Color3.fromRGB(110, 220, 170), Scale = 0.76,
+		Act = "Goo", Cooldown = 4.2, Range = 85, Damage = 15, Strike = 53, Blow = "Pounce", Radius = 9, Seconds = 4, Slow = 0.35,
+	},
+	Tortoise = {
+		Id = "Tortoise", Name = "Sheldon", Rarity = "Uncommon", Role = "Shell slide",
+		Blurb = "Slides through a line of them on his shell. The palm tree comes too.",
+		Color = Color3.fromRGB(240, 180, 90), Scale = 0.76,
+		Act = "Charge", Cooldown = 3.6, Range = 60, Damage = 79, Strike = 61, Blow = "Spin", Radius = 5.5,
+	},
+	Monkey = {
+		Id = "Monkey", Name = "Bongo", Rarity = "Uncommon", Role = "Banana bombs",
+		Blurb = "Throws three bananas. Do not slip on them. Do not stand by them.",
+		Color = Color3.fromRGB(255, 226, 80), Scale = 0.76,
+		Act = "Bomb", Cooldown = 4, Range = 90, Damage = 68, Strike = 38, Blow = "Spin", Count = 3, Radius = 8,
+	},
+	Sunflower = {
+		Id = "Sunflower", Name = "Sunny", Rarity = "Uncommon", Role = "Heals",
+		Blurb = "Smiles at whoever is hurt the most, and it really helps.",
+		Color = Color3.fromRGB(255, 220, 80), Scale = 0.76,
+		Act = "Heal", Cooldown = 5, Range = 28, Damage = 0, Heal = 18,
+	},
+	Camel = {
+		Id = "Camel", Name = "Humphrey", Rarity = "Rare", Role = "Spits",
+		Blurb = "Two big gobs of spit that burst. He was aiming at you.",
+		Color = Color3.fromRGB(250, 220, 150), Scale = 0.76,
+		Act = "Bomb", Cooldown = 4, Range = 95, Damage = 133, Strike = 49, Blow = "Smash", Count = 2, Radius = 10,
+	},
+	Elephant = {
+		Id = "Elephant", Name = "Peanut", Rarity = "Rare", Role = "Stampedes",
+		Blurb = "Runs right through them. She did not even notice.",
+		Color = Color3.fromRGB(150, 190, 240), Scale = 0.78,
+		Act = "Charge", Cooldown = 4, Range = 65, Damage = 132, Strike = 77, Blow = "Smash", Radius = 6.5,
+	},
+	Griffin = {
+		Id = "Griffin", Name = "Gale", Rarity = "Epic", Role = "Feather storm", Flies = true,
+		Blurb = "Six razor feathers at once, each at someone else.",
+		Color = Color3.fromRGB(130, 206, 250), Scale = 0.8,
+		Act = "Quills", Cooldown = 3, Range = 105, Damage = 50, Strike = 74, Blow = "Swoop", Count = 6,
 	},
 }
 
-PetConfig.Order = { "Fox", "Penguin", "Bat", "Toadstool", "Owl", "Gloop", "Piglet", "Yeti", "Golem", "Dragon", "Phoenix", "Moon" }
+-- Only the wheel gives this one, one spin in a thousand: see ShopConfig.
+pets.Jackpot = {
+	Id = "Jackpot", Name = "Lucky", Rarity = "Mythic", Role = "Jackpot", Flies = true,
+	Blurb = "The Jackpot Dragon. Flips a coin, always wins, and spits eight of them at eight different people.",
+	Color = Color3.fromRGB(255, 208, 70), Scale = 0.8,
+	Act = "Quills", Cooldown = 3, Range = 110, Damage = 40, Strike = 80, Blow = "Swoop", Count = 8,
+}
 
--- Out of a hundred. Everyone's very first egg is free.
+-- Only the starter bundle gives this one. Called a Mythic, but as strong as the Moon
+-- Legendary, Scorch: the user asked for that.
+pets.Axolotl = {
+	Id = "Axolotl", Name = "Nova", Rarity = "Mythic", Role = "Water beam", Flies = true,
+	Blurb = "An axolotl full of night sky. Blasts a jet of starry water that soaks and slows everyone in its way.",
+	Color = Color3.fromRGB(176, 124, 255), Scale = 0.78,
+	Act = "Beam", Water = true, Cooldown = 4.5, Range = 110, Damage = 44, Strike = 72, Blow = "Swoop", Radius = 5, Slow = 0.4,
+	Scrap = 80000, -- a Mythic's 250,000 would make the bundle the cheapest coins there are
+}
+
+-- Odds are out of a hundred. Everyone's very first egg is free. No pet is in two eggs, and
+-- every rarity an egg has odds for needs a pet in it.
 local eggs: { [string]: Egg } = {
 	Forest = {
-		Id = "Forest", Name = "Forest Egg", Model = "ForestEgg", Price = 1000, Color = Color3.fromRGB(150, 230, 120),
-		Odds = { Common = 64, Rare = 27, Epic = 7.5, Legendary = 1.3, Mythic = 0.2 },
+		Id = "Forest", Name = "Forest Egg", Model = "ForestEgg", Price = 20000, Color = Color3.fromRGB(150, 230, 120),
+		Odds = { Common = 50, Uncommon = 28, Rare = 16, Epic = 4.8, Legendary = 1, Mythic = 0.2 },
+		Pets = {
+			"Fox", "Penguin", "Bat", "Toadstool", "Frog", "Hedgehog", "Boar", "Beaver", "Squirrel",
+			"Gloop", "Piglet", "Bear", "Golem", "Treant", "Phoenix", "Stag",
+		},
 	},
 	Moon = {
-		Id = "Moon", Name = "Blood Moon Egg", Model = "MoonEgg", Price = 6000, Color = Color3.fromRGB(255, 84, 70),
-		Odds = { Rare = 62, Epic = 28, Legendary = 8.5, Mythic = 1.5 },
+		Id = "Moon", Name = "Blood Moon Egg", Model = "MoonEgg", Price = 70000, Color = Color3.fromRGB(255, 84, 70),
+		Odds = { Common = 38.4, Uncommon = 28, Rare = 20, Epic = 10, Legendary = 3, Mythic = 0.6 },
+		Pets = {
+			"Spider", "Rat", "Crow", "Skull", "Imp", "Ghost", "Cat", "Pumpkin", "Mummy",
+			"Owl", "Gargoyle", "Werewolf", "Yeti", "Cerberus", "Dragon", "Moon",
+		},
+	},
+	Sun = {
+		Id = "Sun", Name = "Sun Egg", Model = "SunEgg", Price = 120000, Color = Color3.fromRGB(255, 196, 70),
+		Odds = { Common = 31, Uncommon = 26, Rare = 22, Epic = 15, Legendary = 5, Mythic = 1 },
+		Pets = {
+			"Gecko", "Cactus", "Crab", "Bee", "Meerkat", "Cobra", "Tortoise", "Monkey", "Sunflower",
+			"Scarab", "Camel", "Elephant", "Rooster", "Griffin", "Lion", "Sun",
+		},
 	},
 }
-PetConfig.EggOrder = { "Forest", "Moon" }
+PetConfig.EggOrder = { "Forest", "Moon", "Sun" }
+-- What does not hatch has a page of its own in the pets menu, but is not an egg you can open.
+local special: Egg = {
+	Id = "Special", Name = "Special", Model = "Wheel", Price = 0, Color = Color3.fromRGB(255, 208, 70), Odds = {}, Pets = { "Jackpot", "Axolotl" },
+}
+-- And where to get those.
+PetConfig.From = { Jackpot = "Won on the Lucky Wheel", Axolotl = "Comes with the Starter Bundle" } :: { [string]: string }
+PetConfig.PageOrder = { "Forest", "Moon", "Sun", "Special" }
+
+-- Every pet, page by page.
+PetConfig.Order = {} :: { string }
+for _, id in ipairs(PetConfig.PageOrder) do
+	for _, pet in ipairs((eggs[id] or special).Pets) do
+		table.insert(PetConfig.Order, pet)
+	end
+end
 
 function PetConfig.Get(id: any): Pet?
 	return if type(id) == "string" then pets[id] else nil
@@ -167,6 +484,28 @@ end
 
 function PetConfig.GetEgg(id: any): Egg?
 	return if type(id) == "string" then eggs[id] else nil
+end
+
+--[[ An egg, or the page of the others. ]]
+function PetConfig.GetPage(id: any): Egg?
+	return if id == special.Id then special else PetConfig.GetEgg(id)
+end
+
+--[[ An egg's odds with luck times the Legendary and the Mythic. What they gain the Common
+     loses, so it is still a hundred in all. ]]
+function PetConfig.OddsOf(egg: Egg, luck: number): { [string]: number }
+	local odds = table.clone(egg.Odds)
+	for _, rarity in ipairs({ "Legendary", "Mythic" }) do
+		local more = (odds[rarity] or 0) * (luck - 1)
+		odds[rarity] = (odds[rarity] or 0) + more
+		odds.Common -= more
+	end
+	return odds
+end
+
+--[[ Coins for a copy taken apart. ]]
+function PetConfig.ScrapOf(pet: Pet): number
+	return pet.Scrap or PetConfig.Scrap[pet.Rarity]
 end
 
 --[[ The level this many copies make. 0 for none. ]]
@@ -182,6 +521,73 @@ end
 
 function PetConfig.Power(level: number): number
 	return 1 + PetConfig.PowerPerLevel * (level - 1)
+end
+
+function PetConfig.HealPower(level: number): number
+	return 1 + PetConfig.HealPerLevel * (level - 1)
+end
+
+--[[ What the pets menu says about one at a level, most important first and never more than
+     nine. Before the wave and its owner's upgrades, which PetService adds on top. ]]
+function PetConfig.Facts(pet: Pet, level: number): { { Name: string, Value: string } }
+	local facts = {}
+	local function add(name: string, value: string)
+		table.insert(facts, { Name = name, Value = value })
+	end
+	local power = PetConfig.Power(level)
+	local function number(value: number): string
+		return if value < 10 then (string.gsub(string.format("%.1f", value), "%.0$", "")) else tostring(math.round(value))
+	end
+	local act = pet.Act
+	-- How many times one use of it hurts, if every bit of it lands on the same enemy.
+	local times = if act == "Quills" or act == "Bomb" or act == "Meteor" or act == "Roots" then pet.Count or 1
+		elseif act == "Breath" then PetConfig.BreathTicks
+		elseif act == "Beam" then PetConfig.BeamTicks
+		elseif act == "Whirl" then PetConfig.WhirlTicks
+		elseif act == "Goo" then math.floor((pet.Seconds or 1) / 0.5)
+		else 1
+	local strike, damage = (pet.Strike or 0) * power, pet.Damage * power
+	if strike + damage > 0 then
+		add("DPS", number(strike / PetConfig.StrikeEvery + damage * times / pet.Cooldown))
+	end
+	if act == "Coins" then
+		add("EXTRA COINS", string.format("+%d%%", math.round((PetConfig.CoinShare + PetConfig.CoinShareLevel * (level - 1)) * 100)))
+	end
+	if pet.Heal then
+		add("HEALS", number(pet.Heal * PetConfig.HealPower(level)) .. " hp")
+	end
+	if strike > 0 then
+		add("NORMAL HIT", number(strike))
+	end
+	if damage > 0 then
+		add("SPECIAL", number(damage) .. (if times > 1 then " x" .. times else ""))
+	end
+	if act ~= "Coins" then
+		add(if damage > 0 then "SPECIAL EVERY" else "EVERY", number(pet.Cooldown) .. "s")
+	end
+	if pet.Reborn then
+		add("SAVES YOU", "Once a run")
+	end
+	if act == "Freeze" then
+		add("FREEZES FOR", number((pet.Seconds or 1) + PetConfig.FreezePerLevel * (level - 1)) .. "s")
+	end
+	if pet.Slow then
+		add("SLOWS", math.round(pet.Slow * 100) .. "%")
+	end
+	if pet.Element then
+		add("ELEMENT", pet.Element)
+	end
+	if pet.Count and (act == "Zap" or act == "Breath" or act == "Freeze") then
+		add("HITS UP TO", tostring(pet.Count))
+	end
+	if pet.Radius then
+		add("AREA", number(pet.Radius) .. " studs")
+	end
+	local reach = if act == "Charge" then PetConfig.ChargeFar elseif act == "Whirl" then 0 else pet.Range
+	if reach > 0 then
+		add("REACH", number(reach) .. " studs")
+	end
+	return facts
 end
 
 --[[ Which pets someone has out, from their Pets attribute: "Fox:3,Bat:1". ]]

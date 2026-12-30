@@ -163,9 +163,17 @@ Remotes.Definitions = {
 	HatchRequest = {
 		Kind = "Function" :: RemoteKind,
 		Direction = "C->S",
-		Description = "Buys and opens eggs: which egg and how many. The server takes the coins, rolls, and answers with what hatched.",
+		Description = "Buys and opens an egg, by id, and how many: 1, or 3 with the gamepass. The server takes the coins, rolls, and answers with what hatched.",
 		Burst = 3,
 		RefillPerSecond = 1,
+	},
+
+	PetScrap = {
+		Kind = "Event" :: RemoteKind,
+		Direction = "C->S",
+		Description = "Takes a pet apart for coins: its id, and true for every copy or false for one. Only in the lobby.",
+		Burst = 5,
+		RefillPerSecond = 3,
 	},
 
 	PetRequest = {
@@ -176,24 +184,12 @@ Remotes.Definitions = {
 		RefillPerSecond = 4,
 	},
 
-	QuestRequest = {
-		Kind = "Function" :: RemoteKind,
-		Direction = "C->S",
-		Description = "Claims a completed quest reward. Server re-verifies completion before paying out.",
-	},
-
-	DailyClaimRequest = {
-		Kind = "Function" :: RemoteKind,
-		Direction = "C->S",
-		Description = "Claims the current daily reward. Server time is authoritative.",
-		Burst = 3,
-		RefillPerSecond = 1,
-	},
-
 	ShopRequest = {
 		Kind = "Function" :: RemoteKind,
 		Direction = "C->S",
-		Description = "Buys a shop entry with in-game currency. Robux purchases go through MarketplaceService instead.",
+		Description = "Everything in ShopService: what to do (Buy, Deal, Use, Wear, Claim, Spin), and the id or number of what to do it to. Robux goes through MarketplaceService instead.",
+		Burst = 6,
+		RefillPerSecond = 3,
 	},
 
 	ZoneTravelRequest = {

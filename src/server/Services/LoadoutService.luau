@@ -70,6 +70,7 @@ type State = {
 	Picks: number,
 	Offer: { Card }?,
 	Kills: number,
+	Rerolls: number, -- offers swapped this run
 }
 
 local states: { [Player]: State } = {}
@@ -79,6 +80,8 @@ local waveReached = 0
 -- One level for the whole team.
 local level = 1
 local experience = 0
+-- Extra from potions, and the part of a point that is still owed. See ShopService.
+local bonus, owed = 0, 0
 -- Relics are the team's as well. See LairService.
 local relics: { string } = {}
 
@@ -168,6 +171,7 @@ local function fresh(): State
 		Picks = 0,
 		Offer = nil,
 		Kills = 0,
+		Rerolls = 0,
 	}
 end
 
@@ -273,12 +277,15 @@ end
 --[[
 	Three different cards. The first offer of a run always holds a gun, and
 	there is always a power on offer until you own one, so bad luck never hides
-	half of the game.
+	half of the game. `old` are cards not to deal again if it can be helped.
 ]]
-local function rollOffer(state: State): { Card }
+local function rollOffer(state: State, old: { Card }?): { Card }
 	local class = ClassConfig.Get(state.Class) :: ClassConfig.Class
 	local offer: { Card } = {}
 	local used: { [string]: boolean } = {}
+	for _, card in ipairs(old or {}) do
+		used[card.Kind .. card.Id] = true
+	end
 
 	--[[ How much more a card is wanted for being half of an evolution. ]]
 	local function partner(id: string): number
@@ -416,7 +423,7 @@ local function rollOffer(state: State): { Card }
 			table.insert(offer, card)
 		end
 	end
-	return offer
+	return if old and #offer < UpgradeConfig.CardsPerOffer then rollOffer(state) else offer
 end
 
 local function refreshOffer(state: State)
@@ -452,6 +459,18 @@ function LoadoutService.GrantPicks(player: Player, count: number)
 	state.Picks += count
 	refreshOffer(state)
 	push(player)
+end
+
+--[[ Swaps the cards waiting to be picked. False if there are none, or this was done enough. ]]
+function LoadoutService.Reroll(player: Player, most: number): boolean
+	local state = states[player]
+	if not state or not state.Offer or state.Offer[1].Kind == "Pact" or state.Rerolls >= most then
+		return false
+	end
+	state.Rerolls += 1
+	state.Offer = rollOffer(state, state.Offer)
+	push(player)
+	return true
 end
 
 --[[ Holds a player to a pact from now on. ]]
@@ -724,7 +743,10 @@ end
 
 --[[ Crystals were picked up. Shared, so everyone levels together. ]]
 function LoadoutService.AddExperience(amount: number)
-	experience += amount
+	owed += amount * bonus
+	local extra = math.floor(owed)
+	owed -= extra
+	experience += amount + extra
 	local gained = 0
 	while experience >= needed() do
 		experience -= needed()
@@ -737,6 +759,15 @@ function LoadoutService.AddExperience(amount: number)
 			LoadoutService.GrantPicks(player, gained)
 		end
 	end
+end
+
+--[[ The team levels this much faster until the run ends. False once there is enough of it. ]]
+function LoadoutService.AddExperienceBonus(share: number, most: number): boolean
+	if bonus + share > most + 0.001 then
+		return false
+	end
+	bonus += share
+	return true
 end
 
 function LoadoutService.HasRelic(id: string): boolean
@@ -772,6 +803,7 @@ function LoadoutService.ResetRun()
 	waveReached = 0
 	level = 1
 	experience = 0
+	bonus, owed = 0, 0
 	relics = {}
 	showLevel()
 	for _, player in ipairs(Players:GetPlayers()) do

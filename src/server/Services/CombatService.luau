@@ -24,6 +24,7 @@ local GunConfig = require(ReplicatedStorage:WaitForChild("Config").GunConfig)
 local Logger = require(Modules.Logger)
 local Remotes = require(Modules.Remotes)
 
+local BoostService = require(script.Parent.BoostService)
 local DataService = require(script.Parent.DataService)
 local ElementService = require(script.Parent.ElementService)
 local EnemyService = require(script.Parent.EnemyService)
@@ -393,8 +394,7 @@ local function onEnemyKilled(player: Player, definition: any)
 		return
 	end
 
-	profile.Currency.Coins += definition.CoinReward
-	profile.Stats.CoinsEarned += definition.CoinReward
+	BoostService.Earn(player, definition.CoinReward)
 	changed[player] = true
 end
 

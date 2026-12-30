@@ -4,7 +4,8 @@
 
 	Which pets are out is the Pets attribute on each Player. PetService decides what they
 	do and says so on the FXEvent bus as "Pet"; things fly here for exactly as long as the
-	server waits before doing the damage. A pet is only ever on your screen: it has no
+	server waits before doing the damage. It also says who each pet is after, and the way
+	there is found here: see stepBody. A pet is only ever on your screen: it has no
 	collisions, and bullets pass through it.
 
 	A model is ReplicatedStorage.PetModels.<Id>: a Root, and one part for each piece that
@@ -21,8 +22,10 @@ local Debris = game:GetService("Debris")
 local Modules = ReplicatedStorage:WaitForChild("Modules")
 local PetConfig = require(ReplicatedStorage:WaitForChild("Config").PetConfig)
 local Remotes = require(Modules.Remotes)
+local ShopConfig = require(ReplicatedStorage:WaitForChild("Config").ShopConfig)
 local VFX = require(Modules.VFX)
 
+local CosmeticController = require(script.Parent.CosmeticController)
 local HordeController = require(script.Parent.HordeController)
 
 local PetController = {}
@@ -31,19 +34,26 @@ local player = Players.LocalPlayer
 
 -- Where they go, from their owner. Yours run ahead of you, one to each side, where you
 -- can see them past your guns; other people's keep to their heels.
-local AHEAD = { Vector3.new(-9.5, 0, -12), Vector3.new(9.5, 0, -12) }
-local BESIDE = { Vector3.new(-4.5, 0, 2.5), Vector3.new(4.5, 0, 2.5) }
-local LOST = 70 -- further from its place than this, it is simply put there
+local AHEAD = { Vector3.new(-9.5, 0, -12), Vector3.new(9.5, 0, -12), Vector3.new(0, 0, -17) }
+local BESIDE = { Vector3.new(-4.5, 0, 2.5), Vector3.new(4.5, 0, 2.5), Vector3.new(0, 0, 5.5) }
+local LOST = 1100 -- further from its place than this, it is simply put there
 local HOVER = 3.4 -- how high a flying one keeps
-local SEEN = 260
+local SEEN = 1200
 local ACT_SECONDS = 0.55
+-- Ways to try when something solid is ahead, the side that worked last time first.
+local STEER_RIGHT = { 0, 0.6, 1.2, -0.6, -1.2, 1.8, -1.8 }
+local STEER_LEFT = { 0, -0.6, -1.2, 0.6, 1.2, -1.8, 1.8 }
 
 type Piece = { Part: BasePart, Rest: CFrame, Turn: Vector3, Name: string }
-type Dart = { From: Vector3, To: Vector3, Id: number?, At: number, Seconds: number, High: number, Back: boolean }
+type Dart = { From: Vector3, To: Vector3, Id: number?, At: number, Seconds: number, High: number, Blow: string? }
 type Body = {
 	Id: string, Owner: Player, Slot: number, Pet: PetConfig.Pet, Model: Model, Pieces: { Piece }, Scale: number,
 	Position: Vector3, Ground: number, LookAt: number, Yaw: number, Speed: number, Step: number, Seed: number,
 	ActAt: number, Face: Vector3?, FaceUntil: number, Dart: Dart?,
+	Enemy: number?, Friend: number?, Seen: Vector3?, SeenHalf: number, Around: number,
+	Spot: Vector3?, -- a crystal
+	Roam: Vector3, RoamAt: number, Hop: boolean, Velocity: Vector3, Rise: number, Bank: number, LastLook: Vector3,
+	Steer: number, SteerAt: number, LastTurn: number, Trail: Trail?, Streak: { any }?, WhirlAt: number, WhirlFor: number,
 }
 
 local bodies: { Body } = {}
@@ -53,7 +63,7 @@ rayParams.FilterType = Enum.RaycastFilterType.Exclude
 rayParams.RespectCanCollide = true
 
 --========================================================================
--- Posing, which the hatchery's window uses too
+-- Posing, which the hatchery and the pet window use too
 --========================================================================
 
 --[[ A copy of a pet or an egg, and its pieces. ]]
@@ -112,6 +122,8 @@ function PetController.Pose(id: string, list: { Piece }, at: CFrame, now: number
 		local turn = turned(piece.Name, now, step, go, act, flies)
 		if id == "Moon" and piece.Name == "Tail" then
 			turn = CFrame.Angles(0.25, now * 0.9, 0) -- its own little moons
+		elseif id == "Sun" and piece.Name == "Tail" then
+			turn = CFrame.Angles(0, 0, now * 0.5 + act * 2) -- its rays
 		end
 		table.insert(parts, piece.Part)
 		table.insert(frames, at * CFrame.new(piece.Turn) * turn * CFrame.new(-piece.Turn) * piece.Rest)
@@ -141,7 +153,7 @@ local function dress(owner: Player)
 	for slot, out in ipairs(PetConfig.Read(owner:GetAttribute("Pets"))) do
 		local pet = PetConfig.Get(out.Id) :: PetConfig.Pet
 		-- A little bigger with every level, and glittering at the last.
-		local scale = pet.Scale * (1 + 0.05 * (out.Level - 1))
+		local scale = pet.Scale * PetConfig.Bigger * (1 + 0.05 * (out.Level - 1))
 		local model, list = PetController.Copy(out.Id, scale)
 		if not model then
 			continue
@@ -167,12 +179,35 @@ local function dress(owner: Player)
 			light.Shadows = false
 			light.Parent = body
 		end
+		-- The trail its owner has bought and put on, or else a wisp of its own colour when it dashes.
+		local bought = ShopConfig.Cosmetics[owner:GetAttribute("Trail") or ""]
+		local streak: Trail? = nil
+		local fancy = if body and bought then CosmeticController.Streak(bought, body, 1.15 * scale, Vector3.zero) else nil
+		if body and not fancy then
+			local top, bottom = Instance.new("Attachment"), Instance.new("Attachment")
+			top.Position, bottom.Position = Vector3.new(0, 0.55 * scale, 0), Vector3.new(0, -0.55 * scale, 0)
+			top.Parent, bottom.Parent = body, body
+			local trail = Instance.new("Trail")
+			trail.Attachment0, trail.Attachment1 = top, bottom
+			trail.Color = ColorSequence.new(pet.Color)
+			trail.LightEmission = 0.7
+			trail.Lifetime = 0.22
+			trail.Transparency = NumberSequence.new(0.45, 1)
+			trail.WidthScale = NumberSequence.new(1, 0)
+			trail.FaceCamera = true
+			trail.Enabled = false
+			trail.Parent = body
+			streak = trail
+		end
 		local root = rootOf(owner)
 		model.Parent = Workspace
 		table.insert(bodies, {
 			Id = out.Id, Owner = owner, Slot = slot, Pet = pet, Model = model, Pieces = list, Scale = scale,
 			Position = if root then root.Position else Vector3.zero, Ground = if root then root.Position.Y - 3 else 0,
 			LookAt = 0, Yaw = 0, Speed = 0, Step = 0, Seed = slot * 2.7 + owner.UserId % 7, ActAt = -10, Face = nil, FaceUntil = 0, Dart = nil,
+			Enemy = nil, Friend = nil, Spot = nil, Seen = nil, SeenHalf = 1, Around = math.random() * 6,
+			Roam = Vector3.zero, RoamAt = 0, Hop = false, Velocity = Vector3.zero, Rise = 0, Bank = 0, LastLook = Vector3.zAxis,
+			Steer = 0, SteerAt = 0, LastTurn = 1, Trail = streak, Streak = fancy, WhirlAt = -10, WhirlFor = 1,
 		})
 	end
 end
@@ -181,26 +216,26 @@ end
 -- Every frame
 --========================================================================
 
---[[ Where it would like to be: its place, unless there is a wall in the way. ]]
-local function placeOf(body: Body, root: BasePart, now: number): Vector3
+--[[ Where it would like to be with nothing to do. While its owner runs it keeps to its
+     place beside them; when they stop it wanders about where they can see it. ]]
+local function homeOf(body: Body, root: BasePart, now: number): Vector3
 	local look = root.CFrame.LookVector
 	local level = CFrame.lookAt(root.Position, root.Position + Vector3.new(look.X, 0, look.Z).Unit)
-	local slot = math.min(body.Slot, 2)
-	local want = level * (if body.Owner == player then AHEAD else BESIDE)[slot]
-	if now >= body.LookAt then
-		body.LookAt = now + 0.12
-		local ignore: { Instance } = {}
-		for _, other in ipairs(Players:GetPlayers()) do
-			if other.Character then
-				table.insert(ignore, other.Character)
-			end
+	local slot = math.min(body.Slot, #AHEAD)
+	local mine = body.Owner == player
+	local want: Vector3
+	local going = root.AssemblyLinearVelocity
+	if going.X * going.X + going.Z * going.Z > 36 then
+		want = level * (if mine then AHEAD else BESIDE)[slot]
+		body.RoamAt = 0
+	else
+		if now >= body.RoamAt then
+			body.RoamAt = now + 1.6 + math.random() * 3
+			local angle = if mine then (if slot == 3 then (math.random() - 0.5) * math.rad(36) else (if slot == 1 then 1 else -1) * math.rad(18 + math.random() * 62)) else math.random() * 2 * math.pi
+			body.Roam = (level.Rotation * CFrame.Angles(0, angle, 0)).LookVector * (if mine then 9 + math.random() * 10 else 5 + math.random() * 6)
+			body.Hop = math.random() < 0.3 -- jumps for joy when it gets there
 		end
-		rayParams.FilterDescendantsInstances = ignore
-		-- The ground under where it is, or its owner's own if it is over a hole.
-		local feet = root.Position.Y - 3
-		local from = Vector3.new(body.Position.X, math.max(body.Position.Y, feet) + 5, body.Position.Z)
-		local hit = Workspace:Raycast(from, Vector3.new(0, -30, 0), rayParams)
-		body.Ground = if hit and hit.Position.Y > feet - 14 then hit.Position.Y else feet
+		want = root.Position + body.Roam
 	end
 	local wall = Workspace:Raycast(root.Position, want - root.Position, rayParams)
 	if wall then
@@ -209,36 +244,143 @@ local function placeOf(body: Body, root: BasePart, now: number): Vector3
 	return want
 end
 
+--[[ Which way to go round something solid, or straight on if every way is shut. ]]
+local function wayRound(body: Body, way: Vector3, now: number): Vector3
+	if now >= body.SteerAt then
+		body.SteerAt = now + 0.12
+		body.Steer = 0
+		local from = body.Position + Vector3.new(0, if body.Pet.Flies then 0 else 2.2, 0)
+		for _, turn in ipairs(body.LastTurn > 0 and STEER_RIGHT or STEER_LEFT) do
+			if not Workspace:Raycast(from, CFrame.Angles(0, turn, 0) * way * 7, rayParams) then
+				body.Steer = turn
+				if turn ~= 0 then
+					body.LastTurn = turn
+				end
+				break
+			end
+		end
+	end
+	return if body.Steer == 0 then way else CFrame.Angles(0, body.Steer, 0) * way
+end
+
+local function findGround(body: Body, feet: number, now: number)
+	if now < body.LookAt then
+		return
+	end
+	body.LookAt = now + 0.1
+	local ignore: { Instance } = {}
+	for _, other in ipairs(Players:GetPlayers()) do
+		if other.Character then
+			table.insert(ignore, other.Character)
+		end
+	end
+	rayParams.FilterDescendantsInstances = ignore
+	-- The ground under it, or where it is going if it is over a hole.
+	local from = Vector3.new(body.Position.X, math.max(body.Position.Y - (if body.Pet.Flies then HOVER else 0), feet) + 5, body.Position.Z)
+	local hit = Workspace:Raycast(from, Vector3.new(0, -30, 0), rayParams)
+	body.Ground = if hit and hit.Position.Y > feet - 14 then hit.Position.Y else feet
+end
+
 local function stepBody(body: Body, eye: Vector3, now: number, dt: number)
 	local root = rootOf(body.Owner)
 	if not root then
 		return
 	end
-	local want = placeOf(body, root, now)
+	-- Where to: someone to hit, someone to heal, or home.
+	local feet = root.Position.Y - 3
+	local want: Vector3
+	local quarry: Vector3? = nil
+	if body.Enemy then
+		local stand, half = HordeController.StandOf(body.Enemy)
+		if stand then
+			body.Seen, body.SeenHalf = stand, half
+		end
+		if body.Seen then
+			local out = body.SeenHalf + 2.2 * body.Scale
+			quarry = body.Seen
+			want = body.Seen + Vector3.new(math.cos(body.Around) * out, 0, math.sin(body.Around) * out)
+			feet = body.Seen.Y
+		end
+	elseif body.Friend then
+		local friend = Players:GetPlayerByUserId(body.Friend)
+		local theirs = friend and rootOf(friend)
+		if theirs then
+			local level = CFrame.new(theirs.Position) * CFrame.Angles(0, math.atan2(-theirs.CFrame.LookVector.X, -theirs.CFrame.LookVector.Z), 0)
+			want = level * Vector3.new(4.5, 0, -6)
+			feet = theirs.Position.Y - 3
+		end
+	end
+	if not want and body.Spot then
+		want, feet = body.Spot, body.Spot.Y
+	end
+	local home = want == nil
+	if home then
+		want = homeOf(body, root, now)
+	end
+	findGround(body, feet, now)
+
 	local before = body.Position
 	local flat = Vector3.new(want.X - before.X, 0, want.Z - before.Z)
-	local high = body.Ground + (if body.Pet.Flies then HOVER + math.sin(now * 1.8 + body.Seed) * 0.4 else 0)
-	if body.Pet.Flies then
-		high = math.max(high, root.Position.Y - 3 + HOVER * 0.6)
+	local far = flat.Magnitude
+	local flies = body.Pet.Flies
+	local high = body.Ground
+	if flies then
+		high = math.max(body.Ground + HOVER, feet + HOVER * 0.6) + math.sin(now * 1.8 + body.Seed) * 0.4
 	end
 	local moved: Vector3
 	local dart = body.Dart
+	local along = 0
 	if dart then
-		-- Off to hit someone, and back again by the usual way.
-		local t = (now - dart.At) / dart.Seconds
-		local to = (dart.Id and HordeController.CentreOf(dart.Id)) or dart.To
-		if t >= 1 then
-			body.Dart = if dart.Back then { From = to, To = want + Vector3.new(0, high - want.Y, 0), Id = nil, At = now, Seconds = 0.35, High = 2, Back = false } else nil
-			t = 1
+		-- In the air, on its way to land on someone.
+		local t = math.min((now - dart.At) / dart.Seconds, 1)
+		along = t
+		local to = dart.To
+		if dart.Id then
+			local stand, half = HordeController.StandOf(dart.Id)
+			local centre = HordeController.CentreOf(dart.Id)
+			if stand and centre then
+				-- Onto its skin, not into its middle.
+				local out = Vector3.new(dart.From.X - centre.X, 0, dart.From.Z - centre.Z)
+				out = if out.Magnitude > 0.1 then out.Unit * half * 0.8 else Vector3.zero
+				to = Vector3.new(centre.X + out.X, if flies then centre.Y + 0.5 else math.max(centre.Y - 1.5 * body.Scale, stand.Y), centre.Z + out.Z)
+				dart.To = to
+			end
 		end
-		moved = dart.From:Lerp(to, t) + Vector3.new(0, dart.High * 4 * t * (1 - t), 0)
-	elseif flat.Magnitude > LOST or math.abs(high - before.Y) > LOST then
+		moved = dart.From:Lerp(to, t * t * 0.4 + t * 0.6) + Vector3.new(0, dart.High * 4 * t * (1 - t), 0)
+		if t >= 1 then
+			body.Dart = nil
+			-- Bounces off, and comes at them from somewhere else next time.
+			local back = Vector3.new(dart.From.X - to.X, 0, dart.From.Z - to.Z)
+			body.Velocity = if back.Magnitude > 0.1 then back.Unit * 20 else Vector3.zero
+			body.Rise = if flies then 9 else 14
+			body.Around += (if math.random() < 0.5 then -1 else 1) * (0.7 + math.random() * 1.1)
+		end
+	elseif home and far > LOST or math.abs(high - before.Y) > LOST or far > LOST * 2 then
 		moved = Vector3.new(want.X, high, want.Z)
+		body.Velocity = Vector3.zero
 	else
-		-- Quicker the further behind it is, so it neither jitters nor gets lost.
-		local go = 1 - math.exp(-dt * (3.5 + flat.Magnitude * 0.12))
-		moved = before + flat * go
-		moved = Vector3.new(moved.X, before.Y + (high - before.Y) * (1 - math.exp(-dt * 10)), moved.Z)
+		local quick = if home then math.min(far * 2.6, math.max(65, root.AssemblyLinearVelocity.Magnitude * 1.5)) else math.min(far * 6, (if flies then PetConfig.Fly else PetConfig.Run) * 1.15)
+		if home and root.AssemblyLinearVelocity.Magnitude < 6 then
+			quick = math.min(quick, 15) -- a trot
+		end
+		local way = if far > 0.05 then flat / far else Vector3.zero
+		if far > 5 then
+			way = wayRound(body, way, now)
+		end
+		body.Velocity += (way * quick - body.Velocity) * (1 - math.exp(-dt * 7))
+		moved = before + body.Velocity * dt
+		-- Up in a bounce, down by gravity; otherwise it keeps to the ground.
+		body.Rise -= dt * 70
+		local y = before.Y + body.Rise * dt
+		if y <= high or body.Rise < -50 or flies and body.Rise < 0 then
+			body.Rise = 0
+			y = before.Y + (high - before.Y) * (1 - math.exp(-dt * (if flies then 6 else 14)))
+		end
+		moved = Vector3.new(moved.X, y, moved.Z)
+		if home and body.Hop and far < 1.5 then
+			body.Hop = false
+			body.Rise = 15
+		end
 	end
 	body.Position = moved
 	local gone = Vector3.new(moved.X - before.X, 0, moved.Z - before.Z)
@@ -250,14 +392,28 @@ local function stepBody(body: Body, eye: Vector3, now: number, dt: number)
 	-- Looks at who it is hitting, or where it is going, or where you look.
 	local look = root.CFrame.LookVector
 	local face = body.Face
-	if face and now < body.FaceUntil then
+	if dart then
+		look = dart.To - dart.From
+	elseif face and now < body.FaceUntil then
 		look = face - moved
-	elseif go > 0.35 then
+	elseif quarry and far < 9 then
+		look = quarry - moved
+	elseif go > 0.2 then
 		look = gone
+	elseif home then
+		look = body.LastLook
 	end
+	body.LastLook = look
+	local turn = 0
 	if look.X * look.X + look.Z * look.Z > 1e-6 then
-		local turn = (math.atan2(-look.X, -look.Z) - body.Yaw + math.pi) % (2 * math.pi) - math.pi
-		body.Yaw += turn * (1 - math.exp(-dt * 11))
+		turn = (math.atan2(-look.X, -look.Z) - body.Yaw + math.pi) % (2 * math.pi) - math.pi
+		body.Yaw += turn * (1 - math.exp(-dt * 12))
+	end
+	body.Bank += (math.clamp(turn, -1, 1) * go * (if flies then 0.55 else 0.25) - body.Bank) * (1 - math.exp(-dt * 8))
+	if body.Streak then
+		CosmeticController.Run(body.Streak, dart ~= nil or body.Speed > 3)
+	elseif body.Trail then
+		body.Trail.Enabled = dart ~= nil or body.Speed > 24
 	end
 
 	if (moved - eye).Magnitude > SEEN then
@@ -265,14 +421,30 @@ local function stepBody(body: Body, eye: Vector3, now: number, dt: number)
 	end
 	local since = (now - body.ActAt) / ACT_SECONDS
 	local act = if since < 1 then math.sin(math.min(since * 1.35, 1) * math.pi) else 0
-	local hop = if body.Pet.Flies then 0 else math.abs(math.sin(body.Step)) * 0.55 * go * body.Scale
+	local hop = if flies or dart then 0 else math.abs(math.sin(body.Step)) * 0.55 * go * body.Scale
 	local breathe = math.sin(now * 2.4 + body.Seed) * 0.03 * (1 - go)
-	local at = CFrame.new(moved + Vector3.new(0, hop + breathe + act * 0.4, 0)) * CFrame.Angles(0, body.Yaw, 0)
-		* CFrame.Angles(-go * (if body.Pet.Flies then 0.22 else 0.1) - act * 0.18, 0, if body.Pet.Flies then 0 else math.sin(body.Step) * 0.07 * go)
+	local at = CFrame.new(moved + Vector3.new(0, hop + breathe + (if dart then 0 else act * 0.4), 0)) * CFrame.Angles(0, body.Yaw, 0)
+		* CFrame.Angles(-go * (if flies then 0.22 else 0.1) - act * 0.18, 0, body.Bank + (if flies then 0 else math.sin(body.Step) * 0.07 * go))
+	if dart and dart.Blow then
+		-- Head over heels, or rearing up and coming down on them, about its own middle.
+		local middle = CFrame.new(0, 1.3 * body.Scale, 0)
+		local tip = if dart.Blow == "Spin" then -along * 4 * math.pi
+			elseif dart.Blow == "Charge" then -0.25
+			elseif dart.Blow == "Shell" then 0
+			elseif dart.Blow == "Smash" then math.sin(along * math.pi) * 0.7 - along * 0.5
+			elseif dart.Blow == "Swoop" then -math.sin(along * math.pi) * 0.7
+			else math.sin(along * math.pi * 1.4) * 0.45
+		at *= middle * CFrame.Angles(tip, if dart.Blow == "Shell" then along * 8 * math.pi else 0, 0) * middle:Inverse()
+	end
+	local whirl = (now - body.WhirlAt) / body.WhirlFor
+	if whirl < 1 then
+		at *= CFrame.Angles(0, whirl * 6 * math.pi, 0)
+	end
 	PetController.Pose(body.Id, body.Pieces, at, now + body.Seed, body.Step, go, act, pieces, places)
 end
 
-local function step(dt: number)
+local function step(
+dt: number)
 	local camera = Workspace.CurrentCamera
 	if not camera then
 		return
@@ -372,17 +544,61 @@ local draw: { [string]: (Body, any, Vector3) -> () } = {}
 
 draw.Bolt = function(body, payload, from)
 	throw(from, payload.Pos, payload.Id, 0, payload.Time, 1.5, if body.Pet.Radius then 1.4 else 1, body.Pet.Color)
-	showHealed(payload.Healed, body.Pet.Color, nil)
+	showHealed(payload.Healed, body.Pet.Color, from)
 end
 
 draw.Bite = function(body, payload)
-	body.Dart = { From = body.Position, To = payload.Pos, Id = payload.Id, At = os.clock(), Seconds = payload.Time, High = 1, Back = true }
+	body.Dart = { From = body.Position, To = payload.Pos, Id = payload.Id, At = os.clock(), Seconds = payload.Time, High = 1, Blow = "Swoop" }
 	task.delay(payload.Time, function()
 		VFX.Burst(HordeController.CentreOf(payload.Id) or payload.Pos, body.Pet.Color, 0.8)
+		showHealed(payload.Healed, body.Pet.Color, body.Position)
 	end)
 end
 
+draw.Quills = function(body, payload, from)
+	for _, shot in ipairs(payload.Shots) do
+		throw(from, shot.Pos, shot.Id, shot.Wait, shot.Time, 0.6, 0.55, body.Pet.Color)
+	end
+end
+
+--[[ Thorny roots that shoot up out of the ground in a ring, and sink back. ]]
+draw.Roots = function(body, payload)
+	local bark, green = Color3.fromRGB(96, 66, 46), Color3.fromRGB(86, 150, 72)
+	for _, shot in ipairs(payload.Shots) do
+		task.delay(shot.Wait, function()
+			local radius = payload.Radius
+			VFX.GroundRing(shot.Pos + Vector3.new(0, 0.3, 0), body.Pet.Color, radius, 0.6)
+			VFX.Burst(shot.Pos + Vector3.new(0, 2, 0), body.Pet.Color, 1.6)
+			local turn = math.random() * 6
+			for i = 0, 10 do
+				local angle = turn + i * 2.4
+				local out = Vector3.new(math.cos(angle), 0, math.sin(angle))
+				local tall = 4 + (i * 7 % 5) * 0.9
+				local root = Instance.new("WedgePart")
+				root.Name = "Root"
+				root.Size = Vector3.new(0.7, tall, 1.3)
+				root.Color = if i % 3 == 0 then green else bark
+				root.Material = Enum.Material.Wood
+				root.Anchored = true
+				root.CanCollide, root.CanQuery, root.CanTouch, root.CastShadow = false, false, false, false
+				local foot = shot.Pos + out * radius * (0.2 + 0.055 * i)
+				-- Leaning in over whoever is standing there.
+				local up = CFrame.lookAt(foot, foot + out) * CFrame.Angles(math.rad(22), 0, 0)
+				root.CFrame = up * CFrame.new(0, -tall * 0.6, 0)
+				root.Parent = Workspace
+				TweenService:Create(root, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { CFrame = up * CFrame.new(0, tall * 0.4, 0) }):Play()
+				task.delay(1.1 + i * 0.03, function()
+					TweenService:Create(root, TweenInfo.new(0.35), { CFrame = up * CFrame.new(0, -tall * 0.6, 0) }):Play()
+				end)
+				Debris:AddItem(root, 1.9)
+			end
+			VFX.Sound("Slam", body.Model.PrimaryPart :: BasePart, { 1.2, 0.5 })
+		end)
+	end
+end
+
 draw.Heal = function(body, payload, from)
+	body.Rise = 16
 	VFX.GroundRing(Vector3.new(from.X, body.Ground + 0.2, from.Z), body.Pet.Color, 9, 0.7)
 	showHealed(payload.Healed, body.Pet.Color, from)
 end
@@ -443,7 +659,7 @@ draw.Freeze = function(body, payload, from)
 end
 
 draw.Slam = function(body, payload)
-	body.Dart = { From = body.Position, To = payload.Pos, Id = nil, At = os.clock(), Seconds = payload.Time, High = 13, Back = true }
+	body.Dart = { From = body.Position, To = payload.Pos, Id = nil, At = os.clock(), Seconds = payload.Time, High = 13, Blow = "Smash" }
 	task.delay(payload.Time, function()
 		VFX.GroundRing(payload.Pos + Vector3.new(0, 0.3, 0), body.Pet.Color, payload.Radius, 0.6)
 		VFX.Sound("Slam", body.Model.PrimaryPart :: BasePart, { 0.9, 0.7 })
@@ -470,6 +686,237 @@ draw.Meteor = function(body, payload)
 	VFX.GroundRing(body.Position, body.Pet.Color, 5, 0.5)
 end
 
+draw.Bomb = function(body, payload, from)
+	for _, shot in ipairs(payload.Shots) do
+		throw(from, shot.Pos, nil, shot.Wait, PetConfig.LobSeconds, 10, 1.5, Color3.fromRGB(255, 240, 210))
+	end
+end
+
+draw.Charge = function(body, payload)
+	body.Dart = { From = body.Position, To = payload.Pos, Id = nil, At = os.clock(), Seconds = payload.Time, High = 0, Blow = if body.Pet.Blow == "Spin" then "Shell" else "Charge" }
+	VFX.Sound("Leap", body.Model.PrimaryPart :: BasePart, { 1.1, 0.5 })
+	-- Dust and a ring at its heels all the way.
+	task.spawn(function()
+		for i = 1, 6 do
+			if not body.Model.Parent then
+				return
+			end
+			local at = Vector3.new(body.Position.X, body.Ground + 0.4, body.Position.Z)
+			VFX.Burst(at, body.Pet.Color:Lerp(Color3.fromRGB(200, 180, 150), 0.5), 0.55)
+			if i % 2 == 0 then
+				VFX.GroundRing(at, body.Pet.Color, 4.5, 0.35)
+			end
+			task.wait(payload.Time / 6)
+		end
+	end)
+end
+
+draw.Whirl = function(body, payload)
+	body.WhirlAt, body.WhirlFor = os.clock(), payload.Time
+	for i = 0, 2 do
+		task.delay(i * payload.Time / 3, function()
+			if body.Model.Parent then
+				VFX.GroundRing(Vector3.new(body.Position.X, body.Ground + 0.6 + i * 0.7, body.Position.Z), body.Pet.Color, payload.Radius, 0.3)
+				VFX.Sound("Leap", body.Model.PrimaryPart :: BasePart, { 2 + i * 0.2, 0.3 })
+			end
+		end)
+	end
+end
+
+draw.Roar = function(body)
+	local floor = Vector3.new(body.Position.X, body.Ground + 0.3, body.Position.Z)
+	VFX.GroundRing(floor, body.Pet.Color, body.Pet.Range, 0.6)
+	VFX.GroundRing(floor, Color3.fromRGB(255, 96, 40), body.Pet.Range * 0.6, 0.45)
+	VFX.Sound("Roar", body.Model.PrimaryPart :: BasePart, { 0.9, 1 })
+end
+
+--[[ A burst of drops, for as long as the emitter is left on. ]]
+local function drops(parent: Instance, look: { [string]: any }): ParticleEmitter
+	local spray = Instance.new("ParticleEmitter")
+	spray.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	spray.LightEmission = 0.6
+	spray.Transparency = NumberSequence.new(0.1, 1)
+	for name, value in look do
+		(spray :: any)[name] = value
+	end
+	spray.Parent = parent
+	return spray
+end
+
+--[[
+	A jet of water out of its mouth, like a hose turned up too high: links of water that swell
+	and sway on their way out, two strands of bubbles winding round them, and a splash
+	wherever it lands. It shoots out, holds and runs dry from the back.
+]]
+local WATER, FOAM, DEEP = Color3.fromRGB(26, 104, 214), Color3.fromRGB(176, 226, 246), Color3.fromRGB(128, 84, 226)
+local BUBBLES, LINKS = 22, 28 -- in each strand; of the jet
+local function jet(body, payload)
+	local head = body.Model:FindFirstChild("Head") :: BasePart?
+	if not head then
+		return
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "WaterJet"
+	local function piece(shape: Enum.PartType, color: Color3, clear: number): BasePart
+		local part = ball(1, color) :: Part
+		part.Shape = shape
+		part.Transparency = clear
+		part:ClearAllChildren()
+		part.Size = Vector3.one * 0.05
+		part.CFrame = head.CFrame
+		part.Parent = folder
+		return part
+	end
+	local links = {}
+	for i = 1, LINKS do
+		links[i] = { Core = piece(Enum.PartType.Cylinder, Color3.fromRGB(84, 172, 232), 0), Sleeve = piece(Enum.PartType.Cylinder, WATER, 0.5) }
+	end
+	-- Spray coming off it all the way along.
+	local sprays = {}
+	for i = 2, LINKS, 3 do
+		table.insert(sprays, drops(links[i].Core, {
+			Color = ColorSequence.new(FOAM, WATER), Rate = 34, Lifetime = NumberRange.new(0.3, 0.6), Speed = NumberRange.new(2, 7), SpreadAngle = Vector2.new(180, 180),
+			Acceleration = Vector3.new(0, -34, 0), Size = NumberSequence.new(0.8, 0.1),
+		}))
+	end
+	local bubbles = {}
+	for i = 1, BUBBLES * 2 do
+		bubbles[i] = piece(Enum.PartType.Ball, if i % 2 == 0 then FOAM else DEEP, 0.15)
+	end
+	local ending = piece(Enum.PartType.Ball, WATER, 1)
+	local splash = drops(ending, {
+		Color = ColorSequence.new(FOAM, Color3.fromRGB(60, 150, 240)), Rate = 220, Lifetime = NumberRange.new(0.35, 0.7), Speed = NumberRange.new(14, 30), SpreadAngle = Vector2.new(75, 75),
+		Acceleration = Vector3.new(0, -60, 0), Size = NumberSequence.new(1.9, 0.3), EmissionDirection = Enum.NormalId.Top,
+	})
+	local muzzle = drops(piece(Enum.PartType.Ball, WATER, 1), {
+		Color = ColorSequence.new(FOAM, DEEP), Rate = 70, Lifetime = NumberRange.new(0.2, 0.4), Speed = NumberRange.new(4, 11), SpreadAngle = Vector2.new(180, 180), Size = NumberSequence.new(0.9, 0),
+	})
+	folder.Parent = Workspace
+	VFX.Sound("SkullCast", body.Model.PrimaryPart :: BasePart, { 1.25, 0.9 })
+	VFX.Sound("Splat", ending, { 0.8, 0.7 })
+	task.spawn(function()
+		local began, rung = os.clock(), 0
+		while head.Parent do
+			local now = os.clock()
+			local t = (now - began) / payload.Time
+			if t >= 1 then
+				break
+			end
+			body.Face, body.FaceUntil, body.ActAt = payload.Pos, now + 0.4, now - 0.15
+			local from = head.Position
+			local gap = payload.Pos - from
+			if gap.Magnitude < 1 then
+				break
+			end
+			-- Out past whoever it is after, but not under the ground.
+			local along = gap.Unit
+			local reach = math.min(gap.Magnitude + 14, body.Pet.Range)
+			if along.Y < -0.02 then
+				reach = math.min(reach, (gap.Y - 2.5) / along.Y)
+			end
+			local first, last = reach * math.clamp((t - 0.82) / 0.18, 0, 1), reach * math.min(t / 0.14, 1)
+			local long = math.max(last - first, 0.05)
+			local frame = CFrame.lookAt(from, from + along)
+			local function sway(far: number): Vector3
+				local loose = math.min(far / 25, 1) * 0.6
+				return (frame * CFrame.new(math.sin(far * 0.2 - t * 26) * loose, math.cos(far * 0.15 - t * 21) * loose, -far)).Position
+			end
+			for i, link in ipairs(links) do
+				local a, b = sway(first + long * (i - 1) / LINKS), sway(first + long * i / LINKS)
+				local lying = CFrame.lookAt((a + b) / 2, b) * CFrame.Angles(0, math.rad(90), 0)
+				-- Bulges run down it, and it fans out a little at the far end.
+				local thick = (1 + 0.22 * math.sin(i * 0.8 - t * 48)) * (0.75 + 0.5 * i / LINKS)
+				local size = (b - a).Magnitude
+				link.Core.Size, link.Core.CFrame = Vector3.new(size + 0.2, thick, thick), lying
+				link.Sleeve.Size, link.Sleeve.CFrame = Vector3.new(size, thick * 1.9, thick * 1.9), lying
+			end
+			for i, bubble in ipairs(bubbles) do
+				local far = ((i // 2) / BUBBLES + t * 2.6) % 1 * reach
+				local turn = far * 0.3 - t * 26 + (if i % 2 == 0 then math.pi else 0)
+				local size = if far >= first and far <= last then 0.4 + 0.22 * math.sin(i * 2.4) else 0.05
+				bubble.Size = Vector3.one * size
+				bubble.CFrame = frame * CFrame.new(math.cos(turn) * 1.45, math.sin(turn) * 1.45, -far)
+			end
+			ending.CFrame = CFrame.new(from + along * last)
+			;(muzzle.Parent :: BasePart).CFrame = CFrame.new(from + along * 1.2)
+			if t > 0.14 and now - rung > 0.2 then
+				rung = now
+				VFX.GroundRing(ending.Position, WATER, 6, 0.45)
+			end
+			RunService.RenderStepped:Wait()
+		end
+		-- The last drops are left to fall.
+		splash.Enabled, muzzle.Enabled = false, false
+		for _, spray in ipairs(sprays) do
+			spray.Enabled = false
+		end
+		for _, part in ipairs(folder:GetChildren()) do
+			(part :: BasePart).Transparency = 1
+		end
+		task.wait(0.8)
+		folder:Destroy()
+	end)
+end
+
+draw.Beam = function(body, payload)
+	if body.Pet.Water then
+		jet(body, payload)
+		return
+	end
+	local face = body.Model:FindFirstChild("Body") :: BasePart?
+	local core, glow = ball(1, Color3.fromRGB(255, 246, 205)), ball(1, body.Pet.Color)
+	for _, part in ipairs({ core, glow }) do
+		(part :: Part).Shape = Enum.PartType.Cylinder
+		part:ClearAllChildren()
+		part.Parent = Workspace
+	end
+	glow.Transparency = 0.55
+	VFX.Sound("Zap", body.Model.PrimaryPart :: BasePart, { 0.8, 0.8 })
+	task.spawn(function()
+		local began = os.clock()
+		while face and face.Parent do
+			local t = (os.clock() - began) / payload.Time
+			if t >= 1 then
+				break
+			end
+			body.Face, body.FaceUntil, body.ActAt = payload.Pos, os.clock() + 0.4, os.clock() - 0.15
+			local from = face.Position
+			local along = (payload.Pos - from).Unit
+			local long = body.Pet.Range
+			local wide = math.min(t * 8, (1 - t) * 5, 1) * (1 + 0.15 * math.sin(began + t * 60))
+			local at = CFrame.lookAt(from, from + along) * CFrame.new(0, 0, -long / 2) * CFrame.Angles(0, math.rad(90), 0)
+			core.Size, core.CFrame = Vector3.new(long, 0.9 * wide, 0.9 * wide), at
+			glow.Size, glow.CFrame = Vector3.new(long, 2.6 * wide, 2.6 * wide), at
+			RunService.RenderStepped:Wait()
+		end
+		core:Destroy()
+		glow:Destroy()
+	end)
+end
+
+--[[ Jumps on someone. How it looks goes by its Blow. ]]
+local function strike(body: Body, id: number, pos: Vector3)
+	local blow = body.Pet.Blow or "Pounce"
+	local color = body.Pet.Color
+	body.Dart = {
+		From = body.Position, To = pos, Id = id, At = os.clock(), Seconds = PetConfig.StrikeSeconds,
+		High = if blow == "Smash" then 4 elseif blow == "Pounce" then 2.2 elseif blow == "Spin" then 1.4 else -0.6, Blow = blow,
+	}
+	task.delay(PetConfig.StrikeSeconds, function()
+		if not body.Model.Parent then
+			return
+		end
+		local at = HordeController.CentreOf(id) or pos
+		VFX.Burst(at, color, if blow == "Smash" then 1 else 0.7)
+		if blow == "Smash" then
+			VFX.GroundRing(Vector3.new(body.Position.X, body.Ground + 0.3, body.Position.Z), color, 5, 0.35)
+		end
+		if body.Owner == player then
+			VFX.Sound(if blow == "Smash" then "Slam" else "Thud", body.Model.PrimaryPart :: BasePart, { if blow == "Smash" then 1.6 else 1.25, 0.22 })
+		end
+	end)
+end
+
 local function saved(body: Body)
 	local root = rootOf(body.Owner)
 	if root then
@@ -484,7 +931,24 @@ local function onPet(payload: any)
 	for _, body in ipairs(bodies) do
 		if body.Owner.UserId == payload.UserId and body.Id == payload.Pet then
 			local now = os.clock()
+			if payload.Goal or payload.Strike then
+				if payload.Id ~= body.Enemy then
+					body.Enemy, body.Seen = payload.Id, nil
+					local stand = payload.Id and HordeController.StandOf(payload.Id)
+					if stand then
+						body.Around = math.atan2(body.Position.Z - stand.Z, body.Position.X - stand.X)
+					end
+				end
+				body.Friend, body.Spot = payload.Friend, payload.Spot
+				if payload.Goal then
+					return
+				end
+			end
 			body.ActAt = now
+			if payload.Strike then
+				strike(body, payload.Id, payload.Pos)
+				return
+			end
 			if payload.Saved then
 				saved(body)
 				return
@@ -517,6 +981,9 @@ function PetController.Start(_client: any)
 		owner:GetAttributeChangedSignal("Pets"):Connect(function()
 			dress(owner)
 		end)
+		owner:GetAttributeChangedSignal("Trail"):Connect(function()
+			dress(owner)
+		end)
 		dress(owner)
 	end
 	task.spawn(function()
@@ -534,6 +1001,16 @@ function PetController.Start(_client: any)
 		if type(payload) == "table" and payload.Kind == "Pet" then
 			onPet(payload)
 		end
+	end)
+	HordeController.SetPetNear(function(userId, spot)
+		local best, nearest = nil, math.huge
+		for _, body in ipairs(bodies) do
+			local away = (body.Position - spot).Magnitude
+			if body.Owner.UserId == userId and away < nearest then
+				best, nearest = body.Model:FindFirstChild("Body") :: BasePart?, away
+			end
+		end
+		return best
 	end)
 	RunService.RenderStepped:Connect(function(dt)
 		step(dt)
