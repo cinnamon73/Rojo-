@@ -487,7 +487,7 @@ define({
 		Slam = { Range = 15, Cooldown = 5, Damage = 38, Speed = 26, Reach = 32 },
 		Rest = 1.8,
 		Siege = 500, SiegeReach = 16,
-		Anger = { Below = 0.5, Rate = 1.25, Rest = 0.8, Call = "GoblinWarrior", Count = 4, PerExtraPlayer = 2 },
+		Anger = { Below = 0.5, Rate = 1.25, Rest = 0.8, Call = "GoblinWarrior", Count = 4, PerExtraPlayer = 0 },
 	},
 	XPReward = 1400,
 	CoinReward = 1200,

@@ -184,6 +184,11 @@ function StoreKit.Picture(id: string, parent: Instance, size: UDim2, position: U
 		model = if body then body:Clone() :: Model else nil
 	end
 	if model then
+		-- What is inside clear glass does not show in a picture, so there it is coloured instead.
+		local glass, item = model:FindFirstChild("Glass") :: BasePart?, ShopConfig.Items[id]
+		if glass and item then
+			glass.Transparency, glass.Color, glass.Reflectance = 0, item.Color, 0
+		end
 		model.Parent = view
 		local box, extents = model:GetBoundingBox()
 		local camera = Instance.new("Camera")
@@ -232,8 +237,9 @@ function StoreKit.Card(parent: Instance, props: any, press: () -> ()): Card
 	local flat = props.Flat == true -- the picture on the left and the words beside it
 	local pictured = props.Picture or 90
 	local view: ViewportFrame? = nil
-	local spot = if flat then UDim2.fromOffset(8, (tall - pictured) / 2) else UDim2.new(0.5, -pictured * 0.75, 0, 8)
-	local room = if flat then UDim2.fromOffset(pictured, pictured) else UDim2.fromOffset(pictured * 1.5, pictured)
+	local square = props.Square == true -- no wider than it is tall: less to draw
+	local spot = if flat then UDim2.fromOffset(8, (tall - pictured) / 2) elseif square then UDim2.new(0.5, -pictured * 0.5, 0, 8) else UDim2.new(0.5, -pictured * 0.75, 0, 8)
+	local room = if flat or square then UDim2.fromOffset(pictured, pictured) else UDim2.fromOffset(pictured * 1.5, pictured)
 	Create.new("Frame", {
 		Name = "Glow", Size = room, Position = spot, BackgroundColor3 = color, BackgroundTransparency = 0.86, BorderSizePixel = 0, Parent = frame,
 	}, { Create.Corner(UDim.new(1, 0)) })
@@ -369,7 +375,7 @@ function StoreKit.Window(name: string, title: string, wide: number, tall: number
 	local window: Window = {
 		Panel = panel, Body = panel, Fit = fit, Wide = wide, Tall = tall, Anywhere = false, Draw = draw, Closed = nil,
 		Title = StoreKit.Text(title, panel, UDim2.fromOffset(600, 34), UDim2.fromOffset(28, 18), 28, { Font = Theme.Font.Display, TextColor3 = color:Lerp(WHITE, 0.55) }),
-		Note = StoreKit.Text("", panel, UDim2.fromOffset(600, 20), UDim2.fromOffset(29, 51), 14, { TextColor3 = Theme.Color.TextMuted }),
+		Note = StoreKit.Text("", panel, UDim2.fromOffset(800, 20), UDim2.fromOffset(29, 51), 14, { TextColor3 = Theme.Color.TextMuted }),
 		Coins = StoreKit.Text("", panel, UDim2.fromOffset(300, 34), UDim2.new(1, -396, 0, 20), 20, { TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = Theme.Color.Coins }),
 	}
 	Create.Button("X", {
@@ -451,6 +457,8 @@ end
 
 --========================================================================
 
+local FRAME_PIXELS = 220000 -- of pictures redrawn in one frame
+local turn = 0
 local started = false
 
 function StoreKit.Start(clientState: any)
@@ -490,9 +498,12 @@ function StoreKit.Start(clientState: any)
 			finished(bought)
 		end
 	end)
-	MarketplaceService.PromptProductPurchaseFinished:Connect(function(userId, _, bought)
+	MarketplaceService.PromptProductPurchaseFinished:Connect(function(userId, productId, bought)
 		if userId == player.UserId then
 			finished(bought)
+			if bought and RunService:IsStudio() then
+				task.spawn(StoreKit.Ask, "TestPaid", productId) -- see ShopService: a Team Test loses the receipt
+			end
 		end
 	end)
 	;(Remotes.Get("Notify") :: RemoteEvent).OnClientEvent:Connect(function(payload)
@@ -520,11 +531,23 @@ function StoreKit.Start(clientState: any)
 		if toast.Visible and now - toastAt > 2.8 then
 			toast.Visible = false
 		end
+		-- Roblox only redraws so much of these in a frame, and what is over that waits its turn, which
+		-- shows as a stutter. So a window with more than that takes turns by itself, evenly.
+		turn += 1
+		local seen, across = {}, 0
 		for i = #swaying, 1, -1 do
 			local one = swaying[i]
 			if not one.Model.Parent then
 				table.remove(swaying, i)
 			elseif (open and one.View:IsDescendantOf(open.Panel)) or not open then
+				local size = one.View.AbsoluteSize
+				across += size.X * size.Y
+				table.insert(seen, one)
+			end
+		end
+		local turns = if open then math.clamp(math.ceil(across / FRAME_PIXELS), 1, 3) else 1
+		for i, one in ipairs(seen) do
+			if (i + turn) % turns == 0 then
 				one.Model:PivotTo(one.At * CFrame.Angles(0, math.sin(now * 1.1 + one.Seed) * 0.4, 0))
 			end
 		end

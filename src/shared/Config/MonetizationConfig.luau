@@ -91,7 +91,7 @@ MonetizationConfig.Products = {
 	},
 	PetBoost1H = {
 		Id = 3756340722, Name = "Pet Treats", Price = 25, Model = "PetPotion", Color = Color3.fromRGB(255, 110, 140),
-		Description = "1 hour of +25% pet damage (4 potions)", Grant = { { Item = "PetBoost", Count = 4 } },
+		Description = "1 hour of +5% pet damage (4 potions)", Grant = { { Item = "PetBoost", Count = 4 } },
 	},
 	LuckBoost1H = {
 		Id = 3756340728, Name = "Lucky Clover", Price = 25, Model = "LuckPotion", Color = Color3.fromRGB(110, 230, 110), Random = true,

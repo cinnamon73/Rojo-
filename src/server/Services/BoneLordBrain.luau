@@ -187,7 +187,7 @@ end
 
 --[[ Where it hangs in the air, if left alone: over the road, swaying across it. ]]
 local function perch(enemy: any, config: any, now: number, tools: Tools): Vector3
-	local x, z = tools.Lane(enemy, enemy.S, math.sin(now * 0.55) * 0.6)
+	local x, z = tools.Lane(enemy, enemy.S, (enemy.Side or 0) + math.sin(now * 0.55) * (if (enemy.Side or 0) == 0 then 0.6 else 0.2))
 	return Vector3.new(x, tools.RoadY(enemy, enemy.S) + config.Hover + math.sin(now * 0.9) * 1.4, z)
 end
 
@@ -254,7 +254,7 @@ local function during(enemy: any, boss: BossKit.State, config: any, t: number, n
 		end
 	elseif move == "Ring" then
 		local ring = config.Ring
-		local x, z = tools.Lane(enemy, enemy.S, 0)
+		local x, z = tools.Lane(enemy, enemy.S, enemy.Side or 0)
 		fly(enemy, Vector3.new(x, tools.RoadY(enemy, enemy.S) + 2.5, z), config.Glide, dt)
 		while boss.Fired < ring.Count and t >= BoneLordMoves.RingAt + boss.Fired * ring.Gap do
 			boss.Fired += 1
@@ -309,7 +309,7 @@ function BoneLordBrain.Step(enemy: any, now: number, dt: number, prey: { Prey },
 	end
 
 	-- It keeps coming whatever it is doing, only slower while it is busy.
-	local left = tools.RoadLength(enemy) - config.SiegeReach - enemy.S
+	local left = tools.RoadLength(enemy) - config.SiegeReach - (enemy.Back or 0) - enemy.S
 	enemy.State = if left <= 0 then "Siege" else "March"
 	if left > 0 and not boss.Shield then
 		enemy.S += math.min(left, tools.Speed(enemy) * dt * (if boss.Move then 0.45 else 1))

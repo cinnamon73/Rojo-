@@ -109,7 +109,7 @@ local function build()
 	end)
 	for _, key in ipairs(MonetizationConfig.PassOrder) do
 		local pass = MonetizationConfig.Gamepasses[key]
-		passes[key] = Kit.Card(window.Body, { Name = key, X = 0, Y = 112, Wide = 164, Tall = 290, Picture = 108, Model = pass.Model, Color = pass.Color }, function()
+		passes[key] = Kit.Card(window.Body, { Name = key, X = 0, Y = 112, Wide = 164, Tall = 290, Picture = 108, Square = true, Model = pass.Model, Color = pass.Color }, function()
 			if not Kit.Has(key) then
 				Kit.Offer(key, nil)
 			end

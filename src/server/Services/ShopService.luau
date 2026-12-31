@@ -11,6 +11,7 @@
 	  Play      seconds played today, and which presents have been taken
 	  SpunAt    when the wheel was last spun
 	  Bundle    has the starter bundle
+	  Login     the last day played, how far the streak is, and how many presents are unopened
 	Cosmetics holds the trails and auras owned, and which are on.
 
 	Clients ask for everything through ShopRequest: what to do, and to what.
@@ -148,7 +149,7 @@ local function apply(player: Player, id: string): boolean
 	return true
 end
 
---[[ The ones they set aside for this run. Second Wind stays ready until it is needed. ]]
+--[[ The ones they set aside for this run. An Undying Heart stays ready until it is needed. ]]
 local function begin(player: Player)
 	local profile = DataService.Get(player)
 	if not profile then
@@ -174,7 +175,7 @@ local function secondWind(player: Player): boolean
 	usedThisRun[player] = used
 	profile.Shop.Ready.SecondWind = nil
 	ReplicationService.Push(player)
-	ReplicationService.Notify(player, "Second Wind! You are back up", "Shop")
+	ReplicationService.Notify(player, "Your Undying Heart saved you", "Shop")
 	;(Remotes.Get("FXEvent") :: RemoteEvent):FireAllClients({ Kind = "SecondWind", UserId = player.UserId })
 	return true
 end
@@ -290,7 +291,56 @@ asks.Use = function(player, id)
 		take(profile, id)
 		return yes()
 	end
+	if item.Kind == "Revive" then
+		if RunPhase.Of(player) ~= "Wave" then
+			return no("Save it for a run.")
+		end
+		local name = PetService.Revive(player)
+		if not name then
+			return no("None of your pets need it.")
+		end
+		take(profile, id)
+		return yes(name .. " is back!")
+	end
 	return no("Take it to that egg on the island. It opens for free.")
+end
+
+local drankAt: { [Player]: number } = {}
+
+--[[ A health potion. It heals a moment later, when it has been drunk, and is only gone from the
+     bag then. Going down or dying first spills nothing. ]]
+asks.Drink = function(player, id)
+	local profile = DataService.Get(player)
+	local item = type(id) == "string" and ShopConfig.Items[id]
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local now = os.clock()
+	if not profile or not item or item.Kind ~= "Heal" or (profile.Shop.Items[id] or 0) < 1 then
+		return no("You have none left.")
+	elseif RunPhase.Of(player) ~= "Wave" then
+		return no("Save it for a run.")
+	elseif not humanoid or humanoid.Health <= 0 or HurtService.IsDown(player) then
+		return no("Too late for that.")
+	elseif humanoid.Health >= humanoid.MaxHealth then
+		return no("You are not hurt.")
+	elseif now < (drankAt[player] or -math.huge) + ShopConfig.DrinkCooldown then
+		return no("Not so soon after the last one.")
+	end
+	drankAt[player] = now
+	task.delay(ShopConfig.DrinkHealsAt, function()
+		local still = DataService.Get(player) == profile and player.Character == character and humanoid.Health > 0 and not HurtService.IsDown(player)
+		if not still or RunPhase.Of(player) ~= "Wave" or not take(profile, id) then
+			drankAt[player] = nil
+			return
+		end
+		humanoid.Health = math.min(humanoid.Health + humanoid.MaxHealth * (item.Heal :: number), humanoid.MaxHealth)
+		if item.Safe then
+			HurtService.Protect(player, item.Safe)
+		end
+		ReplicationService.Push(player)
+		;(Remotes.Get("FXEvent") :: RemoteEvent):FireAllClients({ Kind = "Drink", UserId = player.UserId, Id = id })
+	end)
+	return yes()
 end
 
 asks.Wear = function(player, id)
@@ -331,6 +381,48 @@ local function playOf(player: Player, profile: any): any
 		end
 	end
 	return play
+end
+
+--[[ Counts today towards the streak, and missed days as far as they are forgiven. Presents from
+     before that nobody opened go straight to them. ]]
+local function countLogin(player: Player, profile: any): any
+	local login = profile.Shop.Login
+	local day = ShopConfig.Day(os.time())
+	if login.Day < day then
+		if login.Owed > 0 then
+			for number = login.Streak - login.Owed + 1, login.Streak do
+				give(player, profile, ShopConfig.Login[ShopConfig.LoginPlace(number)])
+			end
+			ReplicationService.Notify(player, "Login rewards you left were given to you", "Shop")
+		end
+		local days = if login.Streak == 0 then 1 else math.min(day - login.Day, 1 + ShopConfig.LoginSaves)
+		login.Day, login.Streak, login.Owed = day, login.Streak + days, days
+		log:Info("%s: login day %d, %d to take", player.Name, login.Streak, days)
+		ReplicationService.Push(player)
+	end
+	return login
+end
+
+asks.Login = function(player)
+	local profile = DataService.Get(player)
+	if not profile then
+		return no("Try again")
+	end
+	local login = countLogin(player, profile)
+	if login.Owed < 1 then
+		return no("Come back tomorrow for the next one.")
+	end
+	-- The oldest first.
+	local number = login.Streak - login.Owed + 1
+	login.Owed -= 1
+	local reward = ShopConfig.Login[ShopConfig.LoginPlace(number)]
+	give(player, profile, reward)
+	log:Info("%s took day %d", player.Name, number)
+	if reward.Pet then
+		local pet = PetConfig.Get(reward.Pet) :: PetConfig.Pet
+		ReplicationService.Announce(string.format("%s got %s for %d days of logging in!", player.DisplayName, pet.Name, number), pet.Rarity)
+	end
+	return yes()
 end
 
 --[[ Today's quests, and anything done yesterday but never taken. ]]
@@ -466,6 +558,36 @@ local function receipt(info: any): Enum.ProductPurchaseDecision
 	return if DataService.Save(player) then Enum.ProductPurchaseDecision.PurchaseGranted else Enum.ProductPurchaseDecision.NotProcessedYet
 end
 
+--[[ In a Team Test Roblox takes the pretend payment and never calls ProcessReceipt, which it
+     knows about. So in Studio, and only there, one that no receipt came for is handed over anyway. ]]
+local TEST_WAIT = 2.5
+local testing: { [string]: boolean } = {}
+local lastReceipt: { [string]: number } = {} -- the real ones
+
+local function testBought(player: Player, productId: any)
+	if not RunService:IsStudio() or type(productId) ~= "number" or not MonetizationConfig.GetProductById(productId) then
+		return
+	end
+	-- The server's own event and the buyer both say so.
+	local key = player.UserId .. ":" .. productId
+	if testing[key] then
+		return
+	end
+	testing[key] = true
+	local paidAt = os.clock()
+	task.delay(TEST_WAIT, function()
+		testing[key] = nil
+		if player.Parent and (lastReceipt[key] or -math.huge) < paidAt - TEST_WAIT then
+			receipt({ PlayerId = player.UserId, ProductId = productId, PurchaseId = "studio" .. os.time() .. key, CurrencySpent = 0 })
+		end
+	end)
+end
+
+asks.TestPaid = function(player, productId)
+	testBought(player, productId)
+	return yes()
+end
+
 --[[ Some countries do not allow paying for chances. PaidRandom is true once Roblox says it is
      allowed for this player; until then nothing of the kind is sold to them. ]]
 local function askPolicy(player: Player)
@@ -508,8 +630,19 @@ function ShopService.Start()
 		end
 		return answer
 	end)
-	HurtService.AddSaver(secondWind, ShopConfig.SecondWindHealth)
-	MarketplaceService.ProcessReceipt = receipt
+	HurtService.AddSaver(secondWind, ShopConfig.SecondWindHealth, ShopConfig.SecondWindSafe)
+	MarketplaceService.ProcessReceipt = function(info)
+		lastReceipt[info.PlayerId .. ":" .. info.ProductId] = os.clock()
+		return receipt(info)
+	end
+	if RunService:IsStudio() then
+		MarketplaceService.PromptProductPurchaseFinished:Connect(function(userId, productId, bought)
+			local player = Players:GetPlayerByUserId(userId)
+			if player and bought then
+				testBought(player, productId)
+			end
+		end)
+	end
 
 	local function load(player: Player, profile: any)
 		-- An owner's own things are theirs from the start, and on the first time.
@@ -524,6 +657,7 @@ function ShopService.Start()
 		dress(player, profile)
 		playOf(player, profile)
 		rollQuests(player, profile)
+		countLogin(player, profile)
 		if inRun(player) then
 			-- LoadoutService may still be giving them somewhere to put it.
 			task.delay(2, begin, player)
@@ -556,6 +690,7 @@ function ShopService.Start()
 	end
 	Players.PlayerRemoving:Connect(function(player)
 		usedThisRun[player] = nil
+		drankAt[player] = nil
 	end)
 	runState:GetAttributeChangedSignal("Phase"):Connect(function()
 		if runState:GetAttribute("Phase") == "Starting" then
@@ -574,6 +709,7 @@ function ShopService.Start()
 				if profile then
 					playOf(player, profile).Seconds += dt
 					rollQuests(player, profile)
+					countLogin(player, profile)
 				end
 			end
 		end
@@ -582,6 +718,8 @@ function ShopService.Start()
 	if RunService:IsStudio() then
 		-- For testing, and all of it is KEPT: "Name:CoinBoost:3" puts things in a bag,
 		-- "Name:Play:3600" sets the time played today, "Name:Spin:0" lets them spin again,
+		-- "Name:Login:6" makes the streak six days as of yesterday, 0 starts it over, and
+		-- "Name:Away:3" is coming back after being gone for two whole days,
 		-- "Name:Quests:50" counts that much towards each of today's quests, 0 starts them over,
 		-- "Name:Paid:<product id>" hands over a Robux product as if it had just been paid for, and
 		-- "Name:Reset:0" takes back everything from the shop, trails and auras too.
@@ -597,6 +735,10 @@ function ShopService.Start()
 				receipt({ PlayerId = player.UserId, ProductId = count, PurchaseId = "test" .. os.clock() })
 			elseif what == "Play" then
 				profile.Shop.Play = { Day = ShopConfig.Day(os.time()), Seconds = count, Taken = {} }
+			elseif what == "Login" then
+				profile.Shop.Login = { Day = ShopConfig.Day(os.time()) - 1, Streak = count, Owed = 0 }
+			elseif what == "Away" then
+				profile.Shop.Login.Day, profile.Shop.Login.Owed = ShopConfig.Day(os.time()) - count, 0
 			elseif what == "Spin" then
 				profile.Shop.SpunAt = 0
 			elseif what == "Quests" then

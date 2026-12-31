@@ -16,6 +16,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
@@ -37,7 +38,7 @@ local LairService = {}
 
 type Open = {
 	Lair: LairConfig.Lair,
-	Boss: any,
+	Bosses: { any },
 	Home: Vector3,
 	ClosesAt: number,
 	SeenAt: number, -- when someone was last inside
@@ -96,17 +97,23 @@ local function nextLair(): LairConfig.Lair?
 end
 
 local function open(lair: LairConfig.Lair)
-	local team = #RunPhase.Playing()
+	local team = RunPhase.TeamSize()
 	local health = WaveConfig.HealthMultiplier(waveNow, team)
 	local place = { Id = lair.Id, Centre = lair.Centre, Radius = lair.Radius, Leash = lair.Leash }
-	local function spawn(kind: string, at: Vector3, share: number): any
+	local function spawn(kind: string, at: Vector3, share: number, one: any?): any
 		return EnemyService.Spawn(kind, {
-			Health = health * share, Damage = WaveConfig.DamageMultiplier(waveNow), Speed = WaveConfig.SpeedMultiplier,
-			At = onGround(lair.Centre + at), Lair = place,
+			Health = health * share, Damage = WaveConfig.DamageMultiplier(waveNow, team), Speed = WaveConfig.SpeedMultiplier,
+			At = onGround(lair.Centre + at), Lair = place, Boss = one,
 		})
 	end
-	local boss = spawn(lair.Boss, lair.Home, LairConfig.BossHealth)
-	if not boss then
+	-- One for each player.
+	local bosses = {}
+	local many = math.clamp(team, 1, #LairConfig.BossSpots)
+	for nth = 1, many do
+		local boss = spawn(lair.Boss, lair.Home + LairConfig.BossSpots[nth], LairConfig.BossHealth, { Nth = nth, Of = many, Lane = 0, Back = 0 })
+		table.insert(bosses, boss)
+	end
+	if #bosses == 0 then
 		log:Warn("%s has no boss called %s", lair.Id, lair.Boss)
 		return
 	end
@@ -115,11 +122,12 @@ local function open(lair: LairConfig.Lair)
 	end
 	local now = os.clock()
 	current = {
-		Lair = lair, Boss = boss, Home = onGround(lair.Centre + lair.Home),
+		Lair = lair, Bosses = bosses, Home = onGround(lair.Centre + lair.Home),
 		ClosesAt = now + LairConfig.OpenSeconds, SeenAt = -math.huge, Phase = "Open",
 	}
 	set("LairAt", onGround(lair.Centre))
 	set("LairHealth", 1)
+	set("LairBars", "")
 	set("LairAngry", false)
 	set("LairEndsAt", Workspace:GetServerTimeNow() + LairConfig.OpenSeconds)
 	set("Lair", lair.Id)
@@ -136,6 +144,15 @@ local function close(reason: string)
 	end
 	set("LairPhase", "")
 	set("Lair", "")
+end
+
+local function anyLeft(state: Open): boolean
+	for _, boss in ipairs(state.Bosses) do
+		if EnemyService.Get(boss.Id) == boss then
+			return true
+		end
+	end
+	return false
 end
 
 --[[ A wave has begun. ]]
@@ -201,7 +218,7 @@ local function step(now: number)
 				QuestService.CountAll("Relic")
 				close(taker.Name .. " took the " .. lair.Relic)
 			end
-		elseif EnemyService.Get(state.Boss.Id) ~= state.Boss then
+		elseif not anyLeft(state) then
 			state.Phase = "Relic"
 			set("LairHealth", 0)
 			set("LairPhase", "Relic")
@@ -209,8 +226,12 @@ local function step(now: number)
 			local fighting = now - state.SeenAt <= LairConfig.LeaveSeconds
 			state.Phase = if fighting then "Fight" else "Open"
 			set("LairPhase", state.Phase)
-			set("LairHealth", math.max(state.Boss.Health / state.Boss.MaxHealth, 0))
-			set("LairAngry", state.Boss.Boss.Angry)
+			local showing = EnemyService.BossShowing(lair.Id)
+			if showing then
+				set("LairHealth", showing.Health)
+				set("LairBars", table.concat(showing.Bars, ","))
+				set("LairAngry", showing.Angry)
+			end
 			if not fighting and now >= state.ClosesAt then
 				close("nobody came")
 			end
@@ -236,6 +257,16 @@ function LairService.Start()
 	set("Lair", "")
 	set("LairPhase", "")
 	set("Relief", 0)
+	local runState = ReplicatedStorage:FindFirstChild("RunState")
+	if RunService:IsStudio() and runState then
+		-- For testing: opens it now, on whatever wave it is.
+		runState:GetAttributeChangedSignal("LairAsk"):Connect(function()
+			if runState:GetAttribute("LairAsk") and not current then
+				dueAt = os.clock()
+			end
+			runState:SetAttribute("LairAsk", nil)
+		end)
+	end
 	task.spawn(function()
 		while true do
 			task.wait(0.2)

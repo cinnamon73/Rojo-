@@ -280,8 +280,13 @@ type Mind = {
 	Id: string, Pos: Vector3, Enemy: any, Friend: Player?, Avoid: any,
 	Since: number, PickAt: number, StrikeAt: number, FarAt: number, BusyUntil: number, Home: boolean,
 	Fetch: any, FetchUntil: number, Out: boolean, -- a crystal it is after; how long that comes before fighting; in a run
+	Health: number, Most: number, -- 0 to 1, and of how much. Nothing gives any back
+	Dead: number?, Safe: number, -- when it comes back; until when nothing can hurt it
+	Prey: any, -- what enemies see of it
+	Told: string?,
 }
 local minds: { [Player]: { [number]: Mind } } = {}
+local tokens = 0 -- see Prey
 
 type Numbers = { Damage: number, Strike: number, Radius: number, Heal: number, Level: number }
 
@@ -291,6 +296,40 @@ local function announce(player: Player, slot: number, pet: PetConfig.Pet, body: 
 	body.Slot = slot
 	body.Pet = pet.Id
 	;(Remotes.Get("FXEvent") :: RemoteEvent):FireAllClients(body)
+end
+
+--[[ Something has hit a pet. At nothing left it is gone for a minute. ]]
+local function hurt(player: Player, slot: number, mind: Mind, amount: number)
+	local now = os.clock()
+	if mind.Dead or now < mind.Safe or not mind.Out then
+		return
+	end
+	local share = PetConfig.HurtShare * (if mind.Enemy then 1 else PetConfig.HomeShare)
+	mind.Health -= amount * share / math.max(mind.Most, 1)
+	if mind.Health <= 0 then
+		mind.Health, mind.Dead = 0, now + PetConfig.RespawnSeconds
+		mind.Enemy, mind.Friend, mind.Fetch, mind.Avoid, mind.Home = nil, nil, nil, nil, true
+		log:Info("%s's %s has fallen", player.Name, mind.Id)
+	end
+end
+
+--[[ Lets everyone draw how a player's pets are doing. Nothing to say outside a run. ]]
+local function tell(player: Player)
+	local words = nil
+	for slot in ipairs(out[player] or {}) do
+		local mind = minds[player] and minds[player][slot]
+		if mind and mind.Out then
+			local word = if mind.Dead then string.format("%.1f", -(Workspace:GetServerTimeNow() + mind.Dead - os.clock())) else tostring(math.max(math.ceil(mind.Health * 100), 1))
+			if mind.Dead and mind.Told then
+				word = mind.Told -- the same words until it is back, or it would be sent again and again
+			end
+			mind.Told = if mind.Dead then word else nil
+			words = if words then words .. "," .. word else word
+		end
+	end
+	if player:GetAttribute("PetHealth") ~= words then
+		player:SetAttribute("PetHealth", words)
+	end
 end
 
 --[[ Gives everyone hurt near a point some health back. Who that was. ]]
@@ -670,6 +709,30 @@ acts.Souls = function(player, slot, pet, numbers, aim, stats)
 	return true
 end
 
+--[[ Up out of the ground under the thickest crowd, and back down on it. The first blow slows
+     them, so most are still there for the second. ]]
+acts.Breach = function(player, slot, pet, numbers, aim, stats)
+	local middle = crowd(player, aim, pet.Range, numbers.Radius)
+	if not middle then
+		return false
+	end
+	local spot = EnemyService.Ahead(middle, PetConfig.BreachRise)
+	for _, wait in ipairs({ PetConfig.BreachRise, PetConfig.BreachCrash }) do
+		task.delay(wait, function()
+			local crit, scale = CombatService.RollCrit(stats)
+			for _, enemy in ipairs(EnemyService.InRadius(spot + Vector3.new(0, 2, 0), numbers.Radius)) do
+				if player.Parent and EnemyService.CanHurt(enemy, player) then
+					local away = math.clamp((EnemyService.Centre(enemy) - spot).Magnitude / numbers.Radius, 0, 1)
+					ElementService.Apply(player, enemy, "Frost", 0, pet.Slow)
+					CombatService.Hurt(player, enemy, numbers.Damage * scale * (1 - 0.5 * away), crit)
+				end
+			end
+		end)
+	end
+	announce(player, slot, pet, { Pos = spot, Radius = numbers.Radius })
+	return true
+end
+
 --[[ Everyone who has come close. ]]
 acts.Roar = function(player, slot, pet, numbers, aim, stats)
 	local near = {}
@@ -913,6 +976,7 @@ end
 local function stepPlayer(player: Player, now: number, dt: number)
 	local list = out[player]
 	if not list or #list == 0 then
+		tell(player)
 		return
 	end
 	local stats = LoadoutService.GetStats(player)
@@ -923,6 +987,7 @@ local function stepPlayer(player: Player, now: number, dt: number)
 		minds[player], readyAt[player] = mine, readyAt[player] or {}
 	end
 	local wave = tonumber(runState:GetAttribute("Wave")) or 1
+	local running = RunPhase.Of(player) == "Wave"
 	local treats = if BoostService.Has(player, "Pets") then ShopConfig.PetBoost else 1
 	for slot, owned in ipairs(list) do
 		local pet = PetConfig.Get(owned.Id) :: PetConfig.Pet
@@ -931,21 +996,72 @@ local function stepPlayer(player: Player, now: number, dt: number)
 			mind = {
 				Id = pet.Id, Pos = if owner then owner.Root.Position else Vector3.zero, Enemy = nil, Friend = nil, Avoid = nil,
 				Since = now, PickAt = 0, StrikeAt = 0, FarAt = 0, BusyUntil = 0, Home = true, Fetch = nil, FetchUntil = 0, Out = false,
+				Health = 1, Most = 1, Dead = nil, Safe = 0, Told = nil,
+			}
+			local new: Mind = mind
+			-- Above any real UserId, and never the same twice.
+			tokens += 1
+			new.Prey = {
+				Player = { UserId = 1e14 + tokens }, Pet = pet.Id, Position = Vector3.zero, Root = { AssemblyLinearVelocity = Vector3.zero },
+				Hurt = function(amount: number)
+					hurt(player, slot, new, amount)
+				end,
 			}
 			mine[slot] = mind
 		end
-		mind.Out = stats ~= nil and owner ~= nil
+		mind.Out = stats ~= nil and running
+		if not mind.Out then
+			mind.Health, mind.Dead, mind.Safe = 1, nil, 0 -- each run starts with all of them well
+		end
 		if not stats or not owner then
 			decide(player, slot, pet, mind, nil, nil, now) -- its owner is down
 			continue
 		end
+		mind.Most = PetConfig.MaxHealth(pet, owned.Level) * (1 + PetConfig.HealthPerWave * (wave - 1))
+		if mind.Dead then
+			if now < mind.Dead then
+				continue
+			end
+			mind.Dead, mind.Health, mind.Safe = nil, 1, now + PetConfig.SafeSeconds
+			mind.Pos, mind.PickAt, mind.BusyUntil = owner.Root.Position - Vector3.new(0, 3, 0), now + 0.8, now + 0.8
+		end
+		local was = mind.Pos
 		local power = PetConfig.Power(owned.Level)
 		local hard = power * stats.Damage * (PetConfig.PowerAtStart + PetConfig.PowerPerWave * (wave - 1)) * treats
 		stepPet(player, slot, pet, mind, {
 			Damage = pet.Damage * hard, Strike = (pet.Strike or 0) * hard,
 			Radius = (pet.Radius or 0) * stats.Area, Heal = (pet.Heal or 0) * PetConfig.HealPower(owned.Level), Level = owned.Level,
 		}, owner, stats, now, dt)
+		mind.Prey.Position = mind.Pos + Vector3.new(0, if pet.Flies then 5.5 else 3, 0)
+		mind.Prey.Root.AssemblyLinearVelocity = (mind.Pos - was) / math.max(dt, 0.05)
 	end
+	tell(player)
+end
+
+--[[ Is the pet in this slot up and about? One that has not been seen to yet is. ]]
+local function up(player: Player, slot: number): boolean
+	local mind = minds[player] and minds[player][slot]
+	return not (mind and mind.Dead)
+end
+
+--[[ Brings back the dead pet that would have had to wait the longest. Its name, or nil if there is none. ]]
+function PetService.Revive(player: Player): string?
+	local now = os.clock()
+	local found: Mind? = nil
+	for slot in ipairs(out[player] or {}) do
+		local mind = minds[player] and minds[player][slot]
+		-- One that is as good as back is not worth a biscuit.
+		if mind and mind.Out and mind.Dead and mind.Dead > now + 1 and (not found or mind.Dead > (found.Dead :: number)) then
+			found = mind
+		end
+	end
+	if not found then
+		return nil
+	end
+	found.Dead = now
+	local pet = PetConfig.Get(found.Id) :: PetConfig.Pet
+	log:Info("%s brought back %s", player.Name, pet.Name)
+	return pet.Name
 end
 
 --[[ A blow is about to kill them. True if a pet will not have it. ]]
@@ -955,7 +1071,7 @@ local function save(player: Player): boolean
 	end
 	for slot, owned in ipairs(out[player] or {}) do
 		local pet = PetConfig.Get(owned.Id) :: PetConfig.Pet
-		if pet.Reborn then
+		if pet.Reborn and up(player, slot) then
 			reborn[player] = true
 			announce(player, slot, pet, { Saved = true })
 			log:Info("%s was saved by %s", player.Name, pet.Name)
@@ -967,8 +1083,8 @@ end
 
 --[[ The coin pet's share of a kill. CombatService sends the profile a moment later. ]]
 local function pay(player: Player, definition: any)
-	for _, owned in ipairs(out[player] or {}) do
-		if (PetConfig.Get(owned.Id) :: PetConfig.Pet).Act == "Coins" then
+	for slot, owned in ipairs(out[player] or {}) do
+		if (PetConfig.Get(owned.Id) :: PetConfig.Pet).Act == "Coins" and up(player, slot) then
 			BoostService.Earn(player, definition.CoinReward * (PetConfig.CoinShare + PetConfig.CoinShareLevel * (owned.Level - 1)))
 		end
 	end
@@ -1001,8 +1117,20 @@ function PetService.Start()
 		local list = {}
 		for player, mine in pairs(minds) do
 			for slot in ipairs(out[player] or {}) do
-				if mine[slot] and mine[slot].Out then
+				if mine[slot] and mine[slot].Out and not mine[slot].Dead then
 					table.insert(list, { Player = player, Position = mine[slot].Pos })
+				end
+			end
+		end
+		return list
+	end)
+	EnemyService.SetPets(function()
+		local list = {}
+		for player, mine in pairs(minds) do
+			for slot in ipairs(out[player] or {}) do
+				local mind = mine[slot]
+				if mind and mind.Out and not mind.Dead and mind.Prey.Position ~= Vector3.zero then
+					table.insert(list, mind.Prey)
 				end
 			end
 		end

@@ -167,6 +167,34 @@ def Wheel():
     box((0, -.4, .14), (4.2, 1.1, .28), WOOD, .06, (0, 0, 0), WOOD_L); hull([(x, y, z) for x, z in ((-.36, 5.62), (.36, 5.62), (.3, 5.3), (-.3, 5.3), (0, 4.78)) for y in (.1, .46)], RED, .05, None, RED_L); blob((0, .46, 5.42), (.13, .08, .13), WHITE, None, None, 8, .02)
 
 
+def PetRevive():
+    """The Revive Biscuit: a dog biscuit with a heart on it, golden wings and a halo."""
+    on("Body"); D, DL, DD = rgb(222, 146, 66), rgb(255, 204, 122), rgb(150, 84, 40); m = T((0, 0, 1.5)) @ R(0, -24, 0)
+    hull([(x, y, z) for x in (-1.0, 1.0) for z in (-.42, .42) for y in (-.3, .3)], D, .12, m, DL)
+    for x in (-1, 1):
+        for z in (-1, 1): blob((x * 1.16, 0, z * .42), (.52, .36, .5), D, DL, m, 10, .09)
+    for x, z in ((-1.2, .5), (1.24, -.46), (1.18, .56), (-1.14, -.52), (-.72, .06), (.74, -.02)): oval(m @ T((x, .32, z)), .07, .07, -.06, .05, DD, 7, .01)
+    for q in (-1, 1): hull([(q * x * .62, y, z * .62) for x, z in ((-.02, .5), (.3, .82), (.72, .8), (.98, .42), (.86, .0), (0, -.92)) for y in (.2, .46)], RED, .06, T((0, 0, 1.5)), RED_L)
+    blob((-.28, .47, 1.8), (.12, .05, .1), WHITE, None, None, 7, .02)
+    for s in (-1, 1):
+        for i, (l, a) in enumerate(((1.35, 52), (1.2, 26), (.92, 0))): w = T((s * .5, -.3 - i * .05, 1.86 - i * .2)) @ R(0, -s * a, 0); hull([(s * x * l, y, z) for x, z in ((0, -.18), (0, .2), (.7, .28), (1, .1), (.72, -.15)) for y in (-.08, .08)], GOLD_L, .04, w, WHITE)
+    h = T((0, 0, 3.08)) @ R(14, 0, 0)
+    for i in range(12): a, b = [math.tau * k / 12 for k in (i, i + 1)]; hull([(math.cos(q) * r, math.sin(q) * r, z) for q in (a, b) for r in (.5, .68) for z in (-.07, .07)], HOTTER, .015, h, WHITE)
+
+
+def LoginCalendar():
+    """The page of the seven days."""
+    on("Body"); W, G = rgb(244, 238, 250), rgb(196, 188, 220)
+    hull([(x, y, z) for x in (-1.36, 1.36) for y in (-.3, .16) for z in (.1, 2.7)], G, .1, None, WHITE); hull([(x, y, z) for x in (-1.36, 1.36) for y in (-.2, .26) for z in (.18, 2.66)], W, .08, None, WHITE)
+    hull([(x, y, z) for x in (-1.4, 1.4) for y in (-.32, .32) for z in (2.1, 2.86)], rgb(66, 92, 232), .1, None, rgb(130, 176, 255))
+    for x in (-.74, .74):
+        blob((x, .34, 2.52), (.13, .06, .13), INK, None, None, 8, .01)
+        for i in range(8): a, b = [math.radians(-40 + 235 * k / 8) for k in (i, i + 1)]; hull([(x + e, .05 + math.cos(q) * r, 2.74 + math.sin(q) * r) for q in (a, b) for r in (.27, .39) for e in (-.07, .07)], GOLD, .015, None, GOLD_L)
+    for i in range(6):
+        x, z = -.84 + (i % 3) * .84, 1.72 - i // 3 * .52; hull([(x + a, y, z + b) for a in (-.28, .28) for b in (-.18, .18) for y in (.2, .36)], rgb(74, 206, 122), .04, None, rgb(160, 250, 170))
+    star(T((0, .42, .68)) @ R(0, 8, 0), .62, GOLD, GOLD_L, .14); star(T((0, .56, .68)) @ R(0, 8, 0), .4, HOTTER, WHITE, .08)
+
+
 def wings(x, z, k, col, top):
     for s in (-1, 1):
         for i, (l, up) in enumerate(((3.0, 34), (2.7, 14), (2.2, -6), (1.6, -26))):
@@ -247,5 +275,5 @@ def DonorStand():
     q = T((0, -3.2, 23.4)); wings(1.2, 23.9, 1.25, GOLD, GOLD_L)
     for r0, y0, c, t in ((2.15, .1, GOLD, GOLD_L), (1.8, .42, rgb(20, 176, 110), rgb(120, 255, 180))): hull([(math.cos(math.tau * i / 8 + math.pi / 8) * r0 * j, y, math.sin(math.tau * i / 8 + math.pi / 8) * r0 * j) for i in range(8) for y, j in ((-.4, 1), (y0, 1), (y0 + .5, .62))], c, .04, q, t)
 
-p.ALL = (DonorStand, BoardWave, BoardKills, BoardYou, Pedestal, CoinPotion, LuckyEgg, LuckPotion, PetPotion, StarPotion, WingHeart, WingBoot, Dice, Backpack, CoinBag, CoinPile, CoinChest, Treasure, Gift, Crown, Starter, Wheel, QuestScroll)
+p.ALL = (PetRevive, LoginCalendar, DonorStand, BoardWave, BoardKills, BoardYou, Pedestal, CoinPotion, LuckyEgg, LuckPotion, PetPotion, StarPotion, WingHeart, WingBoot, Dice, Backpack, CoinBag, CoinPile, CoinChest, Treasure, Gift, Crown, Starter, Wheel, QuestScroll)
 if __name__ == "__main__": p.main()

@@ -265,7 +265,7 @@ local function open(event: EventConfig.Event)
 		log:Warn("nowhere to hold %s", event.Id)
 		return
 	end
-	local count = EventConfig.Count(waveNow, #RunPhase.Playing())
+	local count = EventConfig.Count(waveNow, RunPhase.TeamSize())
 	local total = count * EventConfig.BlowsPerRaider
 	local now = os.clock()
 	local raid: Raid
@@ -313,8 +313,8 @@ local function arrive(raid: Raid, arrival: Arrival)
 	local prize = (raid.Frame * CFrame.new(0, 4, 1.5)).Position
 	local goal = if raid.Event.Id == "Farm" then raid.Frame.Position + Vector3.new(0, 1, 0) else post
 	local enemy = EnemyService.Spawn(arrival.Kind, {
-		Health = WaveConfig.HealthMultiplier(waveNow, #RunPhase.Playing()),
-		Damage = WaveConfig.DamageMultiplier(waveNow), Speed = WaveConfig.SpeedMultiplier * 1.25,
+		Health = WaveConfig.HealthMultiplier(waveNow, RunPhase.TeamSize()),
+		Damage = WaveConfig.DamageMultiplier(waveNow, RunPhase.TeamSize()), Speed = WaveConfig.SpeedMultiplier * 1.25,
 		At = doorway(goal), Lair = raid.Place, Post = post, Prize = prize, Stubborn = arrival.Stubborn,
 		Aggro = EventConfig.Aggro,
 	})

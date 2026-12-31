@@ -22,6 +22,7 @@ local Debris = game:GetService("Debris")
 local Modules = ReplicatedStorage:WaitForChild("Modules")
 local PetConfig = require(ReplicatedStorage:WaitForChild("Config").PetConfig)
 local Remotes = require(Modules.Remotes)
+local RunPhase = require(Modules.RunPhase)
 local ShopConfig = require(ReplicatedStorage:WaitForChild("Config").ShopConfig)
 local VFX = require(Modules.VFX)
 
@@ -36,6 +37,9 @@ local player = Players.LocalPlayer
 -- can see them past your guns; other people's keep to their heels.
 local AHEAD = { Vector3.new(-9.5, 0, -12), Vector3.new(9.5, 0, -12), Vector3.new(0, 0, -17) }
 local BESIDE = { Vector3.new(-4.5, 0, 2.5), Vector3.new(4.5, 0, 2.5), Vector3.new(0, 0, 5.5) }
+-- On the island they walk in a line at your back, out of your way.
+local BEHIND = { Vector3.new(-1.2, 0, 6.5), Vector3.new(1.2, 0, 11), Vector3.new(-1.2, 0, 15.5) }
+local GLANCE = 1.5 -- seconds you can look round at them before they move behind you again
 local LOST = 1100 -- further from its place than this, it is simply put there
 local HOVER = 3.4 -- how high a flying one keeps
 local SEEN = 1200
@@ -54,6 +58,7 @@ type Body = {
 	Spot: Vector3?, -- a crystal
 	Roam: Vector3, RoamAt: number, Hop: boolean, Velocity: Vector3, Rise: number, Bank: number, LastLook: Vector3,
 	Steer: number, SteerAt: number, LastTurn: number, Trail: Trail?, Streak: { any }?, WhirlAt: number, WhirlFor: number,
+	Health: number, Dead: boolean, FellAt: number, Bar: BillboardGui?, Fill: Frame?, -- see "Hurt, dead and back"
 }
 
 local bodies: { Body } = {}
@@ -128,6 +133,11 @@ function PetController.Pose(id: string, list: { Piece }, at: CFrame, now: number
 		local turn = turned(piece.Name, now, step, go, act, flies)
 		if id == "Moon" and piece.Name == "Tail" then
 			turn = CFrame.Angles(0.25, now * 0.9, 0) -- its own little moons
+		elseif id == "Whale" and piece.Name ~= "Body" then
+			-- Slow and heavy, up and down, like the real thing.
+			local side = if piece.Name == "WingL" then -1 else 1
+			turn = if piece.Name == "Tail" then CFrame.Angles(math.sin(now * (1.8 + act * 3)) * 0.2 - 0.05, math.sin(now * 0.9) * 0.08, 0)
+				else CFrame.Angles(0, side * math.cos(now * 1.8) * 0.1, side * (math.sin(now * 1.8) * 0.26 + go * 0.12 + act * 0.5))
 		elseif id == "Sun" and piece.Name == "Tail" then
 			turn = CFrame.Angles(0, 0, now * 0.5 + act * 2) -- its rays
 		end
@@ -139,6 +149,8 @@ end
 --========================================================================
 -- Who has which
 --========================================================================
+
+local health: (Player, boolean?) -> ()
 
 local function drop(owner: Player)
 	for i = #bodies, 1, -1 do
@@ -152,6 +164,116 @@ end
 local function rootOf(owner: Player): BasePart?
 	local character = owner.Character
 	return character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+--========================================================================
+-- Hurt, dead and back
+--========================================================================
+
+local FALL = 0.55 -- seconds it takes to topple over
+
+--[[ A little bar over a pet that is hurt. ]]
+local function showBar(body: Body)
+	local on = body.Model:FindFirstChild("Body") :: BasePart?
+	if not body.Bar and on and body.Health < 1 then
+		local bar = Instance.new("BillboardGui")
+		bar.Name = "Health"
+		bar.Size = UDim2.fromScale(2.6, 0.32)
+		bar.StudsOffsetWorldSpace = Vector3.new(0, 2.1 * body.Scale + 0.6, 0)
+		bar.MaxDistance = 130
+		bar.LightInfluence = 0
+		local back = Instance.new("Frame")
+		back.Size = UDim2.fromScale(1, 1)
+		back.BackgroundColor3 = Color3.fromRGB(18, 15, 24)
+		back.BackgroundTransparency = 0.2
+		back.BorderSizePixel = 0
+		back.Parent = bar
+		local fill = Instance.new("Frame")
+		fill.Name = "Fill"
+		fill.AnchorPoint = Vector2.new(0, 0.5)
+		fill.Position = UDim2.fromScale(0.025, 0.5)
+		fill.BorderSizePixel = 0
+		fill.Parent = back
+		bar.Parent = on
+		body.Bar, body.Fill = bar, fill
+	end
+	local bar, fill = body.Bar, body.Fill
+	if bar and fill then
+		bar.Enabled = body.Health < 1 and not body.Dead
+		fill.Size = UDim2.fromScale(0.95 * math.max(body.Health, 0.02), 0.66)
+		fill.BackgroundColor3 = Color3.fromRGB(235, 62, 66):Lerp(Color3.fromRGB(120, 226, 96), math.clamp(body.Health * 1.3 - 0.2, 0, 1))
+	end
+end
+
+local function fall(body: Body)
+	body.Enemy, body.Friend, body.Spot, body.Dart, body.Face = nil, nil, nil, nil, nil
+	body.FellAt = os.clock()
+	local model, at = body.Model, body.Position
+	if body.Owner == player then
+		VFX.Sound("SkullBreak", model.PrimaryPart :: BasePart, { 0.75, 0.7 })
+	end
+	task.delay(FALL, function()
+		if not body.Dead or not model.Parent then
+			return
+		end
+		at = body.Position
+		VFX.Burst(at + Vector3.new(0, 1, 0), body.Pet.Color, 1.2)
+		VFX.GroundRing(at + Vector3.new(0, 0.3, 0), body.Pet.Color, 5, 0.5)
+		model.Parent = nil
+		-- What is left of it goes up.
+		local soul = Instance.new("Part")
+		soul.Name = "PetSoul"
+		soul.Shape = Enum.PartType.Ball
+		soul.Size = Vector3.one * 0.7
+		soul.Material = Enum.Material.Neon
+		soul.Color = body.Pet.Color:Lerp(Color3.new(1, 1, 1), 0.35)
+		soul.Anchored, soul.CanCollide, soul.CanQuery, soul.CanTouch, soul.CastShadow = true, false, false, false, false
+		soul.Position = at + Vector3.new(0, 1, 0)
+		soul.Parent = Workspace
+		TweenService:Create(soul, TweenInfo.new(1.6, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Position = at + Vector3.new(0, 11, 0), Size = Vector3.one * 0.15, Transparency = 0.6 }):Play()
+		Debris:AddItem(soul, 1.6)
+	end)
+end
+
+--[[ Drops in beside its owner, as good as new. ]]
+local function rise(body: Body)
+	local root = rootOf(body.Owner)
+	body.FellAt = -10
+	body.Velocity, body.Rise = Vector3.zero, 0
+	if root then
+		local angle = body.Seed * 2
+		body.Position = root.Position + Vector3.new(math.cos(angle) * 5, 7, math.sin(angle) * 5)
+		body.Ground = root.Position.Y - 3
+		VFX.Burst(body.Position, body.Pet.Color, 1.3)
+		VFX.GroundRing(Vector3.new(body.Position.X, body.Ground + 0.3, body.Position.Z), body.Pet.Color, 7, 0.7)
+	end
+	body.Model.Parent = Workspace
+	if body.Owner == player then
+		VFX.Sound("LevelUp", body.Model.PrimaryPart :: BasePart, { 1.5, 0.6 })
+	end
+end
+
+--[[ `quiet` for one that has only just been made: no falling over again. ]]
+function health(owner: Player, quiet: boolean?)
+	local states = PetConfig.ReadHealth(owner:GetAttribute("PetHealth"))
+	for _, body in ipairs(bodies) do
+		if body.Owner == owner then
+			local state = states[body.Slot]
+			local dead = state ~= nil and state.Back ~= nil
+			body.Health = if state then state.Health else 1
+			if dead ~= body.Dead then
+				body.Dead = dead
+				if quiet then
+					body.Model.Parent = if dead then nil else Workspace
+				elseif dead then
+					fall(body)
+				else
+					rise(body)
+				end
+			end
+			showBar(body)
+		end
+	end
 end
 
 local function dress(owner: Player)
@@ -214,13 +336,40 @@ local function dress(owner: Player)
 			Enemy = nil, Friend = nil, Spot = nil, Seen = nil, SeenHalf = 1, Around = math.random() * 6,
 			Roam = Vector3.zero, RoamAt = 0, Hop = false, Velocity = Vector3.zero, Rise = 0, Bank = 0, LastLook = Vector3.zAxis,
 			Steer = 0, SteerAt = 0, LastTurn = 1, Trail = streak, Streak = fancy, WhirlAt = -10, WhirlFor = 1,
+			Health = 1, Dead = false, FellAt = -10, Bar = nil, Fill = nil,
 		})
 	end
+	health(owner, true)
 end
 
 --========================================================================
 -- Every frame
 --========================================================================
+
+-- Which way each owner on the island was last going, and since when they have been looking back.
+local headings: { [Player]: { Way: Vector3, BackAt: number? } } = {}
+
+--[[ The way an owner's line of pets faces. It turns with them as they walk; standing still
+     they can turn round for a look at their pets before the line moves. ]]
+local function headingOf(owner: Player, look: Vector3, walking: boolean, now: number): Vector3
+	local heading = headings[owner]
+	if not heading then
+		heading = { Way = look, BackAt = nil }
+		headings[owner] = heading
+	end
+	if walking then
+		heading.Way, heading.BackAt = look, nil
+	elseif heading.Way:Dot(look) > -0.2 then
+		heading.BackAt = nil
+	else
+		local since = heading.BackAt or now
+		heading.BackAt = since
+		if now - since > GLANCE then
+			heading.Way, heading.BackAt = look, nil
+		end
+	end
+	return heading.Way
+end
 
 --[[ Where it would like to be with nothing to do. While its owner runs it keeps to its
      place beside them; when they stop it wanders about where they can see it. ]]
@@ -231,7 +380,12 @@ local function homeOf(body: Body, root: BasePart, now: number): Vector3
 	local mine = body.Owner == player
 	local want: Vector3
 	local going = root.AssemblyLinearVelocity
-	if going.X * going.X + going.Z * going.Z > 36 then
+	local walking = going.X * going.X + going.Z * going.Z > 36
+	if RunPhase.Of(body.Owner) == "Lobby" then
+		local way = headingOf(body.Owner, level.LookVector, walking, now)
+		want = CFrame.lookAt(root.Position, root.Position + way) * BEHIND[math.min(body.Slot, #BEHIND)]
+		body.RoamAt = 0
+	elseif walking then
 		want = level * (if mine then AHEAD else BESIDE)[slot]
 		body.RoamAt = 0
 	else
@@ -288,6 +442,17 @@ local function findGround(body: Body, feet: number, now: number)
 end
 
 local function stepBody(body: Body, eye: Vector3, now: number, dt: number)
+	if body.Dead then
+		local over = (now - body.FellAt) / FALL
+		if over < 1 then
+			-- Over on its side, round its own feet.
+			local tip = over * over * math.rad(95)
+			body.Position = Vector3.new(body.Position.X, body.Position.Y + (body.Ground - body.Position.Y) * (1 - math.exp(-dt * 12)), body.Position.Z)
+			local at = CFrame.new(body.Position + Vector3.new(0, 0.45 * body.Scale * math.min(over * 2, 1), 0)) * CFrame.Angles(0, body.Yaw, 0) * CFrame.Angles(0, 0, tip)
+			PetController.Pose(body.Id, body.Pieces, at, now + body.Seed, body.Step, 0, 0, pieces, places)
+		end
+		return
+	end
 	local root = rootOf(body.Owner)
 	if not root then
 		return
@@ -1073,6 +1238,142 @@ local function jet(body, payload)
 	end)
 end
 
+--[[
+	A pool of night sky opens on the ground, stars and all. The whale comes up out of it four
+	times its size, hangs there, and falls flat on everyone. Then the pool closes over it.
+]]
+draw.Breach = function(body, payload)
+	local spot, radius = payload.Pos, payload.Radius
+	local rise, crash = PetConfig.BreachRise, PetConfig.BreachCrash
+	local root = body.Model.PrimaryPart :: BasePart
+	local folder = Instance.new("Folder")
+	folder.Name = "Breach"
+	folder.Parent = Workspace
+	Debris:AddItem(folder, crash + 3)
+	local night, blue, pale = Color3.fromRGB(16, 22, 92), Color3.fromRGB(60, 160, 255), Color3.fromRGB(190, 236, 255)
+	local floor = spot + Vector3.new(0, 0.35, 0)
+	local flat = CFrame.Angles(0, 0, math.rad(90))
+	local pool = light(folder, Vector3.new(0.3, 0.1, 0.1), night, 0.05, Enum.PartType.Cylinder)
+	local core = light(folder, Vector3.new(0.34, 0.1, 0.1), Color3.fromRGB(38, 40, 170), 0.35, Enum.PartType.Cylinder)
+	pool.CFrame, core.CFrame = CFrame.new(floor) * flat, CFrame.new(floor + Vector3.new(0, 0.05, 0)) * flat
+	local rims = {
+		{ List = wheel(folder, radius * 0.95, 30, 1, 0.5, pale, 0), Spin = 1.2 },
+		{ List = wheel(folder, radius * 0.7, 14, 5, 0.22, blue, 0.35), Spin = -0.8 },
+	}
+	local pin = light(folder, Vector3.new(radius, 0.2, radius), blue, 1)
+	pin.CFrame = CFrame.new(floor)
+	local stars = drops(pin, {
+		Color = ColorSequence.new(Color3.fromRGB(255, 244, 190), pale), Rate = 60, Lifetime = NumberRange.new(0.5, 1), Speed = NumberRange.new(3, 9), EmissionDirection = Enum.NormalId.Top,
+		SpreadAngle = Vector2.new(12, 12), Size = NumberSequence.new(0.9, 0), RotSpeed = NumberRange.new(-120, 120),
+	})
+	local function splash(count: number, hard: number)
+		local water = drops(pin, {
+			Color = ColorSequence.new(pale, Color3.fromRGB(40, 120, 240)), Rate = 0, Lifetime = NumberRange.new(0.6, 1.2), Speed = NumberRange.new(hard * 0.45, hard), EmissionDirection = Enum.NormalId.Top,
+			SpreadAngle = Vector2.new(42, 42), Acceleration = Vector3.new(0, -70, 0), Size = NumberSequence.new(2.4, 0.3),
+		})
+		water:Emit(count)
+	end
+
+	local model, whole = PetController.Copy("Whale", radius * 0.23)
+	local ahead = Vector3.new(spot.X - body.Position.X, 0, spot.Z - body.Position.Z)
+	ahead = if ahead.Magnitude > 1 then ahead.Unit else Vector3.xAxis
+	if model then
+		for _, piece in ipairs(whole) do
+			piece.Part.CastShadow = false
+		end
+		local glow = Instance.new("PointLight")
+		glow.Color, glow.Range, glow.Brightness, glow.Shadows = blue, 26, 0.35, false
+		glow.Parent = whole[1].Part
+	end
+	VFX.Sound("Cast", root, { 0.6, 0.9 })
+	VFX.GroundRing(floor, blue, radius * 1.1, 0.5)
+
+	task.spawn(function()
+		local began = os.clock()
+		local movers: { BasePart }, spots: { CFrame } = {}, {}
+		local out, down = false, false
+		local under, top = -radius * 1.5, radius * 0.75
+		local closed = crash + 0.75
+		while folder.Parent do
+			local now = os.clock()
+			local t = now - began
+			if t >= closed then
+				break
+			end
+			if t < 0.8 and body.Model.Parent then
+				body.Face, body.FaceUntil, body.ActAt = spot, now + 0.4, now - 0.15
+			end
+			table.clear(movers)
+			table.clear(spots)
+			local open = 1 - (1 - math.min(t / 0.35, 1)) ^ 3
+			open *= 1 - math.clamp((t - crash - 0.35) / 0.4, 0, 1) ^ 2
+			pool.Size = Vector3.new(0.3, math.max(radius * 1.9 * open, 0.05), math.max(radius * 1.9 * open, 0.05))
+			core.Size = Vector3.new(0.34, math.max(radius * 1.15 * open, 0.05), math.max(radius * 1.15 * open, 0.05))
+			for _, rim in ipairs(rims) do
+				local at = CFrame.new(floor + Vector3.new(0, 0.15, 0)) * CFrame.Angles(0, rim.Spin * t, 0)
+				for _, bit in ipairs(rim.List) do
+					table.insert(movers, bit.Part)
+					table.insert(spots, at * (bit.Rest.Rotation + bit.Rest.Position * open))
+				end
+			end
+			if model and t > rise - 0.3 then
+				if not model.Parent then
+					model.Parent = folder
+				end
+				-- Fast out of the water, slow at the top, fast down again.
+				local high, pitch, along
+				local peak = rise + (crash - rise) * 0.55
+				if t < peak then
+					local k = (t - rise + 0.3) / (peak - rise + 0.3)
+					high = under + (top - under) * (1 - (1 - k) ^ 2.2)
+					pitch = 82 - 60 * k ^ 3
+					along = -0.3 + 0.3 * k
+				elseif t < crash then
+					local k = (t - peak) / (crash - peak)
+					high = top - (top + radius * 0.12) * k ^ 2.2
+					pitch = 22 - 34 * k
+					along = 0.12 * k
+				else
+					local k = math.clamp((t - crash) / 0.6, 0, 1)
+					high = -radius * 0.12 - radius * 1.5 * k ^ 1.6
+					pitch, along = -12 - 14 * k, 0.12
+				end
+				local at = CFrame.lookAt(spot, spot + ahead) * CFrame.new(0, high, -along * radius) * CFrame.Angles(math.rad(pitch), 0, math.sin(t * 3) * 0.12)
+				PetController.Pose("Whale", whole, at, now * 3, 0, 0, if t < crash then 0.8 else 0, movers, spots)
+			end
+			if not out and t >= rise then
+				out = true
+				splash(70, 62)
+				VFX.GroundRing(floor, pale, radius * 1.25, 0.5)
+				VFX.Burst(floor + Vector3.new(0, 3, 0), blue, 3)
+				VFX.Sound("Splat", pin, { 0.55, 1 })
+				VFX.Sound("Roar", pin, { 1.5, 0.5 })
+			elseif not down and t >= crash then
+				down = true
+				stars.Enabled = false
+				splash(130, 80)
+				VFX.Blast(floor, radius * 0.9, blue)
+				VFX.GroundRing(floor, pale, radius * 1.7, 0.7)
+				VFX.GroundRing(floor + Vector3.new(0, 0.2, 0), blue, radius * 1.2, 0.5)
+				VFX.Sound("Slam", pin, { 0.6, 1 })
+				VFX.Sound("Splat", pin, { 0.45, 1 })
+			end
+			Workspace:BulkMoveTo(movers, spots, Enum.BulkMoveMode.FireCFrameChanged)
+			RunService.RenderStepped:Wait()
+		end
+		if model then
+			model:Destroy()
+		end
+		pool:Destroy()
+		core:Destroy()
+		for _, rim in ipairs(rims) do
+			for _, bit in ipairs(rim.List) do
+				bit.Part:Destroy()
+			end
+		end
+	end)
+end
+
 draw.Beam = function(body, payload)
 	if body.Pet.Water then
 		jet(body, payload)
@@ -1144,7 +1445,7 @@ end
 
 local function onPet(payload: any)
 	for _, body in ipairs(bodies) do
-		if body.Owner.UserId == payload.UserId and body.Id == payload.Pet then
+		if body.Owner.UserId == payload.UserId and body.Id == payload.Pet and not body.Dead then
 			local now = os.clock()
 			if payload.Goal or payload.Strike then
 				if payload.Id ~= body.Enemy then
@@ -1199,6 +1500,9 @@ function PetController.Start(_client: any)
 		owner:GetAttributeChangedSignal("Trail"):Connect(function()
 			dress(owner)
 		end)
+		owner:GetAttributeChangedSignal("PetHealth"):Connect(function()
+			health(owner)
+		end)
 		dress(owner)
 	end
 	task.spawn(function()
@@ -1210,7 +1514,10 @@ function PetController.Start(_client: any)
 		for _, owner in ipairs(Players:GetPlayers()) do
 			watch(owner)
 		end
-		Players.PlayerRemoving:Connect(drop)
+		Players.PlayerRemoving:Connect(function(owner)
+			drop(owner)
+			headings[owner] = nil
+		end)
 	end)
 	;(Remotes.Get("FXEvent") :: RemoteEvent).OnClientEvent:Connect(function(payload)
 		if type(payload) == "table" and payload.Kind == "Pet" then

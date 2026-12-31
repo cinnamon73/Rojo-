@@ -129,6 +129,7 @@ local swayX, swayY = 0, 0
 local lean = 0
 local lastLook: Vector3? = nil
 local clock = 0
+local stowed = 0 -- 0 to 1, how far the guns have been put away
 
 local function ease(t: number): number
 	t = math.clamp(t, 0, 1)
@@ -488,6 +489,15 @@ function ViewModelController.Muzzle(slot: number): Vector3?
 	return if gun then gun.Base:PointToWorldSpace(gun.Muzzle) else nil
 end
 
+--[[ Puts every gun away, 1, or back up, 0, or anything between. See PotionController. ]]
+function ViewModelController.SetStowed(amount: number)
+	stowed = amount
+end
+
+function ViewModelController.IsStowed(): boolean
+	return stowed > 0.02
+end
+
 local function onScreen(at: Vector3): Vector2?
 	local camera = Workspace.CurrentCamera
 	if not camera or at.Z > -0.05 then
@@ -501,7 +511,7 @@ end
 --[[ Where to write a gun's ammo, as a share of the screen. ]]
 function ViewModelController.GunLabel(slot: number): Vector2?
 	local gun = guns[slot]
-	return if gun then onScreen(gun.Label) else nil
+	return if gun and stowed < 0.3 then onScreen(gun.Label) else nil
 end
 
 function ViewModelController.PowerLabel(id: string): Vector2?
@@ -595,7 +605,8 @@ local function poseGun(gun: Gun, eye: CFrame, drift: Vector3, spread: number, ho
 	local away = if hooked and side < 0 and not mount.Robot then hookOut else 0
 
 	local breathe = math.sin(clock * 1.6 + place.X * 5) * 0.004
-	local at = CFrame.new(place.X * spread + drift.X, place.Y + drift.Y + breathe - 0.5 * away, place.Z + 0.1 * away)
+	local at = CFrame.new(place.X * spread + drift.X, place.Y + drift.Y + breathe - 0.5 * away - 1.25 * stowed, place.Z + 0.1 * away)
+		* CFrame.Angles(math.rad(-38) * stowed, 0, 0)
 		* CFrame.Angles(math.rad(1), math.rad(-mount.Yaw * side), math.rad(-mount.Lean * side))
 		* CFrame.Angles(0, -swayX * 1.2, -swayX * 1.5)
 		* drawn

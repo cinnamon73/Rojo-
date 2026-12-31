@@ -125,7 +125,7 @@ local function lob(enemy: any, boss: State, config: EnemyConfig.Boss, t: number,
 		else
 			-- One each where there are friends about. Spares land around you.
 			local near = {}
-			for _, p in ipairs(prey) do
+			for _, p in ipairs(BossKit.Worth(enemy, prey)) do
 				if (p.Position - here(enemy)).Magnitude <= nades.Range then
 					table.insert(near, p)
 				end
@@ -187,7 +187,7 @@ local function choose(enemy: any, boss: State, config: EnemyConfig.Boss, now: nu
 	local gun = at + Vector3.new(0, GUN_HEIGHT, 0)
 	local nearest: Prey?, nearestGap = nil, math.huge
 	local seen: Prey?, seenGap = nil, math.huge
-	for _, p in ipairs(prey) do
+	for _, p in ipairs(BossKit.Worth(enemy, prey)) do
 		local gap = (p.Position - at).Magnitude
 		if gap < nearestGap then
 			nearest, nearestGap = p, gap

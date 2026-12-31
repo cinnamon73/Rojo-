@@ -139,7 +139,7 @@ PRODUCTS = {
 PRODUCTS.update({
     "ShelfCoinBoost": product(shop.CoinPotion, 3.1, "2x", 1.7, GOLDEN, (255, 255, 255), z=2.8), "ShelfLuckBoost": product(shop.LuckPotion, 3.1, "LUCK", 1.35, GREEN, (255, 255, 255), z=2.8),
     "ShelfPetBoost": product(shop.PetPotion, 3.1, "+25%", 1.4, PINKISH, (255, 255, 255), z=2.8), "ShelfExperience": product(shop.StarPotion, 3.1, "XP", 1.7, ((40, 96, 214), (10, 24, 92), (180, 226, 255)), (255, 255, 255), z=2.8),
-    "ShelfSecondWind": product(shop.WingHeart, 4.3, "REVIVE", 1.1, ((200, 44, 66), (74, 8, 36), (255, 190, 180)), (255, 255, 255)), "ShelfHeadStart": product(shop.WingBoot, 3.7, "+1", 1.8, GOLDEN, (255, 255, 255)),
+    "ShelfSecondWind": product(shop.WingHeart, 4.3, "UNDYING", .95, ((200, 44, 66), (74, 8, 36), (255, 190, 180)), (255, 255, 255)), "ShelfHeadStart": product(shop.WingBoot, 3.7, "+1", 1.8, GOLDEN, (255, 255, 255)),
     "ShelfReroll": product(shop.Dice, 3.3, "REROLL", 1.1, VIOLET, (255, 255, 255)),
 })
 

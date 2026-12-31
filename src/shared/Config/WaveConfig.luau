@@ -14,7 +14,8 @@ WaveConfig.WaveSeconds = 45
 -- A wave arrives spread over this share of its time.
 WaveConfig.SpawnShare = 0.6
 
-WaveConfig.CastleHealth = 6000
+WaveConfig.CastleHealth = 3000
+WaveConfig.CastlePerExtraPlayer = 500
 WaveConfig.CastleRepair = 0.08 -- share restored when a wave is wiped out in time
 WaveConfig.BossRepair = 0.15 -- and for killing a boss
 
@@ -24,9 +25,19 @@ WaveConfig.EnemiesPerWave = 15
 -- by up to this much either way.
 WaveConfig.CountVaries = 0.12
 WaveConfig.MixVaries = 2.4 -- times as many, or as few
-WaveConfig.PerExtraPlayer = 0.6 -- more enemies per extra player
--- The most alive at once. Later arrivals queue. This is the performance dial.
+-- Two players get twice as many enemies, three get three times and four get four. Every
+-- boss comes once for each player as well.
+WaveConfig.PerExtraPlayer = 1
+-- And each enemy is this much tougher, and hits this much harder, for every extra player.
+WaveConfig.ToughPerExtraPlayer = 0.1
+-- More than this many in a wave would never all fit on the road, so a team's wave stops
+-- here and what is left over goes into their health instead.
+WaveConfig.CrowdMost = 260
+-- That many more hands reach the gate too, so for a team each blow on it counts for less.
+WaveConfig.SiegePerExtraPlayer = 0.5
+-- The most alive at once. Later arrivals queue. These are the performance dials.
 WaveConfig.MaxAlive = 150
+WaveConfig.MaxAlivePerExtraPlayer = 20
 
 -- Every fifth wave is goblins only, a lot more of them, and a boss.
 WaveConfig.HordeEvery = 5
@@ -35,6 +46,11 @@ WaveConfig.HordeSize = 1.5
 -- any comes again. One whose body is not in the place yet is left out.
 WaveConfig.Bosses = { "GoblinKing", "BoneLord", "Alpha", "MegaSlime" }
 
+--[[ How hard each wave feels, as { wave, the hardness }, with a straight line between.
+     Every sum below is done on the hardness, so this alone sets how fast a run gets hard.
+     Past the end it goes on climbing at the last rate. ]]
+WaveConfig.Climb = { { 1, 1 }, { 5, 2.8 }, { 10, 4.5 }, { 15, 6.8 }, { 20, 10 }, { 30, 17 } }
+
 -- A horde enemy is weaker than the EnemyConfig numbers, which were set for camps.
 WaveConfig.HealthBase = 0.68
 WaveConfig.HealthPerWave = 0.24
@@ -42,7 +58,6 @@ WaveConfig.HealthCurve = 0.11 -- upgrades multiply, so health has to curve
 -- Guns start to evolve around here, so each wave past it is this much tougher again.
 WaveConfig.LateFrom = 9
 WaveConfig.HealthLate = 0.1
-WaveConfig.HealthPerExtraPlayer = 0.7 -- the alive cap stops numbers alone keeping up
 WaveConfig.DamageBase = 0.8
 -- A hundred goblins can reach the gate at once, so each blow on it counts for less.
 WaveConfig.SiegeDamage = 0.17
@@ -87,8 +102,17 @@ WaveConfig.Enemies = {
 } :: { [string]: Entry }
 
 -- Always one on wave From, then by Chance each wave a boss is not in. A third
--- can only come when there are three or more of you.
-WaveConfig.Catapults = { From = 4, Chance = 0.5, Most = 2, MostWithThree = 3 }
+-- can only come when there are three or more of you, and alone you only ever get one.
+WaveConfig.Catapults = { From = 4, Chance = 0.5, Most = { 1, 2, 3, 4 } }
+
+-- Where each of several bosses walks: across the road, -1 to 1, and which row it is in.
+WaveConfig.BossPlaces = {
+	{ { 0, 0 } },
+	{ { -0.6, 0 }, { 0.6, 0 } },
+	{ { -0.65, 0 }, { 0.65, 0 }, { 0, 1 } },
+	{ { -0.65, 0 }, { 0.65, 0 }, { -0.65, 1 }, { 0.65, 1 } },
+}
+WaveConfig.BossRowGap = 13 -- studs
 
 -- How long an enemy chases before going back to the castle, and how long it
 -- then ignores players. Stops one fast player kiting a whole wave away.
@@ -226,30 +250,65 @@ WaveConfig.CrystalFlicker = 5 -- the last of those seconds, when it warns you
 
 --[[ A bigger team kills more, and every level pays every player, so it costs more.
      The first few come quickly, so nobody is left behind, and then each is a real wait. ]]
+WaveConfig.ExperiencePerExtraPlayer = 0.85
 function WaveConfig.ExperienceFor(level: number, players: number): number
 	local past = level - 1
-	return math.floor((6 + past * 6 + past * past * 1.6) * (1 + math.max(players - 1, 0) * WaveConfig.PerExtraPlayer))
+	return math.floor((6 + past * 6 + past * past * 1.6) * (1 + math.max(players - 1, 0) * WaveConfig.ExperiencePerExtraPlayer))
+end
+
+--[[ How many times as many enemies come. ]]
+function WaveConfig.TeamMultiplier(players: number): number
+	return 1 + math.max(players - 1, 0) * WaveConfig.PerExtraPlayer
+end
+
+--[[ How many times as tough each one is, and as hard as it hits. ]]
+function WaveConfig.TeamTough(players: number): number
+	return 1 + math.max(players - 1, 0) * WaveConfig.ToughPerExtraPlayer
+end
+
+function WaveConfig.MaxAliveFor(players: number): number
+	return WaveConfig.MaxAlive + math.max(players - 1, 0) * WaveConfig.MaxAlivePerExtraPlayer
+end
+
+--[[ The share of a blow that the castle feels. ]]
+function WaveConfig.SiegeShare(players: number): number
+	return WaveConfig.SiegeDamage / (1 + math.max(players - 1, 0) * WaveConfig.SiegePerExtraPlayer)
+end
+
+function WaveConfig.CastleHealthFor(players: number): number
+	return WaveConfig.CastleHealth + math.max(players - 1, 0) * WaveConfig.CastlePerExtraPlayer
+end
+
+--[[ See Climb. ]]
+function WaveConfig.Hardness(wave: number): number
+	local climb = WaveConfig.Climb
+	local i = 1
+	while i < #climb - 1 and wave > climb[i + 1][1] do
+		i += 1
+	end
+	local a, b = climb[i], climb[i + 1]
+	return a[2] + (wave - a[1]) * (b[2] - a[2]) / (b[1] - a[1])
 end
 
 function WaveConfig.HealthMultiplier(wave: number, players: number): number
-	local past = wave - 1
-	local team = 1 + math.max(players - 1, 0) * WaveConfig.HealthPerExtraPlayer
-	local late = 1 + math.max(wave - WaveConfig.LateFrom, 0) * WaveConfig.HealthLate
-	return WaveConfig.HealthBase * team * late * (1 + past * WaveConfig.HealthPerWave + past * past * WaveConfig.HealthCurve)
+	local hardness = WaveConfig.Hardness(wave)
+	local past = hardness - 1
+	local late = 1 + math.max(hardness - WaveConfig.LateFrom, 0) * WaveConfig.HealthLate
+	return WaveConfig.HealthBase * WaveConfig.TeamTough(players) * late * (1 + past * WaveConfig.HealthPerWave + past * past * WaveConfig.HealthCurve)
 end
 
-function WaveConfig.DamageMultiplier(wave: number): number
-	return WaveConfig.DamageBase * (1 + (wave - 1) * WaveConfig.DamagePerWave)
+function WaveConfig.DamageMultiplier(wave: number, players: number): number
+	return WaveConfig.DamageBase * WaveConfig.TeamTough(players) * (1 + (WaveConfig.Hardness(wave) - 1) * WaveConfig.DamagePerWave)
 end
 
 --[[ What to multiply the wait between attacks by. ]]
 function WaveConfig.HasteMultiplier(wave: number): number
-	return math.max(1 - (wave - 1) * WaveConfig.HastePerWave, WaveConfig.HasteMost)
+	return math.max(1 - (WaveConfig.Hardness(wave) - 1) * WaveConfig.HastePerWave, WaveConfig.HasteMost)
 end
 
 --[[ Which kind of elite the next arrival is, if it is one. ]]
 function WaveConfig.RollElite(wave: number, random: Random): string?
-	local chance = math.min(WaveConfig.EliteChance + (wave - WaveConfig.EliteFrom) * WaveConfig.EliteChancePerWave, WaveConfig.EliteChanceMost)
+	local chance = math.min(WaveConfig.EliteChance + (WaveConfig.Hardness(wave) - WaveConfig.EliteFrom) * WaveConfig.EliteChancePerWave, WaveConfig.EliteChanceMost)
 	if wave < WaveConfig.EliteFrom or random:NextNumber() >= chance then
 		return nil
 	end
@@ -260,12 +319,14 @@ function WaveConfig.IsHorde(wave: number): boolean
 	return wave % WaveConfig.HordeEvery == 0
 end
 
---[[ The enemy ids for a wave, in spawn order. Pure: same random, same wave. ]]
-function WaveConfig.Compose(wave: number, players: number, random: Random): { string }
+--[[ The enemy ids for a wave, in spawn order, and how many times the usual health they have
+     because more would not fit. Pure: same random, same wave. ]]
+function WaveConfig.Compose(wave: number, players: number, random: Random): ({ string }, number)
 	local horde = WaveConfig.IsHorde(wave)
-	local count = (WaveConfig.EnemiesBase + (wave - 1) * WaveConfig.EnemiesPerWave)
-		* (1 + math.max(players - 1, 0) * WaveConfig.PerExtraPlayer)
+	local alone = (WaveConfig.EnemiesBase + (WaveConfig.Hardness(wave) - 1) * WaveConfig.EnemiesPerWave)
 		* (if horde then WaveConfig.HordeSize else random:NextNumber(1 - WaveConfig.CountVaries, 1 + WaveConfig.CountVaries))
+	local wanted = alone * WaveConfig.TeamMultiplier(players)
+	local count = math.min(wanted, math.max(WaveConfig.CrowdMost, alone))
 
 	local total = 0
 	local weights: { [string]: number } = {}
@@ -293,7 +354,7 @@ function WaveConfig.Compose(wave: number, players: number, random: Random): { st
 		end
 		table.insert(ids, chosen)
 	end
-	return ids
+	return ids, wanted / count
 end
 
 return WaveConfig

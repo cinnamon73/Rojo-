@@ -15,11 +15,13 @@ local Create = require(UIModules.Create)
 local Theme = require(UIModules.Theme)
 
 local Kit = require(script.Parent.StoreKit)
+local PotionController = require(script.Parent.PotionController)
 
 local BagController = {}
 
-local WIDE, TALL, EDGE, GAP = 1010, 764, 28, 10
-local ACROSS = 5
+local WIDE, TALL, EDGE, GAP = 1480, 764, 28, 10
+local ACROSS = 8
+local CARD = (WIDE - EDGE * 2 - GAP * (ACROSS - 1)) / ACROSS
 local TEAL = Color3.fromRGB(98, 200, 190)
 
 local player = Players.LocalPlayer
@@ -63,14 +65,15 @@ local function draw()
 		local have, ready = shop.Items[id] or 0, shop.Ready[id] == true
 		card.Frame.Visible = have > 0 or ready
 		if card.Frame.Visible then
-			card.Frame.Position = UDim2.fromOffset(EDGE + place % ACROSS * (182 + GAP) + 91, 166 + place // ACROSS * (220 + GAP) + 110)
+			card.Frame.Position = UDim2.fromOffset(EDGE + place % ACROSS * (CARD + GAP) + CARD / 2, 166 + place // ACROSS * (220 + GAP) + 110)
 			place += 1
-			local egg = item.Kind == "Egg"
+			local egg, drink = item.Kind == "Egg", table.find(ShopConfig.Potions, id)
+			local key = if drink then ShopConfig.PotionKeys[drink] elseif item.Kind == "Revive" then ShopConfig.ReviveKey else nil
 			card.Set({
 				Title = item.Name, Blurb = item.Blurb, Note = "x" .. have + (if ready then 1 else 0), NoteColor = Theme.Color.Text,
 				Button = if ready then (if inRun() and id == "SecondWind" then "WATCHING OVER YOU" else "READY - PUT BACK")
-					elseif egg then "AT THE HATCHERY" elseif item.Kind == "Perk" and not inRun() then "USE NEXT RUN" else "USE",
-				ButtonColor = if ready then Theme.Color.Positive else nil, Dull = egg,
+					elseif egg then "AT THE HATCHERY" elseif key and not inRun() then "KEY " .. key.Name .. " IN A RUN" elseif item.Kind == "Perk" and not inRun() then "USE NEXT RUN" else "USE",
+				ButtonColor = if ready then Theme.Color.Positive else nil, Dull = egg or key ~= nil and not inRun(),
 			})
 		end
 	end
@@ -122,9 +125,18 @@ local function build()
 	Kit.Heading(window.Body, "POTIONS, PERKS AND EGGS", 136, TEAL)
 	for _, id in ipairs(ShopConfig.ItemOrder) do
 		local item = ShopConfig.Items[id]
-		cards[id] = Kit.Card(window.Body, { Name = id, X = 0, Y = 0, Wide = 182, Tall = 220, Picture = 78, Model = item.Model, Color = item.Color }, function()
+		cards[id] = Kit.Card(window.Body, { Name = id, X = 0, Y = 0, Wide = CARD, Tall = 220, Picture = 78, Model = item.Model, Color = item.Color }, function()
 			if item.Kind == "Egg" then
 				Kit.Toast("Walk up to that egg on the island and open it", item.Color)
+			elseif item.Kind == "Heal" then
+				if inRun() then
+					Kit.Show(nil)
+					PotionController.Drink(table.find(ShopConfig.Potions, id) :: number)
+				else
+					Kit.Toast("Press " .. ShopConfig.PotionKeys[table.find(ShopConfig.Potions, id) :: number].Name .. " in a run to drink it", item.Color)
+				end
+			elseif item.Kind == "Revive" and not inRun() then
+				Kit.Toast("Press " .. ShopConfig.ReviveKey.Name .. " in a run when a pet has died", item.Color)
 			elseif Kit.Ask("Use", id).Success and item.Kind == "Boost" then
 				Kit.Sound("LevelUp", 1.4, 0.6)
 			end

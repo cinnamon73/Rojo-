@@ -17,6 +17,7 @@ local Modules = ReplicatedStorage:WaitForChild("Modules")
 local RunPhase = require(Modules.RunPhase)
 local Config = ReplicatedStorage:WaitForChild("Config")
 
+local BoonConfig = require(Config.BoonConfig)
 local GameConfig = require(Config.GameConfig)
 local ClassConfig = require(Config.ClassConfig)
 local ElementConfig = require(Config.ElementConfig)
@@ -601,7 +602,7 @@ function LoadoutService.TryShoot(player: Player, slot: any): (string?, any, Upgr
 	end
 
 	gun.NextShotAt = math.max(gun.NextShotAt, now) + shot.Interval * 0.97
-	if not state.Stats.FreeAmmo and not (GunConfig.Get(gun.Id) :: GunConfig.Gun).Endless then
+	if not state.Stats.FreeAmmo and not BoonConfig.On("EndlessPowder", BoonConfig.Slack) and not (GunConfig.Get(gun.Id) :: GunConfig.Gun).Endless then
 		gun.Ammo -= 1
 		if gun.Ammo <= 0 then
 			startReload(gun, shot, now)
@@ -633,6 +634,13 @@ local function fillMagazines(state: State)
 	for _, gun in ipairs(state.Guns) do
 		gun.Ammo = numbersOf(state, gun).Magazine
 		gun.ReloadEndsAt = nil
+	end
+end
+
+--[[ Every gun anyone has, full at once. ]]
+function LoadoutService.FillAll()
+	for _, state in pairs(states) do
+		fillMagazines(state)
 	end
 end
 
@@ -739,7 +747,7 @@ end
 --========================================================================
 
 local function needed(): number
-	return WaveConfig.ExperienceFor(level, math.max(#RunPhase.Playing(), 1))
+	return WaveConfig.ExperienceFor(level, math.max(RunPhase.TeamSize(), 1))
 end
 
 local function showLevel()

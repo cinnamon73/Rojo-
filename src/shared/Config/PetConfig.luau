@@ -13,6 +13,7 @@
 ]]
 
 export type Pet = {
+	Tough: boolean?, -- more health than others like it
 	Id: string,
 	Name: string,
 	Rarity: string,
@@ -43,6 +44,30 @@ export type Pet = {
 export type Egg = { Id: string, Name: string, Model: string, Price: number, Color: Color3, Odds: { [string]: number }, Pets: { string } }
 
 local PetConfig = {}
+
+--[[ Health. By egg and rarity in the same order as what they do in damage, so a better pet is
+     better at both. What hurts a player hurts a pet, times HurtShare. Nothing heals
+     them: they are well again only once they have fallen and come back, or in the next run. ]]
+PetConfig.Health = {
+	Forest = { Common = 120, Uncommon = 150, Rare = 190, Epic = 260, Legendary = 360, Mythic = 520 },
+	Moon = { Common = 170, Uncommon = 220, Rare = 290, Epic = 400, Legendary = 560, Mythic = 740 },
+	Sun = { Common = 300, Uncommon = 360, Rare = 470, Epic = 660, Legendary = 800, Mythic = 1000 },
+	Special = { Mythic = 700, Owner = 1500 },
+} :: { [string]: { [string]: number } }
+PetConfig.HealthPerLevel = 0.03
+PetConfig.HealthPerWave = 0.07 -- because blows get harder too
+PetConfig.Tough = 1.25 -- for one with Tough on
+PetConfig.HurtShare = 1
+PetConfig.HomeShare = 0.4 -- of that, while it is only following someone: a blast at you is not its fault
+PetConfig.RespawnSeconds = 60
+PetConfig.SafeSeconds = 2 -- after it is back
+-- Who turns on a pet: only those this close to it, and this many at most.
+PetConfig.FoughtFrom = 11
+PetConfig.ShotFrom = 26
+PetConfig.Hunters = 4
+PetConfig.LessWanted = 1.6 -- a player that much further off is still the better target
+PetConfig.HuntedSeconds = 5
+PetConfig.IgnoreSeconds = 1.5
 
 PetConfig.MaxOut = 3 -- PetController has a place to walk for each
 PetConfig.MaxHatch = 3 -- eggs at once, with the TripleHatch gamepass
@@ -105,6 +130,9 @@ PetConfig.SoulsOpen = 0.55
 PetConfig.SoulsEvery = 0.12
 PetConfig.SoulsDive = 0.42
 PetConfig.SoulsFinale = 2.35
+-- The whale: out of the pool, and down again.
+PetConfig.BreachRise = 0.6
+PetConfig.BreachCrash = 1.5
 PetConfig.CoinShare = 0.25 -- extra coins from a level 1 Piglet, and what each level adds
 PetConfig.CoinShareLevel = 0.045
 PetConfig.RebornHealth = 0.6
@@ -185,7 +213,7 @@ local pets: { [string]: Pet } = {
 		Act = "Freeze", Cooldown = 7, Range = 75, Damage = 258, Strike = 46, Blow = "Smash", Count = 7, Radius = 15, Seconds = 2.6,
 	},
 	Golem = {
-		Id = "Golem", Name = "Boulderdash", Rarity = "Epic", Role = "Smashes",
+		Id = "Golem", Name = "Boulderdash", Tough = true, Rarity = "Epic", Role = "Smashes",
 		Blurb = "Jumps into the thickest crowd and flattens it.",
 		Color = Color3.fromRGB(110, 225, 255), Scale = 0.88,
 		Act = "Slam", Cooldown = 5, Range = 75, Damage = 128, Strike = 31, Blow = "Smash", Radius = 13,
@@ -239,7 +267,7 @@ local pets: { [string]: Pet } = {
 		Act = "Bomb", Cooldown = 4, Range = 85, Damage = 89, Strike = 84, Blow = "Pounce", Count = 3, Radius = 10,
 	},
 	Lion = {
-		Id = "Lion", Name = "Goldmane", Rarity = "Legendary", Role = "Protects you", Guard = true,
+		Id = "Lion", Name = "Goldmane", Tough = true, Rarity = "Legendary", Role = "Protects you", Guard = true,
 		Blurb = "Never goes far from you, and roars when enemies come close. It hurts all of them and leaves them hardly able to walk.",
 		Color = Color3.fromRGB(255, 170, 50), Scale = 0.84,
 		Act = "Roar", Cooldown = 5, Range = 30, Damage = 234, Strike = 129, Blow = "Pounce", Slow = 0.6,
@@ -275,13 +303,13 @@ local pets: { [string]: Pet } = {
 		Act = "Quills", Cooldown = 1.6, Range = 85, Damage = 14, Strike = 13, Blow = "Pounce", Count = 2,
 	},
 	Bear = {
-		Id = "Bear", Name = "Honeybun", Rarity = "Rare", Role = "Heals a lot",
+		Id = "Bear", Name = "Honeybun", Tough = true, Rarity = "Rare", Role = "Heals a lot",
 		Blurb = "Shares its honey with whoever is hurt the most, and everyone near them.",
 		Color = Color3.fromRGB(255, 190, 60), Scale = 0.78,
 		Act = "Heal", Cooldown = 5, Range = 30, Damage = 0, Heal = 16,
 	},
 	Treant = {
-		Id = "Treant", Name = "Grandpa Twig", Rarity = "Epic", Role = "One huge root",
+		Id = "Treant", Name = "Grandpa Twig", Tough = true, Rarity = "Epic", Role = "One huge root",
 		Blurb = "Roots burst out under the thickest crowd and hold it there.",
 		Color = Color3.fromRGB(130, 230, 110), Scale = 0.78,
 		Act = "Roots", Cooldown = 4, Range = 85, Damage = 105, Strike = 33, Blow = "Smash", Count = 1, Radius = 13, Slow = 0.5,
@@ -365,7 +393,7 @@ local pets: { [string]: Pet } = {
 		Act = "Quills", Cooldown = 2.6, Range = 85, Damage = 28, Strike = 31, Blow = "Spin", Count = 4,
 	},
 	Crab = {
-		Id = "Crab", Name = "Snips", Rarity = "Common", Role = "Spins",
+		Id = "Crab", Name = "Snips", Tough = true, Rarity = "Common", Role = "Spins",
 		Blurb = "Whirls round with both claws open. Sideways, of course.",
 		Color = Color3.fromRGB(255, 110, 80), Scale = 0.72,
 		Act = "Whirl", Cooldown = 2.5, Range = 14, Damage = 14, Strike = 50, Blow = "Pounce", Radius = 9,
@@ -389,7 +417,7 @@ local pets: { [string]: Pet } = {
 		Act = "Goo", Cooldown = 4.2, Range = 85, Damage = 15, Strike = 53, Blow = "Pounce", Radius = 9, Seconds = 4, Slow = 0.35,
 	},
 	Tortoise = {
-		Id = "Tortoise", Name = "Sheldon", Rarity = "Uncommon", Role = "Shell slide",
+		Id = "Tortoise", Name = "Sheldon", Tough = true, Rarity = "Uncommon", Role = "Shell slide",
 		Blurb = "Slides through a line of them on his shell. The palm tree comes too.",
 		Color = Color3.fromRGB(240, 180, 90), Scale = 0.76,
 		Act = "Charge", Cooldown = 3.6, Range = 60, Damage = 79, Strike = 61, Blow = "Spin", Radius = 5.5,
@@ -413,7 +441,7 @@ local pets: { [string]: Pet } = {
 		Act = "Bomb", Cooldown = 4, Range = 95, Damage = 133, Strike = 49, Blow = "Smash", Count = 2, Radius = 10,
 	},
 	Elephant = {
-		Id = "Elephant", Name = "Peanut", Rarity = "Rare", Role = "Stampedes",
+		Id = "Elephant", Name = "Peanut", Tough = true, Rarity = "Rare", Role = "Stampedes",
 		Blurb = "Runs right through them. She did not even notice.",
 		Color = Color3.fromRGB(150, 190, 240), Scale = 0.78,
 		Act = "Charge", Cooldown = 4, Range = 65, Damage = 132, Strike = 77, Blow = "Smash", Radius = 6.5,
@@ -444,6 +472,15 @@ pets.Axolotl = {
 	Scrap = 80000, -- a Mythic's 250,000 would make the bundle the cheapest coins there are
 }
 
+-- For playing seven days in a row, and as strong as the Moon Mythic: the user asked for that.
+pets.Whale = {
+	Id = "Whale", Name = "Sunday", Rarity = "Mythic", Role = "Breaches", Flies = true,
+	Blurb = "Takes seven days to arrive. Opens a pool of night sky under a crowd, bursts out of it as big as a house, and lands on them.",
+	Color = Color3.fromRGB(86, 176, 255), Scale = 0.8,
+	Act = "Breach", Cooldown = 5, Range = 110, Damage = 194, Strike = 97, Blow = "Swoop", Count = 2, Radius = 14, Slow = 0.5,
+	Scrap = 80000, -- one a week, for nothing
+}
+
 -- Only the owners of the game have this one, at its highest level, and it cannot be hatched,
 -- won, bought or taken apart. The strongest there is, on purpose.
 pets.Kitsune = {
@@ -454,11 +491,14 @@ pets.Kitsune = {
 	Scrap = 0,
 }
 
+-- A run alone pays about 12,000 coins if you lose on wave 8, 33,000 on wave 15 and 58,000 on
+-- wave 20. So a Forest Egg is a run or two, a Blood Moon Egg an evening, and a Sun Egg a good
+-- while, which the user asked for. Mind the free ones in ShopConfig when these change.
 -- Odds are out of a hundred. Everyone's very first egg is free. No pet is in two eggs, and
 -- every rarity an egg has odds for needs a pet in it.
 local eggs: { [string]: Egg } = {
 	Forest = {
-		Id = "Forest", Name = "Forest Egg", Model = "ForestEgg", Price = 20000, Color = Color3.fromRGB(150, 230, 120),
+		Id = "Forest", Name = "Forest Egg", Model = "ForestEgg", Price = 25000, Color = Color3.fromRGB(150, 230, 120),
 		Odds = { Common = 50, Uncommon = 28, Rare = 16, Epic = 4.8, Legendary = 1, Mythic = 0.2 },
 		Pets = {
 			"Fox", "Penguin", "Bat", "Toadstool", "Frog", "Hedgehog", "Boar", "Beaver", "Squirrel",
@@ -466,7 +506,7 @@ local eggs: { [string]: Egg } = {
 		},
 	},
 	Moon = {
-		Id = "Moon", Name = "Blood Moon Egg", Model = "MoonEgg", Price = 70000, Color = Color3.fromRGB(255, 84, 70),
+		Id = "Moon", Name = "Blood Moon Egg", Model = "MoonEgg", Price = 125000, Color = Color3.fromRGB(255, 84, 70),
 		Odds = { Common = 38.4, Uncommon = 28, Rare = 20, Epic = 10, Legendary = 3, Mythic = 0.6 },
 		Pets = {
 			"Spider", "Rat", "Crow", "Skull", "Imp", "Ghost", "Cat", "Pumpkin", "Mummy",
@@ -474,7 +514,7 @@ local eggs: { [string]: Egg } = {
 		},
 	},
 	Sun = {
-		Id = "Sun", Name = "Sun Egg", Model = "SunEgg", Price = 120000, Color = Color3.fromRGB(255, 196, 70),
+		Id = "Sun", Name = "Sun Egg", Model = "SunEgg", Price = 400000, Color = Color3.fromRGB(255, 196, 70),
 		Odds = { Common = 31, Uncommon = 26, Rare = 22, Epic = 15, Legendary = 5, Mythic = 1 },
 		Pets = {
 			"Gecko", "Cactus", "Crab", "Bee", "Meerkat", "Cobra", "Tortoise", "Monkey", "Sunflower",
@@ -485,10 +525,10 @@ local eggs: { [string]: Egg } = {
 PetConfig.EggOrder = { "Forest", "Moon", "Sun" }
 -- What does not hatch has a page of its own in the pets menu, but is not an egg you can open.
 local special: Egg = {
-	Id = "Special", Name = "Special", Model = "Wheel", Price = 0, Color = Color3.fromRGB(255, 208, 70), Odds = {}, Pets = { "Jackpot", "Axolotl", "Kitsune" },
+	Id = "Special", Name = "Special", Model = "Wheel", Price = 0, Color = Color3.fromRGB(255, 208, 70), Odds = {}, Pets = { "Whale", "Jackpot", "Axolotl", "Kitsune" },
 }
 -- And where to get those.
-PetConfig.From = { Jackpot = "Won on the Lucky Wheel", Axolotl = "Comes with the Starter Bundle" } :: { [string]: string }
+PetConfig.From = { Whale = "Day 7 of the login streak", Jackpot = "Won on the Lucky Wheel", Axolotl = "Comes with the Starter Bundle" } :: { [string]: string }
 PetConfig.PageOrder = { "Forest", "Moon", "Sun", "Special" }
 
 -- Every pet, page by page.
@@ -559,6 +599,33 @@ function PetConfig.HealPower(level: number): number
 	return 1 + PetConfig.HealPerLevel * (level - 1)
 end
 
+local eggOf: { [string]: string } = {}
+for _, id in ipairs(PetConfig.PageOrder) do
+	for _, pet in ipairs((eggs[id] or special).Pets) do
+		eggOf[pet] = id
+	end
+end
+
+--[[ The most health one has at a level, in the first wave. ]]
+function PetConfig.MaxHealth(pet: Pet, level: number): number
+	return PetConfig.Health[eggOf[pet.Id]][pet.Rarity] * (if pet.Tough then PetConfig.Tough else 1) * (1 + PetConfig.HealthPerLevel * (level - 1))
+end
+
+export type State = { Health: number, Back: number? } -- 0 to 1; when it returns, in server time
+
+--[[ How someone's pets are doing, slot by slot, from the PetHealth attribute: "83,-1735.2" is one
+     with 83% left and one that is dead until then. Nothing there means all is well. ]]
+function PetConfig.ReadHealth(text: any): { State }
+	local list = {}
+	if type(text) == "string" then
+		for word in string.gmatch(text, "[^,]+") do
+			local value = tonumber(word) or 100
+			table.insert(list, if value < 0 then { Health = 0, Back = -value } else { Health = value / 100 })
+		end
+	end
+	return list
+end
+
 --[[ What the pets menu says about one at a level, most important first and never more than
      nine. Before the wave and its owner's upgrades, which PetService adds on top. ]]
 function PetConfig.Facts(pet: Pet, level: number): { { Name: string, Value: string } }
@@ -572,7 +639,7 @@ function PetConfig.Facts(pet: Pet, level: number): { { Name: string, Value: stri
 	end
 	local act = pet.Act
 	-- How many times one use of it hurts, if every bit of it lands on the same enemy.
-	local times = if act == "Quills" or act == "Bomb" or act == "Meteor" or act == "Roots" then pet.Count or 1
+	local times = if act == "Quills" or act == "Bomb" or act == "Meteor" or act == "Roots" or act == "Breach" then pet.Count or 1
 		elseif act == "Breath" then PetConfig.BreathTicks
 		elseif act == "Beam" then PetConfig.BeamTicks
 		elseif act == "Whirl" then PetConfig.WhirlTicks
@@ -583,6 +650,7 @@ function PetConfig.Facts(pet: Pet, level: number): { { Name: string, Value: stri
 	if strike + damage > 0 then
 		add("DPS", number(strike / PetConfig.StrikeEvery + damage * times / pet.Cooldown))
 	end
+	add("HEALTH", number(PetConfig.MaxHealth(pet, level)))
 	if act == "Coins" then
 		add("EXTRA COINS", string.format("+%d%%", math.round((PetConfig.CoinShare + PetConfig.CoinShareLevel * (level - 1)) * 100)))
 	end
@@ -622,6 +690,9 @@ function PetConfig.Facts(pet: Pet, level: number): { { Name: string, Value: stri
 	local reach = if act == "Charge" then PetConfig.ChargeFar elseif act == "Whirl" then 0 else pet.Range
 	if reach > 0 then
 		add("REACH", number(reach) .. " studs")
+	end
+	while #facts > 9 do
+		table.remove(facts)
 	end
 	return facts
 end

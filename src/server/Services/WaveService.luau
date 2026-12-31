@@ -13,14 +13,13 @@
 	  Phase         "Waiting" | "Lobby" (see LobbyService) | "Starting" | "Wave" | "Ended"
 	  Wave          current wave
 	  Horde         true on a goblins-only wave, which a boss comes with
-	  Boss          name of the boss on the field, or ""
-	  BossKind      which it is, from EnemyConfig
-	  BossStage     1, 2 or 3
-	  BossHealth    what it has left, 0 to 1
-	  BossAngry     true once it has lost its temper
+	  Boss          name of the boss on the field, or of all that came, or ""
+	  BossBars      each that came, one for each player, as "Alpha:0.42:2:1,MegaSlime:1:1:0":
+	                its kind, what it has left, its stage and whether it has lost its temper
 	  Catapults     how many are on the field
 	  CatapultAsk   Studio only, for testing: set it to true to be sent one
-	  BossAsk       Studio only, for testing: set it to "Alpha", say, to be sent that boss
+	  TeamAsk       Studio only, for testing: scales the run for that many players
+	  BossAsk       Studio only, for testing: set it to "Alpha", say, to be sent that boss, "Alpha:3" for three, or "Any:3" for a mix
 	  Remaining     enemies left, including those still to arrive
 	  CastleHealth / CastleMax
 	  PhaseEndsAt   when the next wave comes regardless, in server time
@@ -39,6 +38,7 @@ local Logger = require(Modules.Logger)
 local RunPhase = require(Modules.RunPhase)
 local WaveConfig = require(Config.WaveConfig)
 
+local BoonService = require(script.Parent.BoonService)
 local CrystalService = require(script.Parent.CrystalService)
 local EnemyService = require(script.Parent.EnemyService)
 local EventService = require(script.Parent.EventService)
@@ -57,7 +57,8 @@ local WaveService = {}
 
 local runState: Folder
 local ward: BasePart
-local castleHealth = WaveConfig.CastleHealth
+local castleMost = WaveConfig.CastleHealth
+local castleHealth = castleMost
 
 local WARD_HEALTHY = Color3.fromRGB(90, 190, 255)
 local WARD_BROKEN = Color3.fromRGB(255, 60, 50)
@@ -67,12 +68,23 @@ local function set(name: string, value: any)
 end
 
 local function setCastle(health: number)
-	castleHealth = math.clamp(health, 0, WaveConfig.CastleHealth)
+	castleHealth = math.clamp(health, 0, castleMost)
 	set("CastleHealth", castleHealth)
 
-	local share = castleHealth / WaveConfig.CastleHealth
+	local share = castleHealth / castleMost
 	ward.Color = WARD_BROKEN:Lerp(WARD_HEALTHY, share)
 	ward.Transparency = if castleHealth <= 0 then 1 else 0.75 - 0.25 * share
+end
+
+--[[ More of it for a bigger team. Someone joining adds theirs, whole; nobody leaving takes any away. ]]
+local function sizeCastle(fresh: boolean)
+	local most = WaveConfig.CastleHealthFor(RunPhase.TeamSize())
+	if fresh or most > castleMost then
+		local more = most - castleMost
+		castleMost = most
+		set("CastleMax", most)
+		setCastle(if fresh then most else castleHealth + more)
+	end
 end
 
 local function buildWard(): BasePart
@@ -131,7 +143,7 @@ local queue: { Arrival } = {}
 local turns: { string } = {}
 local lastBoss: string? = nil
 -- One that is on its way but has not been let onto the road yet.
-local bossDue: { Kind: string, Options: any }? = nil
+local bossDue: { Kind: string, Options: any, Count: number?, Same: boolean? }? = nil
 
 local function nextBoss(): string?
 	if #turns == 0 then
@@ -149,31 +161,62 @@ local function nextBoss(): string?
 	return lastBoss
 end
 
+--[[ Which bosses come together. The first is the one whose turn it is and the others are drawn
+     at random, so there can be two of one kind, but never all the same. ]]
+local function company(first: string, count: number): { string }
+	local kinds = { first }
+	local pool, others = {}, {}
+	for _, kind in ipairs(WaveConfig.Bosses) do
+		if EnemyService.HasBody(kind) then
+			table.insert(pool, kind)
+			if kind ~= first then
+				table.insert(others, kind)
+			end
+		end
+	end
+	for nth = 2, count do
+		local from = if nth == 2 and #others > 0 then others else pool
+		table.insert(kinds, from[random:NextInteger(1, #from)])
+	end
+	return kinds
+end
+
 --[[ Lets the next boss onto the road, unless there is one alive anywhere: on the road
      already, or being fought in its lair. ]]
 local function sendBoss()
 	local due = bossDue
 	if due and not EnemyService.GetBoss() and LairService.MakeWay() then
 		bossDue = nil
-		EnemyService.Spawn(due.Kind, due.Options)
+		-- One each.
+		local places = WaveConfig.BossPlaces[math.clamp(due.Count or RunPhase.TeamSize(), 1, #WaveConfig.BossPlaces)]
+		local rows = places[#places][2]
+		local kinds = if due.Same then table.create(#places, due.Kind) else company(due.Kind, #places)
+		for nth, place in ipairs(places) do
+			local own = table.clone(due.Options)
+			own.S = 2 + (rows - place[2]) * WaveConfig.BossRowGap
+			own.Boss = { Nth = nth, Of = #places, Lane = place[1], Back = place[2] * WaveConfig.BossRowGap, Kinds = kinds }
+			EnemyService.Spawn(kinds[nth], own)
+		end
 	end
 end
 
 local function schedule(wave: number)
-	local ids = WaveConfig.Compose(wave, #RunPhase.Playing(), random)
+	local ids, packed = WaveConfig.Compose(wave, RunPhase.TeamSize(), random)
 	local options = {
-		Health = WaveConfig.HealthMultiplier(wave, #RunPhase.Playing()),
-		Damage = WaveConfig.DamageMultiplier(wave),
+		Health = WaveConfig.HealthMultiplier(wave, RunPhase.TeamSize()),
+		Damage = WaveConfig.DamageMultiplier(wave, RunPhase.TeamSize()),
 		Speed = WaveConfig.SpeedMultiplier,
 		Haste = WaveConfig.HasteMultiplier(wave),
 	}
+	local crowd = table.clone(options)
+	crowd.Health *= packed
 	local now = os.clock()
 	local gap = WaveConfig.WaveSeconds * WaveConfig.SpawnShare / #ids
 	for i, kind in ipairs(ids) do
 		local elite = WaveConfig.RollElite(wave, random)
-		local own: any = options
+		local own: any = crowd
 		if elite then
-			own = table.clone(options)
+			own = table.clone(crowd)
 			own.Elite = elite
 		end
 		table.insert(queue, { Kind = kind, At = now + (i - 1) * gap, Options = own })
@@ -186,18 +229,21 @@ local function schedule(wave: number)
 		sendBoss()
 	end
 	local catapults = WaveConfig.Catapults
-	local most = if #RunPhase.Playing() >= 3 then catapults.MostWithThree else catapults.Most
+	local most = catapults.Most[math.clamp(RunPhase.TeamSize(), 1, #catapults.Most)]
 	if wave >= catapults.From and not WaveConfig.IsHorde(wave) and EnemyService.CountKind("Catapult") < most
 		and (wave == catapults.From or random:NextNumber() < catapults.Chance)
 	then
-		EnemyService.Spawn("Catapult", options)
+		-- Two together for three players or more.
+		for _ = 1, math.min(math.ceil(most / 2), most - EnemyService.CountKind("Catapult")) do
+			EnemyService.Spawn("Catapult", options)
+		end
 	end
 	log:Info("wave %d: %d enemies", wave, #ids)
 end
 
 local function arrive()
 	local now = os.clock()
-	while queue[1] and queue[1].At <= now and EnemyService.CountAlive() < WaveConfig.MaxAlive do
+	while queue[1] and queue[1].At <= now and EnemyService.CountAlive() < WaveConfig.MaxAliveFor(RunPhase.TeamSize()) do
 		local arrival = table.remove(queue, 1) :: Arrival
 		EnemyService.Spawn(arrival.Kind, arrival.Options)
 	end
@@ -223,11 +269,8 @@ end
 
 local function showBoss()
 	local boss = EnemyService.BossShowing()
-	set("BossHealth", if boss then boss.Health else 0)
-	set("BossAngry", boss ~= nil and boss.Angry)
-	set("BossKind", if boss then boss.Kind else "")
+	set("BossBars", if boss then table.concat(boss.Bars, ",") else "")
 	set("Boss", if boss then boss.Name else "")
-	set("BossStage", if boss then boss.Stage else 1)
 	set("Catapults", EnemyService.CountKind("Catapult"))
 end
 
@@ -241,10 +284,11 @@ local function runOnce()
 	set("Wave", 1)
 	set("Horde", false)
 	set("Remaining", 0)
-	setCastle(WaveConfig.CastleHealth)
+	sizeCastle(true)
 	if not LobbyService.Wait(set) then
 		return
 	end
+	sizeCastle(true)
 	StatsService.StartRun()
 	set("Phase", "Starting")
 	if not wait(WaveConfig.FirstDelay) then
@@ -267,8 +311,9 @@ local function runOnce()
 		local wiped = wave > 0 and #queue == 0 and EnemyService.CountAlive() == 0
 		if wave == 0 or wiped or os.clock() >= endsAt then
 			if wiped then
-				setCastle(castleHealth + WaveConfig.CastleHealth * WaveConfig.CastleRepair)
+				setCastle(castleHealth + castleMost * WaveConfig.CastleRepair)
 			end
+			sizeCastle(false)
 			if wave > 0 then
 				QuestService.CountAll("Waves")
 			end
@@ -295,21 +340,25 @@ local function runOnce()
 		if RunService:IsStudio() and runState:GetAttribute("CatapultAsk") then
 			set("CatapultAsk", nil)
 			EnemyService.Spawn("Catapult", {
-				Health = WaveConfig.HealthMultiplier(wave, #RunPhase.Playing()),
-				Damage = WaveConfig.DamageMultiplier(wave), Speed = WaveConfig.SpeedMultiplier,
+				Health = WaveConfig.HealthMultiplier(wave, RunPhase.TeamSize()),
+				Damage = WaveConfig.DamageMultiplier(wave, RunPhase.TeamSize()), Speed = WaveConfig.SpeedMultiplier,
 			})
 		end
 		local asked = RunService:IsStudio() and runState:GetAttribute("BossAsk")
 		if asked then
 			set("BossAsk", nil)
+			local name, many = string.match(tostring(asked), "^(%a+):?(%d*)$")
+			local any = name == "Any"
+			asked = if any then nextBoss() else name
 			if table.find(WaveConfig.Bosses, asked) and EnemyService.HasBody(asked) then
 				local boss = EnemyService.GetBoss()
-				if boss then
+				while boss do
 					EnemyService.Discard(boss)
+					boss = EnemyService.GetBoss()
 				end
-				bossDue = { Kind = asked, Options = {
-					Health = WaveConfig.HealthMultiplier(wave, #RunPhase.Playing()),
-					Damage = WaveConfig.DamageMultiplier(wave), Speed = WaveConfig.SpeedMultiplier,
+				bossDue = { Kind = asked, Count = tonumber(many), Same = not any, Options = {
+					Health = WaveConfig.HealthMultiplier(wave, RunPhase.TeamSize()),
+					Damage = WaveConfig.DamageMultiplier(wave, RunPhase.TeamSize()), Speed = WaveConfig.SpeedMultiplier,
 				} }
 			else
 				log:Warn("no boss called %s, or its body is not in ServerStorage.EnemyModels", tostring(asked))
@@ -353,30 +402,33 @@ function WaveService.Start()
 	set("Wave", 1)
 	set("Remaining", 0)
 	set("PhaseEndsAt", 0)
-	set("CastleMax", WaveConfig.CastleHealth)
+	set("CastleMax", castleMost)
 	set("Level", 1)
 	set("Experience", 0)
 	set("ExperienceNeeded", WaveConfig.ExperienceFor(1, 1))
-	setCastle(WaveConfig.CastleHealth)
+	setCastle(castleMost)
 	runState.Parent = ReplicatedStorage
 
 	EnemyService.SetSiegeHandler(function(damage)
 		if runState:GetAttribute("Phase") == "Wave" then
-			setCastle(castleHealth - damage * WaveConfig.SiegeDamage * (1 - relief()))
+			setCastle(castleHealth - damage * WaveConfig.SiegeShare(RunPhase.TeamSize()) * (1 - relief()))
 		end
 	end)
 
 	EnemyService.EnemyKilled:Connect(function(_, definition)
 		if definition.IsBoss and runState:GetAttribute("Phase") == "Wave" and castleHealth > 0 then
-			setCastle(castleHealth + WaveConfig.CastleHealth * WaveConfig.BossRepair)
+			-- For all of them together.
+			setCastle(castleHealth + castleMost * WaveConfig.BossRepair / math.max(RunPhase.TeamSize(), 1))
 		end
 	end)
 
-	EventService.SetRepair(function(share)
-		if runState:GetAttribute("Phase") == "Wave" then
-			setCastle(castleHealth + WaveConfig.CastleHealth * share)
+	local function mend(share: number)
+		if runState:GetAttribute("Phase") == "Wave" and castleHealth > 0 then
+			setCastle(castleHealth + castleMost * share)
 		end
-	end)
+	end
+	EventService.SetRepair(mend)
+	BoonService.SetRepair(mend)
 
 	task.spawn(function()
 		local first = true

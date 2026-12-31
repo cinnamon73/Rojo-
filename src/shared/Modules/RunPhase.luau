@@ -10,6 +10,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local RunPhase = {}
 
@@ -30,6 +31,12 @@ function RunPhase.Playing(): { Player }
 		end
 	end
 	return list
+end
+
+--[[ How many the run is scaled for. In Studio, TeamAsk on RunState stands in for more people. ]]
+function RunPhase.TeamSize(): number
+	local asked = if RunService:IsStudio() then ReplicatedStorage:FindFirstChild("RunState") else nil
+	return asked and tonumber(asked:GetAttribute("TeamAsk")) or #RunPhase.Playing()
 end
 
 --[[ Calls back when it changes for this player, and not when it only does for others. ]]

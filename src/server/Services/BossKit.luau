@@ -123,10 +123,30 @@ function BossKit.Find(prey: { Prey }, player: Player?): Prey?
 	return nil
 end
 
+-- Pets are not worth a boss's time while a player is this close, or when they are further off than this.
+local BOTHERS = 40
+
+--[[ Who a boss picks its next target from. Its blows still hit any pet in the way. ]]
+function BossKit.Worth(enemy: any, prey: { Prey }): { Prey }
+	local players, all = {}, {}
+	local near = false
+	for _, p in ipairs(prey) do
+		local gap = (p.Position - BossKit.Here(enemy)).Magnitude
+		if not (p :: any).Pet then
+			near = near or gap <= BOTHERS
+			table.insert(players, p)
+			table.insert(all, p)
+		elseif gap <= BOTHERS then
+			table.insert(all, p)
+		end
+	end
+	return if near then players else all
+end
+
 --[[ Whoever is nearest, and how far off across the ground. ]]
 function BossKit.Nearest(enemy: any, prey: { Prey }): (Prey?, number)
 	local best: Prey?, gap = nil, math.huge
-	for _, p in ipairs(prey) do
+	for _, p in ipairs(BossKit.Worth(enemy, prey)) do
 		local dx, dz = p.Position.X - enemy.X, p.Position.Z - enemy.Z
 		local away = math.sqrt(dx * dx + dz * dz)
 		if away < gap then
@@ -139,7 +159,7 @@ end
 --[[ Someone at random within reach, so a whole team is kept busy. ]]
 function BossKit.Anyone(enemy: any, prey: { Prey }, range: number): Prey?
 	local near = {}
-	for _, p in ipairs(prey) do
+	for _, p in ipairs(BossKit.Worth(enemy, prey)) do
 		if (p.Position - BossKit.Here(enemy)).Magnitude <= range then
 			table.insert(near, p)
 		end
@@ -178,7 +198,7 @@ end
 
 --[[ On down the middle of the road. True once it is at the gate. ]]
 function BossKit.March(enemy: any, reach: number, now: number, dt: number, tools: Tools): boolean
-	local left = tools.RoadLength(enemy) - reach - enemy.S
+	local left = tools.RoadLength(enemy) - reach - (enemy.Back or 0) - enemy.S
 	if left <= 0 and enemy.State ~= "Return" then
 		enemy.State = "Siege"
 		local out = WaveConfig.WardFacing
@@ -186,12 +206,12 @@ function BossKit.March(enemy: any, reach: number, now: number, dt: number, tools
 		return true
 	end
 	if enemy.State == "Return" then
-		local x, z = tools.Lane(enemy, enemy.S, 0)
+		local x, z = tools.Lane(enemy, enemy.S, enemy.Side or 0)
 		tools.Walk(enemy, x, z, now, dt)
 		return false
 	end
 	enemy.State = "March"
-	local x, z = tools.Lane(enemy, enemy.S + 6, 0)
+	local x, z = tools.Lane(enemy, enemy.S + 6, enemy.Side or 0)
 	local dx, dz = x - enemy.X, z - enemy.Z
 	local distance = math.sqrt(dx * dx + dz * dz)
 	if distance > 0.3 then

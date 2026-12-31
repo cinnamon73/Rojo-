@@ -966,6 +966,64 @@ def Axolotl():
     for s in (-1, 1): star(T((s * .2, -1.6, 1.06)) @ R(0, 0, s * -82), .15, GOLD_L, WHITE, .06)
 
 
+def Whale():
+    """For seven days in a row. A sleepy sky whale in a nightcap, with a little castle on its back and a star for each day."""
+    B, BL, BD, C, CL, CD = rgb(34, 92, 190), rgb(86, 176, 250), rgb(20, 46, 122), rgb(255, 226, 190), rgb(255, 246, 226), rgb(244, 200, 164)
+    ST, STL, ROOF, ROOFL, TURF, TURFL, WIN = rgb(168, 164, 196), rgb(222, 218, 240), rgb(226, 70, 96), rgb(255, 136, 130), rgb(66, 158, 78), rgb(150, 226, 108), rgb(255, 226, 110)
+    g.BRIGHT.add(WIN); ring = lambda z, r, n=8: [(math.cos(math.tau * (i + .5) / n) * r, math.sin(math.tau * (i + .5) / n) * r, z) for i in range(n)]
+    def tube(rows, col, top, n=14, bev=.05):
+        # (y, z, half width, half height), nose first
+        for a, b in zip(rows, rows[1:]): hull([(math.cos(math.tau * (i + .5) / n) * w, y, z + math.sin(math.tau * (i + .5) / n) * h) for y, z, w, h in (a, b) for i in range(n)], col, bev, None, top)
+    on("Body"); tube(((2.02, 1.72, .7, .62), (1.72, 1.74, 1.18, 1.06), (1.0, 1.76, 1.5, 1.34), (.1, 1.76, 1.52, 1.34), (-.8, 1.74, 1.22, 1.08), (-1.5, 1.72, .8, .72)), B, BL)
+    # The pale chin and belly, with folds along it.
+    tube(((2.1, 1.3, .74, .44), (1.76, 1.2, 1.16, .66), (1.0, 1.08, 1.4, .8), (.1, 1.06, 1.36, .78), (-.8, 1.22, 1.0, .62), (-1.4, 1.42, .5, .36)), C, CL)
+    for x in (-.84, -.5, -.17, .17, .5, .84):
+        k = 1 - abs(x) * .3; pts = [(1.74, .56 + (1 - k) * .6), (1.0, .27 + (1 - k) * .72), (.1, .27 + (1 - k) * .76), (-.6, .52 + (1 - k) * .7)]
+        for (a, h), (b, l) in zip(pts, pts[1:]): hull([(x + e, y, z + f) for y, z in ((a, h), (b, l)) for e in (-.045, .045) for f in (-.03, .12)], CD, .012)
+    # Half asleep, and happy about it.
+    for s in (-1, 1):
+        m = T((s * .98, 1.8, 1.96)) @ R(0, 0, -s * 40); oval(m, .35, .4, -.3, .05, INK); oval(m, .29, .34, -.05, .07, CYAN); oval(m @ T((0, 0, -.04)), .17, .22, -.03, .095, INK, 8, .006); oval(m @ T((-.1, 0, -.01)), .1, .1, 0, .12, WHITE, 6, 0); oval(m @ T((.1, 0, -.17)), .05, .05, 0, .12, WHITE, 6, 0)
+        hull([(math.cos(q) * .42, y, .09 + math.sin(q) * .38) for q in [math.pi * i / 7 for i in range(8)] for y in (-.3, .13)], B, .03, m, BL)
+        hull([(x, y, z) for x, z in ((-.42, .06), (.42, .06), (.4, .13), (-.4, .13)) for y in (.05, .17)], BD, .015, m)
+        oval(T((s * 1.3, 1.46, 1.46)) @ R(0, 0, -s * 58), .2, .13, -.12, .1, PINK, 8, .02)
+        pts = [(0, 2.16, 1.5), (s * .36, 2.16, 1.44), (s * .7, 2.14, 1.48), (s * 1.04, 1.86, 1.6), (s * 1.2, 1.74, 1.76)]
+        for a, b in zip(pts, pts[1:]): bar(a, b, .09, .1, BD, .02)
+        # Seven gold stars down each side, on a chain, the last the biggest.
+        for i in range(7):
+            y = 1.02 - i * .36; w = 1.53 - max(0, -.1 - y) ** 1.35 * .56; r = .13 + .014 * i
+            star(T((s * (w + .01), y, 1.74 + .1 * math.sin(i * 1.05))) @ R(0, 0, -s * (90 - max(0, -y) * 16)), r * 1.25, GOLD_L if i < 6 else HOTTER, WHITE, .07)
+    # The island on its back.
+    hull([(math.cos(math.tau * i / 11) * 1.06 * k, -.22 + math.sin(math.tau * i / 11) * 1.12 * k, z) for z, k in ((2.72, .82), (3.0, .96), (3.16, 1), (3.24, .9)) for i in range(11)], TURF, .06, None, TURFL)
+    for q in range(9): a = math.tau * q / 9 + .2; blob((math.cos(a) * 1.0, -.22 + math.sin(a) * 1.06, 3.02), (.2, .2, .15), STL if q % 3 else TURFL, None, None, 6, .03)
+    def tower(x, y, r, z0, z1, h, n=8):
+        hull(ring(0, r * 1.12, n) + ring(z1 - z0, r, n), ST, .03, T((x, y, z0)), STL); hull(ring(0, r * 1.02, n) + ring(.16, r * 1.24, n), STL, .02, T((x, y, z1 - .1)), WHITE)
+        hull(ring(0, r * 1.34, n) + [(0, 0, h)], ROOF, .02, T((x, y, z1 + .06)), ROOFL); blob((x, y, z1 + .06 + h), (.06, .06, .07), GOLD_L, WHITE, None, 6, .01)
+        for a in (0, 90, 180, 270): m = T((x, y, z0 + (z1 - z0) * .66)) @ R(0, 0, a); hull([(e, f, z) for e, z in ((-.07, -.11), (.07, -.11), (.07, .06), (0, .14), (-.07, .06)) for f in (r * .8, r * 1.06)], WIN, .008, m, WHITE)
+    tower(0, -.42, .38, 3.1, 4.3, .92, 10); tower(-.58, .06, .25, 3.1, 3.72, .6); tower(.6, -.1, .23, 3.1, 3.92, .6); tower(.34, -.98, .2, 3.1, 3.66, .5); tower(-.46, -.9, .22, 3.1, 3.84, .54)
+    box((0, .12, 3.3), (.9, .3, .44), ST, .03, (0, 0, 0), STL)
+    for x in (-.32, 0, .32): box((x, .12, 3.57), (.17, .32, .15), STL, .02)
+    hull([(e, y, 3.12 + z) for e, z in ((-.14, 0), (.14, 0), (.14, .2), (0, .33), (-.14, .2)) for y in (.2, .31)], rgb(112, 62, 40), .01)
+    # The clock on the keep, and its flag.
+    oval(T((0, .0, 3.98)), .21, .21, -.09, .03, GOLD, 10, .01); oval(T((0, .0, 3.98)), .16, .16, -.05, .05, WHITE, 10, .006); box((0, .055, 4.03), (.03, .02, .12), INK, .004); box((.04, .055, 3.98), (.09, .02, .03), INK, .004)
+    bar((0, -.42, 5.1), (0, -.42, 5.72), .05, .05, GOLD, .008); hull([(x, y, z) for x, z in ((.02, 5.68), (.02, 5.38), (.5, 5.53)) for y in (-.45, -.39)], HOTTER, .008, None, WHITE)
+    for x, y, h in ((-.8, -.48, .5), (.84, -.62, .44), (.8, .32, .4)): cone((x, y, 3.18), (x, y, 3.18 + h), .19, rgb(36, 118, 72), rgb(112, 206, 104), 6, .05, .02); cone((x, y, 3.34), (x, y, 3.3 + h * 1.2), .14, rgb(46, 138, 80), rgb(140, 226, 116), 6, .05, .015)
+    # The nightcap, slipping off over one eye.
+    m = T((.1, 1.2, 2.88)) @ R(-24, 12, 0); hull(ring(-.1, .74, 12) + ring(.16, .74, 12), CL, .08, m, WHITE); V1, V2 = rgb(124, 66, 220), rgb(190, 130, 255)
+    hull(ring(.1, .64, 12) + [(p[0] * .7 + .16, p[1] * .7, p[2]) for p in ring(.62, .6, 12)], V1, .04, m, V2); a, b, c = m @ V((.18, 0, .5)), m @ V((.74, .16, .92)), m @ V((1.3, .3, .5))
+    cone(tuple(a), tuple(b), .44, V1, V2, 9, .58, .03); cone(tuple(b + (a - b) * .1), tuple(c), .27, V1, V2, 8, .42, .03); blob(tuple(c), (.2, .2, .2), HOTTER, WHITE, None, 8, .04)
+    star(m @ T((-.2, .56, .36)) @ R(-24, 0, 0), .17, GOLD_L, WHITE, .06); star(m @ T((.34, .46, .54)) @ R(-24, 0, -20), .12, GOLD_L, WHITE, .06)
+    # Fins, like slow wings.
+    for s, k in ((-1, "WingL"), (1, "WingR")):
+        on(k, (s * 1.22, .62, 1.2)); pts = ((1.1, .98, 1.26, .16, .52), (1.72, .74, 1.12, .13, .6), (2.36, .3, .94, .09, .48), (2.78, -.16, .82, .04, .16))
+        for a, b in zip(pts, pts[1:]): hull([(s * x, y + q * w, z + e * t) for x, y, z, t, w in (a, b) for q, e in ((1, 0), (.4, 1), (-.7, .7), (-1, 0), (-.5, -.8), (.5, -.9))], B, .03, None, BL)
+        for x, y, z in ((1.7, .94, 1.2), (2.2, .62, 1.06)): blob((s * x, y, z), (.13, .13, .08), CL, WHITE, None, 6, .02)
+    on("Tail", (0, -1.3, 1.72)); tube(((-1.2, 1.72, .92, .84), (-1.75, 1.8, .6, .54), (-2.25, 2.04, .36, .32), (-2.66, 2.42, .24, .2)), B, BL, 12)
+    for s in (-1, 1):
+        pts = ((0, -2.6, 2.44, .34, .13), (.52, -2.86, 2.72, .42, .11), (1.06, -3.02, 2.92, .32, .08), (1.46, -3.34, 2.9, .06, .03))
+        for a, b in zip(pts, pts[1:]): hull([(s * x, y + q * w, z + e * t) for x, y, z, w, t in (a, b) for q, e in ((1, 0), (0, 1), (-1, 0), (0, -1))], B, .03, None, BL)
+        star(T((s * .72, -2.86, 2.95)) @ R(-78, 0, 0), .15, GOLD_L, WHITE, .06)
+
+
 def Kitsune():
     """Only for the two owners. A nine-tailed king made of moonlight and gold, a flame on every tail."""
     W, WL, V1, V2, V3, IN = rgb(226, 222, 250), WHITE, rgb(122, 58, 226), rgb(186, 104, 255), rgb(255, 110, 214), rgb(52, 32, 112)
@@ -1023,7 +1081,7 @@ def Kitsune():
 
 ALL = (Fox, Penguin, Bat, Toadstool, Owl, Gloop, Piglet, Yeti, Golem, Dragon, Phoenix, Moon, Rooster, Lion, Sun, Hedgehog, Stag, Ghost, Scarab,
        Frog, Boar, Beaver, Squirrel, Bear, Treant, Spider, Rat, Crow, Skull, Imp, Cat, Pumpkin, Mummy, Gargoyle, Werewolf, Cerberus,
-       Gecko, Cactus, Crab, Bee, Meerkat, Cobra, Tortoise, Monkey, Sunflower, Camel, Elephant, Griffin, Jackpot, Axolotl, Kitsune, ForestEgg, MoonEgg, SunEgg)
+       Gecko, Cactus, Crab, Bee, Meerkat, Cobra, Tortoise, Monkey, Sunflower, Camel, Elephant, Griffin, Jackpot, Axolotl, Whale, Kitsune, ForestEgg, MoonEgg, SunEgg)
 
 
 def pack(data, path):

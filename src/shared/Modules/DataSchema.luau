@@ -105,6 +105,7 @@ DataSchema.Default = {
 		Play = { Day = 0, Seconds = 0, Taken = {} },
 		SpunAt = 0,
 		Bundle = false,
+		Login = { Day = 0, Streak = 0, Owed = 0 }, -- the last day played, how far the streak is, and how many of its last presents are unopened
 	},
 
 	-- Trails and auras, by ShopConfig id. Equipped has at most one of each kind.

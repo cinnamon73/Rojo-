@@ -17,7 +17,9 @@ local Kit = require(script.Parent.StoreKit)
 
 local CoinShopController = {}
 
-local WIDE, TALL, EDGE, GAP = 1200, 812, 28, 10
+local WIDE, TALL, EDGE, GAP = 1340, 960, 28, 10
+local HEALTH_AT = 534 -- where the health potions start; what is under them starts this much lower
+local HEALTH_TALL = 148
 local MINT = Color3.fromRGB(120, 226, 160)
 
 local window: Kit.Window
@@ -129,7 +131,9 @@ local function draw()
 		local item = ShopConfig.Items[id]
 		local have = (shop.Items[id] or 0) + (if shop.Ready[id] then 1 else 0)
 		card.Set({
-			Title = item.Name, Blurb = item.Blurb, Note = if have > 0 then "You have " .. have else nil,
+			-- No room over the picture of a health potion for how many there are.
+			Title = item.Name, Blurb = if item.Kind == "Heal" then "Heals " .. math.floor(item.Heal :: number * 100) .. "%" .. (if have > 0 then ", you have " .. have else "") else item.Blurb,
+			Note = if have > 0 and item.Kind ~= "Heal" then "You have " .. have else nil,
 			Button = Kit.Comma(item.Price :: number), Dull = coins < item.Price :: number, Also = robux(id),
 		})
 	end
@@ -181,14 +185,24 @@ local function build()
 		end)
 	end
 
-	Kit.Heading(window.Body, "TRAILS AND AURAS", 534, Color3.fromRGB(190, 120, 255))
-	Kit.Text("Yours for good. Trails follow your pets too.", window.Body, UDim2.fromOffset(500, 20), UDim2.fromOffset(238, 536), 14, { TextColor3 = Theme.Color.TextMuted })
+	Kit.Heading(window.Body, "HEALTH POTIONS", HEALTH_AT, Color3.fromRGB(240, 60, 80))
+	Kit.Text("Press Q, E, Z or X in a run to drink one.", window.Body, UDim2.fromOffset(500, 20), UDim2.fromOffset(212, HEALTH_AT + 2), 14, { TextColor3 = Theme.Color.TextMuted })
+	wide = (WIDE - EDGE * 2 - GAP * (#ShopConfig.Potions - 1)) / #ShopConfig.Potions
+	for index, id in ipairs(ShopConfig.Potions) do
+		local item = ShopConfig.Items[id]
+		items[id] = Kit.Card(window.Body, { Name = id, X = EDGE + (index - 1) * (wide + GAP), Y = HEALTH_AT + 30, Wide = wide, Tall = 108, Flat = true, Picture = 88, Model = item.Model, Color = item.Color, Also = payRobux(id) }, function()
+			Kit.Ask("Buy", id)
+		end)
+	end
+
+	Kit.Heading(window.Body, "TRAILS AND AURAS", 534 + HEALTH_TALL, Color3.fromRGB(190, 120, 255))
+	Kit.Text("Yours for good. Trails follow your pets too.", window.Body, UDim2.fromOffset(500, 20), UDim2.fromOffset(238, 536 + HEALTH_TALL), 14, { TextColor3 = Theme.Color.TextMuted })
 	local across = #ShopConfig.CosmeticOrder / 2
 	wide = (WIDE - EDGE * 2 - GAP * (across - 1)) / across
 	for index, id in ipairs(ShopConfig.CosmeticOrder) do
 		local look = ShopConfig.Cosmetics[id]
 		looks[id] = Kit.Card(window.Body, {
-			Name = id, X = EDGE + (index - 1) % across * (wide + GAP), Y = 564 + (index - 1) // across * 119, Wide = wide, Tall = 110, Flat = true, Small = true, Picture = 58,
+			Name = id, X = EDGE + (index - 1) % across * (wide + GAP), Y = 564 + HEALTH_TALL + (index - 1) // across * 119, Wide = wide, Tall = 110, Flat = true, Small = true, Picture = 58,
 			Swatch = swatch(look), Color = color(id), Also = payRobux(id),
 		}, function()
 			local mine = if look.Pass then Kit.Has(look.Pass) else Kit.Looks().Owned[id]

@@ -15,7 +15,11 @@ local Kit = require(script.Parent.StoreKit)
 
 local GiftsController = {}
 
-local WIDE, TALL, EDGE, GAP = 1080, 372, 28, 10
+local ACROSS, EDGE, GAP = 5, 28, 14
+local CARD, HIGH, TOP = 282, 128, 92 -- a card, and where the first row starts
+local WIDE = EDGE * 2 + ACROSS * CARD + (ACROSS - 1) * GAP
+local ROW = HIGH + 9 + GAP + 6 -- with its bar
+local TALL = TOP + math.ceil(#ShopConfig.Playtime / ACROSS) * ROW + 10
 local VIOLET = Color3.fromRGB(186, 112, 255)
 
 
@@ -31,6 +35,17 @@ local heardAt = os.clock() -- when the server last said how long you have played
 
 local function played(): number
 	return Kit.Shop().Play.Seconds + os.clock() - heardAt
+end
+
+--[[ "45 minutes", "2 hours" or "1 h 15 min". ]]
+local function long(minutes: number): string
+	local hours, rest = minutes // 60, minutes % 60
+	if hours == 0 then
+		return rest .. " minutes"
+	elseif rest > 0 then
+		return hours .. " h " .. rest .. " min"
+	end
+	return hours .. (if hours == 1 then " hour" else " hours")
 end
 
 local function waiting(): number
@@ -50,7 +65,7 @@ local function drawGifts()
 		local left = step.Minutes * 60 - seconds
 		local gone = taken[tostring(index)] == true
 		cards[index].Card.Set({
-			Title = name, Blurb = if gone then "Back again tomorrow." else step.Minutes .. " minutes played today", Dark = gone,
+			Title = string.gsub(name, "Free ", ""), Blurb = if gone then "Back again tomorrow." else long(step.Minutes) .. " played", Dark = gone,
 			Button = if gone then "OPENED" elseif left > 0 then Kit.Clock(left) else "OPEN", Dull = gone or left > 0, ButtonColor = Theme.Color.Positive,
 			Tag = if not gone and left <= 0 then "READY" else nil,
 		})
@@ -63,18 +78,17 @@ end
 
 local function buildGifts()
 	gifts = Kit.Window("Gifts", "FREE GIFTS", WIDE, TALL, VIOLET, drawGifts)
-	local many = #ShopConfig.Playtime
-	local wide = (WIDE - EDGE * 2 - GAP * (many - 1)) / many
 	for index, step in ipairs(ShopConfig.Playtime) do
 		local model, name, color = Kit.Reward(step.Reward)
-		local card = Kit.Card(gifts.Body, { Name = "Gift" .. index, X = EDGE + (index - 1) * (wide + GAP), Y = 92, Wide = wide, Tall = 238, Picture = 92, Model = model, Color = color }, function()
+		local x, y = EDGE + (index - 1) % ACROSS * (CARD + GAP), TOP + (index - 1) // ACROSS * ROW
+		local card = Kit.Card(gifts.Body, { Name = "Gift" .. index, X = x, Y = y, Wide = CARD, Tall = HIGH, Flat = true, Picture = 84, Model = model, Color = color }, function()
 			local answer = Kit.Ask("Claim", index)
 			if answer.Success then
 				Kit.Sound("LevelUp", 1.2)
 				Kit.Toast("You got " .. name .. "!", color)
 			end
 		end)
-		local bar = Create.new("Frame", { Name = "Bar", Size = UDim2.fromOffset(wide, 9), Position = UDim2.fromOffset(EDGE + (index - 1) * (wide + GAP), 342), BackgroundColor3 = Theme.Color.PanelRaised, BorderSizePixel = 0, Parent = gifts.Body }, { Create.Corner(UDim.new(1, 0)) })
+		local bar = Create.new("Frame", { Name = "Bar", Size = UDim2.fromOffset(CARD, 8), Position = UDim2.fromOffset(x, y + HIGH + 6), BackgroundColor3 = Theme.Color.PanelRaised, BorderSizePixel = 0, Parent = gifts.Body }, { Create.Corner(UDim.new(1, 0)) })
 		cards[index] = { Card = card, Fill = Create.new("Frame", { Name = "Fill", BackgroundColor3 = color, BorderSizePixel = 0, Parent = bar }, { Create.Corner(UDim.new(1, 0)) }) :: Frame }
 	end
 	Kit.Icon("Gifts", Enum.KeyCode.G, "Gift", 1, VIOLET, gifts, function()

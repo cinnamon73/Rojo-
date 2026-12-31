@@ -1,7 +1,7 @@
 --!strict
 --[[
 	CosmeticController — the trails and auras people wear, the OWNER and VIP tags, and the
-	flash when a Second Wind saves someone. What anyone wears is the Trail and Aura attributes
+	flash when an Undying Heart saves someone. What anyone wears is the Trail and Aura attributes
 	on their Player, set by ShopService. PetController gives the trail to their pets.
 ]]
 

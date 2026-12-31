@@ -24,6 +24,7 @@ local Modules = ReplicatedStorage:WaitForChild("Modules")
 local RunPhase = require(Modules.RunPhase)
 local Config = ReplicatedStorage:WaitForChild("Config")
 
+local BoonConfig = require(Config.BoonConfig)
 local ElementConfig = require(Config.ElementConfig)
 local GunConfig = require(Config.GunConfig)
 local Remotes = require(Modules.Remotes)
@@ -249,7 +250,7 @@ local function shoot(slot: number, gun: Gun, shot: any, aim: CFrame)
 	end
 	table.insert(pending, { slot, hits, ends })
 
-	if not client.Stats.FreeAmmo and not config.Endless then
+	if not client.Stats.FreeAmmo and not config.Endless and not BoonConfig.On("EndlessPowder") then
 		gun.Ammo -= 1
 	end
 	gun.Bloom = math.min(gun.Bloom + config.Bloom, 5)
@@ -286,7 +287,7 @@ end
 local function step(dt: number)
 	local now = os.clock()
 	local camera = Workspace.CurrentCamera
-	local firing = (triggerHeld or automatic and not resting()) and alive() and camera ~= nil and not CameraController.IsFree()
+	local firing = (triggerHeld or automatic and not resting()) and alive() and camera ~= nil and not CameraController.IsFree() and not ViewModelController.IsStowed()
 	if firing then
 		ignoreBodies()
 	end
@@ -385,6 +386,11 @@ function GunController.Start(clientState: any)
 
 	DamageNumbers.Start()
 
+	ReplicatedStorage:WaitForChild("RunState"):GetAttributeChangedSignal("Boon_EndlessPowder"):Connect(function()
+		if BoonConfig.On("EndlessPowder") then
+			GunController.Refill()
+		end
+	end)
 	client.LoadoutChanged:Connect(onLoadout)
 	onLoadout()
 

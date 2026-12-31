@@ -39,21 +39,26 @@ local downs: { [Player]: Down } = {}
 -- Just picked up, so not to be knocked straight down again.
 local safeUntil: { [Player]: number } = {}
 
-local savers: { { Ask: (Player) -> boolean, Health: number } } = {}
+local savers: { { Ask: (Player) -> boolean, Health: number, Safe: number } } = {}
 
 --[[ Asked when a blow would kill, one after another. True means they live, with this share
-     of their health. ]]
-function HurtService.AddSaver(ask: (Player) -> boolean, health: number)
-	table.insert(savers, { Ask = ask, Health = health })
+     of their health, and nothing hurts them for `safe` seconds. ]]
+function HurtService.AddSaver(ask: (Player) -> boolean, health: number, safe: number?)
+	table.insert(savers, { Ask = ask, Health = health, Safe = safe or config.SafeSeconds })
 end
 
-local function saved(player: Player): number?
+local function saved(player: Player): (number?, number)
 	for _, saver in ipairs(savers) do
 		if saver.Ask(player) then
-			return saver.Health
+			return saver.Health, saver.Safe
 		end
 	end
-	return nil
+	return nil, 0
+end
+
+--[[ Nothing hurts them for this long. ]]
+function HurtService.Protect(player: Player, seconds: number)
+	safeUntil[player] = math.max(safeUntil[player] or 0, os.clock() + seconds)
 end
 
 function HurtService.IsDown(player: Player): boolean
@@ -114,10 +119,13 @@ function HurtService.Hurt(prey: Prey, amount: number, from: Vector3)
 		return
 	end
 	local share = amount / math.max(humanoid.MaxHealth, 1)
-	local lives = if amount >= humanoid.Health then saved(player) else nil
+	local lives: number?, safe = nil, 0
+	if amount >= humanoid.Health then
+		lives, safe = saved(player)
+	end
 	if lives then
 		humanoid.Health = humanoid.MaxHealth * lives
-		safeUntil[player] = os.clock() + config.SafeSeconds
+		safeUntil[player] = os.clock() + safe
 	elseif amount >= humanoid.Health and friendStanding(player) then
 		putDown(player, humanoid)
 	else

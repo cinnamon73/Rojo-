@@ -42,6 +42,7 @@ local ShopService = require(Services.ShopService)
 local PowerService = require(Services.PowerService)
 local WaveService = require(Services.WaveService)
 local LairService = require(Services.LairService)
+local BoonService = require(Services.BoonService)
 local EventService = require(Services.EventService)
 local StatsService = require(Services.StatsService)
 local LeaderboardService = require(Services.LeaderboardService)
@@ -111,11 +112,12 @@ local function main()
 	WaveService.Start()
 	LairService.Start() -- after WaveService, which makes RunState
 	EventService.Start() -- and this
+	BoonService.Start() -- and this
 	PassService.Start() -- and this
 	BoostService.Start() -- and this
 	PetService.Start() -- and this
 	QuestService.Start()
-	ShopService.Start() -- after PetService, so a Phoenix saves you before a Second Wind is spent
+	ShopService.Start() -- after PetService, so a Phoenix saves you before an Undying Heart is spent
 	MapService.Start() -- after WaveService, which makes RunState
 
 	-- 6. Answer any declared-but-unimplemented RemoteFunction so clients get a

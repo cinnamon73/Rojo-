@@ -51,6 +51,7 @@ local GunController = require(script.Parent.GunController)
 local LairController = require(script.Parent.LairController)
 local MovementController = require(script.Parent.MovementController)
 local StoreKit = require(script.Parent.StoreKit)
+local PotionController = require(script.Parent.PotionController)
 local ViewModelController = require(script.Parent.ViewModelController)
 
 local player = Players.LocalPlayer
@@ -168,6 +169,15 @@ local function build()
 	ui.bossName = Worn.Line("Name", boss, UDim2.new(1, 0, 0, 38), UDim2.new(), 34, { TextXAlignment = CENTRE })
 	local bossBar
 	bossBar, ui.bossFill = Worn.Bar("Bar", boss, 480, 11, UDim2.fromOffset(0, 44), LOOK.Boss)
+	ui.bossBar = bossBar
+	-- One each instead, when several came.
+	ui.bossMany = {}
+	for i = 1, 4 do
+		local bar, fill = Worn.Bar("Bar" .. i, boss, 480, 11, UDim2.fromOffset(0, 44), LOOK.Boss)
+		bar.Visible = false
+		local name = Worn.Line("Name", bar, UDim2.new(1, 60, 0, 26), UDim2.fromOffset(-30, -31), 23, { TextXAlignment = CENTRE })
+		ui.bossMany[i] = { Bar = bar, Fill = fill, Name = name }
+	end
 	-- Where the king loses his temper, or the others go on to their next stage.
 	ui.bossMarks = {}
 	for i = 1, 2 do
@@ -309,6 +319,19 @@ end
 --========================================================================
 -- Cards
 --========================================================================
+
+--[[ BossBars or LairBars, read. See WaveService. ]]
+type BossBar = { Kind: string, Name: string, Left: number, Stage: number, Angry: boolean }
+local function readBars(attribute: string): { BossBar }
+	local list = {}
+	for kind, left, stage, angry in string.gmatch(runState:GetAttribute(attribute) or "", "(%a+):([^:,]+):(%d+):(%d)") do
+		local definition = EnemyConfig.Get(kind)
+		table.insert(list, { Kind = kind, Name = if definition then definition.Name else kind, Left = math.clamp(tonumber(left) or 0, 0, 1), Stage = tonumber(stage) or 1, Angry = angry == "1" })
+	end
+	return list
+end
+
+local BOSS_BARS = { 480, 260, 200, 160 } -- how wide each boss's bar is, by how many there are
 
 local function choose(index: number)
 	if not shownOffer or not shownOffer[index] or os.clock() - shownAt < PICK_DELAY then
@@ -560,6 +583,7 @@ end
 
 -- Were you in a lair when the boss bar was last drawn?
 local wasInside = false
+local toldStage: { number } = {} -- how far on each boss was when last looked at
 
 local function drawRun()
 	local phase = RunPhase.Of(player)
@@ -574,25 +598,42 @@ local function drawRun()
 	ui.castleFill.BackgroundColor3 = LOOK.Health:Lerp(LOOK.Castle, math.clamp(health / max * 2, 0, 1))
 	ui.wave.Text = "Wave " .. wave
 
-	local boss, angry = runState:GetAttribute("Boss") or "", runState:GetAttribute("BossAngry") == true
-	local bossHealth, kind = runState:GetAttribute("BossHealth") or 0, runState:GetAttribute("BossKind") or ""
+	local bars = readBars("BossBars")
 	-- In a lair, its boss is the one that matters.
 	wasInside = LairController.Inside()
 	local lair = LairConfig.Get(runState:GetAttribute("Lair"))
 	if lair and wasInside and runState:GetAttribute("LairPhase") == "Fight" then
-		boss, angry = (EnemyConfig.Get(lair.Boss) :: EnemyConfig.EnemyDefinition).Name, runState:GetAttribute("LairAngry") == true
-		bossHealth, kind = runState:GetAttribute("LairHealth") or 0, lair.Boss
+		bars = readBars("LairBars")
 	end
-	ui.boss.Visible = boss ~= "" and phase == "Wave"
-	ui.bossName.Text = "The " .. boss
-	ui.bossName.TextColor3 = if angry then LOOK.Ember else LOOK.Bone
-	ui.bossFill.Size = UDim2.fromScale(math.clamp(bossHealth, 0, 1), 1)
-	ui.bossFill.BackgroundColor3 = if angry then LOOK.Angry else LOOK.Boss
-	local definition = EnemyConfig.Get(kind)
-	local stages = definition and definition.Boss and (definition.Boss :: any).Stages or { 0.5 }
-	for i, mark in ipairs(ui.bossMarks) do
-		mark.Visible = stages[i] ~= nil and bossHealth > stages[i]
-		mark.Position = UDim2.fromScale(stages[i] or 0, 0)
+	local several = #bars > 1
+	ui.boss.Visible = #bars > 0 and phase == "Wave"
+	ui.bossName.Visible, ui.bossBar.Visible = not several, not several
+	for i, one in ipairs(ui.bossMany) do
+		local bar = bars[i]
+		-- A dead one's goes, and the others stay where they are.
+		one.Bar.Visible = several and bar ~= nil and bar.Left > 0
+		if one.Bar.Visible then
+			local wide, gap = BOSS_BARS[#bars] or BOSS_BARS[#BOSS_BARS], 40
+			one.Bar.Size = UDim2.fromOffset(wide, 11)
+			one.Bar.Position = UDim2.fromOffset(240 - (wide * #bars + gap * (#bars - 1)) / 2 + (i - 1) * (wide + gap), 44)
+			one.Fill.Size = UDim2.fromScale(bar.Left, 1)
+			one.Fill.BackgroundColor3 = if bar.Angry then LOOK.Angry else LOOK.Boss
+			one.Name.Text = bar.Name
+			one.Name.TextColor3 = if bar.Angry then LOOK.Ember else LOOK.Bone
+		end
+	end
+	if #bars == 1 then
+		local only = bars[1]
+		ui.bossName.Text = "The " .. only.Name
+		ui.bossName.TextColor3 = if only.Angry then LOOK.Ember else LOOK.Bone
+		ui.bossFill.Size = UDim2.fromScale(only.Left, 1)
+		ui.bossFill.BackgroundColor3 = if only.Angry then LOOK.Angry else LOOK.Boss
+		local definition = EnemyConfig.Get(only.Kind)
+		local stages = definition and definition.Boss and (definition.Boss :: any).Stages or { 0.5 }
+		for i, mark in ipairs(ui.bossMarks) do
+			mark.Visible = stages[i] ~= nil and only.Left > stages[i]
+			mark.Position = UDim2.fromScale(stages[i] or 0, 0)
+		end
 	end
 
 	local experience = runState:GetAttribute("Experience") or 0
@@ -799,6 +840,11 @@ local function banner(message: string, color: Color3)
 	end)
 end
 
+--[[ A line across the top for a moment, for other controllers. ]]
+function RunHudController.Banner(message: string, color: Color3)
+	banner(message, color)
+end
+
 -- What was in each slot last time.
 local lastGuns: { string } = {}
 
@@ -904,12 +950,22 @@ local function onRunChanged(name: string)
 		banner("WAVE " .. wave, Theme.Color.Text)
 	elseif name == "Boss" and (runState:GetAttribute("Boss") or "") ~= "" then
 		-- Right behind the wave's own banner, and takes its place.
-		banner("THE " .. string.upper(runState:GetAttribute("Boss")) .. " IS COMING", Theme.Color.Warning)
-	elseif name == "BossStage" and (runState:GetAttribute("BossStage") or 1) > 1 then
-		local definition = EnemyConfig.Get(runState:GetAttribute("BossKind") or "")
-		local cries = definition and definition.Boss and definition.Boss.Cries
-		banner(cries and cries[runState:GetAttribute("BossStage") - 1]
-			or "THE " .. string.upper(runState:GetAttribute("Boss") or "") .. " IS ENRAGED", Theme.Color.Negative)
+		local many = #readBars("BossBars")
+		local names = string.upper(runState:GetAttribute("Boss"))
+		banner(if many > 1 then many .. " BOSSES ARE COMING\n" .. names else "THE " .. names .. " IS COMING", Theme.Color.Warning)
+	elseif name == "BossBars" then
+		local bars = readBars("BossBars")
+		for i, bar in ipairs(bars) do
+			if bar.Left > 0 and bar.Stage > 1 and bar.Stage > (toldStage[i] or 1) then
+				local definition = EnemyConfig.Get(bar.Kind)
+				local cries = definition and definition.Boss and definition.Boss.Cries
+				banner(cries and cries[bar.Stage - 1] or "THE " .. string.upper(bar.Name) .. " IS ENRAGED", Theme.Color.Negative)
+			end
+			toldStage[i] = bar.Stage
+		end
+		if #bars == 0 then
+			table.clear(toldStage)
+		end
 	elseif name == "LairAngry" and runState:GetAttribute("LairAngry") and LairController.Inside() then
 		banner("THE GOBLIN KING IS ENRAGED", Theme.Color.Negative)
 	elseif name == "Catapults" then
@@ -965,6 +1021,11 @@ function RunHudController.Start(clientState: any)
 		if index and not processed then
 			if choosing then
 				chooseClass(index)
+			elseif not shownOffer then
+				-- The keyboard has keys of its own for these. DPadDown shows your build.
+				if input.UserInputType ~= Enum.UserInputType.Keyboard and input.KeyCode ~= Enum.KeyCode.DPadDown then
+					PotionController.Drink(index)
+				end
 			elseif index == 4 then
 				swapCards()
 			else

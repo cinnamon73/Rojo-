@@ -29,7 +29,9 @@ local RunPhase = require(Modules.RunPhase)
 local Config = ReplicatedStorage:WaitForChild("Config")
 
 local EnemyAnimation = require(Modules.EnemyAnimation)
+local BoonConfig = require(Config.BoonConfig)
 local EnemyConfig = require(Config.EnemyConfig)
+local PetConfig = require(ReplicatedStorage.Config.PetConfig)
 local EnemyNet = require(Modules.EnemyNet)
 local Logger = require(Modules.Logger)
 local Remotes = require(Modules.Remotes)
@@ -106,6 +108,7 @@ export type Enemy = {
 	Thrown: Thrown?, -- see "Thrown"
 	Owner: Enemy?, -- the warlock who raised it. When they go, so does it
 	Options: SpawnOptions,
+	Side: number, Back: number, -- of one of several bosses: its place across the road, and how far behind the front row it stands
 	Lair: Lair?, Post: Vector3?, -- where it lives, and where it stands in there
 	Prize: Vector3?, Stubborn: boolean?, -- what a raider is here for, and whether it can be drawn off
 	Way: number?, WayAt: number?, -- the turn it is taking round something, and when to look again
@@ -119,6 +122,7 @@ export type Lair = { Id: string, Centre: Vector3, Radius: number, Leash: number,
 export type SpawnOptions = { Health: number, Damage: number, Speed: number, S: number?, Owner: Enemy?, At: Vector3?, Lair: Lair?,
 	Post: Vector3?, Prize: Vector3?, Stubborn: boolean?, Aggro: number?,
 	Haste: number?, Elite: string?,
+	Boss: { Nth: number, Of: number, Lane: number, Back: number, Kinds: { string }? }?, -- one of several: which, of how many, and its place on the road
 	InAir: boolean? } -- At is not on the ground
 -- Someone a catapult has thrown, from when they leave it until they are back on their feet.
 type Thrown = { At: number, Seconds: number, From: Vector3, To: CatapultBrain.Landing, Height: number, Down: boolean }
@@ -329,7 +333,7 @@ function EnemyService.Spawn(kind: string, options: SpawnOptions): Enemy?
 	local isBoss = definition.Boss ~= nil
 	local middle = isBoss or definition.Thrower ~= nil -- up the middle of the main road, whatever happens
 	local s = options.S or random:NextNumber(0, 10)
-	local lane = if middle then 0 else random:NextNumber(-1, 1)
+	local lane = if middle then (if options.Boss then options.Boss.Lane else 0) else random:NextNumber(-1, 1)
 	local owner = options.Owner
 	local road = if owner then owner.Road elseif middle or options.S or options.Lair then roads[1] else pickRoad(kind)
 	local x, z = lanePoint(road, s, lane)
@@ -355,6 +359,7 @@ function EnemyService.Spawn(kind: string, options: SpawnOptions): Enemy?
 		NextSwingAt = 0, LandAt = nil, LandOn = nil, Leap = nil, NextLeapAt = 0, Aim = nil, Fired = 0, DamageBy = {},
 		Burn = 0, BurnBy = nil, NextBurnAt = 0, FrostUntil = 0, FrostBy = nil, Slow = 0, Status = if elite then elite.Bit else 0,
 		Boss = if isBoss then BossBrain.New() else nil, Options = options,
+		Side = if isBoss and options.Boss then options.Boss.Lane else 0, Back = if isBoss and options.Boss then options.Boss.Back else 0,
 		Magic = if definition.Spells or owner then SpellBrain.New(if owner then "Rise" else nil, os.clock()) else nil,
 		Owner = owner, Lair = lair, Post = if lair then options.Post or Vector3.new(x, y, z) else nil,
 		Prize = options.Prize, Stubborn = options.Stubborn,
@@ -439,15 +444,27 @@ function EnemyService.CanHurt(enemy: Enemy, source: Player?): boolean
 	return root ~= nil and inLair(lair, root.Position, RING_SLACK)
 end
 
---[[ Applies damage and returns what was really dealt. ]]
-function EnemyService.Damage(enemy: Enemy, raw: number, source: Player?): number
+--[[ Applies damage and returns what was really dealt. `pure` ignores armour and the team's boons. ]]
+function EnemyService.Damage(enemy: Enemy, raw: number, source: Player?, pure: boolean?): number
 	if enemies[enemy.Id] ~= enemy or not EnemyService.CanHurt(enemy, source) then
 		return 0
 	end
 	if enemy.Boss and enemy.Boss.Shield or enemy.Master and (enemy.Master.Boss :: any).Shield then
 		return 0
 	end
-	local dealt = EnemyConfig.ApplyDefense(raw, enemy.Definition.Defense) * (enemy.Open or 1)
+	local dealt = if pure then raw else EnemyConfig.ApplyDefense(raw, enemy.Definition.Defense) * (enemy.Open or 1)
+	if not pure and raw > 0 then
+		if BoonConfig.On("Wyrmblood") then
+			dealt *= BoonConfig.Might
+		end
+		if BoonConfig.On("ReapersDue") then
+			if enemy.Boss or enemy.Master or enemy.Machine or enemy.Elite then
+				dealt *= BoonConfig.ReaperBoss
+			else
+				dealt = math.max(enemy.Health, 1)
+			end
+		end
+	end
 	if enemy.Floor then
 		-- The rest of it is for the next stage.
 		dealt = math.min(dealt, math.max(enemy.Health - enemy.Floor, 0))
@@ -559,19 +576,35 @@ function EnemyService.GetBoss(): Enemy?
 end
 
 --[[ What to show of the boss on the road: which it is, the share of its health it has
-     left and which stage it is in. One that has burst is all its pieces together. ]]
-export type Showing = { Kind: string, Name: string, Health: number, Stage: number, Angry: boolean }
-function EnemyService.BossShowing(): Showing?
-	local boss = EnemyService.GetBoss()
-	if not boss then
-		return nil
+     left and which stage it is in. One that has burst is all its pieces together.
+     When several came together Bars has each of them, as in WaveService's BossBars, Name is
+     all their names and Health is what they have left between them. ]]
+export type Showing = { Name: string, Health: number, Angry: boolean, Bars: { string } }
+
+--[[ "Alpha, Bone Lord and 2 Gorgers" ]]
+local function namesOf(kinds: { string }): string
+	local count: { [string]: number }, order = {}, {}
+	for _, kind in ipairs(kinds) do
+		if not count[kind] then
+			table.insert(order, kind)
+		end
+		count[kind] = (count[kind] or 0) + 1
 	end
+	local words = ""
+	for i, kind in ipairs(order) do
+		local name = (EnemyConfig.Get(kind) :: any).Name
+		words ..= (if i == 1 then "" elseif i == #order then " and " else ", ") .. (if count[kind] > 1 then count[kind] .. " " .. name .. "s" else name)
+	end
+	return words
+end
+
+local function showingOf(boss: Enemy): (string, number, number, boolean)
 	local state = boss.Boss :: BossBrain.State
 	local group = boss.Group
 	if not group then
 		-- The king has no stages, only a temper.
 		local stage = if state.Angry then math.max(state.Stage, 2) else state.Stage
-		return { Kind = boss.Kind, Name = boss.Definition.Name, Health = math.max(boss.Health / boss.MaxHealth, 0), Stage = stage, Angry = state.Angry }
+		return boss.Kind, math.max(boss.Health / boss.MaxHealth, 0), stage, state.Angry
 	end
 	local left = 0
 	for _, enemy in pairs(enemies) do
@@ -579,7 +612,36 @@ function EnemyService.BossShowing(): Showing?
 			left += math.max(enemy.Health, 0)
 		end
 	end
-	return { Kind = group.Kind, Name = boss.Definition.Name, Health = left / group.Total * group.Share, Stage = 3, Angry = true }
+	return group.Kind, left / group.Total * group.Share, 3, true
+end
+
+function EnemyService.BossShowing(lairId: string?): Showing?
+	local found: Showing? = nil
+	local left: { number } = {}
+	local rest: { string } = {}
+	local kinds: { string } = {}
+	for _, enemy in pairs(enemies) do
+		if enemy.Boss and (enemy.Lair and enemy.Lair.Id) == lairId then
+			local place = enemy.Options.Boss
+			local nth, of = if place then place.Nth else 1, if place then place.Of else 1
+			local kind, health, stage, angry = showingOf(enemy)
+			local all: Showing = found or { Name = "", Health = 0, Angry = false, Bars = {} }
+			found = all
+			all.Angry = all.Angry or angry
+			for i = #left + 1, of do
+				left[i], rest[i], kinds[i] = 0, ":1:0", if place and place.Kinds then place.Kinds[i] else kind
+			end
+			left[nth], rest[nth] = health, string.format(":%d:%d", stage, if angry then 1 else 0)
+		end
+	end
+	if found then
+		for i, health in ipairs(left) do
+			found.Health += health / #left
+			found.Bars[i] = string.format("%s:%.3g", kinds[i], health) .. rest[i]
+		end
+		found.Name = namesOf(kinds)
+	end
+	return found
 end
 
 --[[ Is there a body for this kind? A boss nobody can see is no boss. ]]
@@ -659,6 +721,36 @@ end
 
 type Prey = { Player: Player, Root: BasePart, Humanoid: Humanoid, Position: Vector3 }
 
+--[[ A pet out fighting is prey too: `Player` is a stand-in that only has a UserId, and `Hurt`
+     takes the blow. PetService keeps these. ]]
+export type PetPrey = { Player: any, Root: any, Position: Vector3, Pet: any, Hurt: (amount: number) -> () }
+
+local petsOut: (() -> { PetPrey })? = nil
+
+function EnemyService.SetPets(provider: () -> { PetPrey })
+	petsOut = provider
+end
+
+--[[ A blow that has landed, on a player or on a pet. ]]
+local function strike(p: any, amount: number, from: Vector3)
+	if p.Pet then
+		p.Hurt(amount)
+	else
+		HurtService.Hurt(p, amount, from)
+	end
+end
+
+--[[ How many are after a pet already. ]]
+local function petHunters(token: any): number
+	local count = 0
+	for _, enemy in pairs(enemies) do
+		if enemy.Target == token then
+			count += 1
+		end
+	end
+	return count
+end
+
 local function livingPlayers(): { Prey }
 	local list = {}
 	for _, player in ipairs(RunPhase.Playing()) do
@@ -679,15 +771,16 @@ local function canSee(enemy: Enemy, position: Vector3): boolean
 end
 
 local function giveUp(enemy: Enemy, now: number)
+	local ignore = if typeof(enemy.Target) == "table" then PetConfig.IgnoreSeconds else WaveConfig.IgnoreSeconds
 	enemy.Target = nil
 	if enemy.Lair then
 		enemy.State = "Guard"
 		if enemy.Lair.Raid then
-			enemy.IgnoreUntil = now + WaveConfig.IgnoreSeconds
+			enemy.IgnoreUntil = now + ignore
 		end
 		return
 	end
-	enemy.IgnoreUntil = now + WaveConfig.IgnoreSeconds
+	enemy.IgnoreUntil = now + ignore
 	-- On to the nearest stretch of any road, on the level it is standing on.
 	local best, bestRoad, bestDistance = enemy.S, enemy.Road, math.huge
 	for _, road in ipairs(roads) do
@@ -742,14 +835,23 @@ local function think(enemy: Enemy, now: number, prey: { Prey })
 	local closestDistance = enemy.Aggro
 	for _, p in ipairs(prey) do
 		local distance = (p.Position - here).Magnitude
-		if distance < closestDistance and math.abs(p.Position.Y - here.Y) <= chaseHeight(enemy) then
+		local pet = (p :: any).Pet
+		-- A pet only counts right beside them, and only a few at a time turn on one, or three
+		-- pets would hold the whole horde.
+		if pet and distance > (if enemy.Definition.Ranged then PetConfig.ShotFrom else PetConfig.FoughtFrom) then
+			continue
+		end
+		distance *= if pet then PetConfig.LessWanted else 1
+		if distance < closestDistance and math.abs(p.Position.Y - here.Y) <= chaseHeight(enemy)
+			and (not pet or petHunters(p.Player) < PetConfig.Hunters)
+		then
 			closest, closestDistance = p, distance
 		end
 	end
 	if closest and canSee(enemy, closest.Position) then
 		enemy.State = "Chase"
 		enemy.Target = closest.Player
-		enemy.ChaseUntil = now + WaveConfig.ChaseSeconds
+		enemy.ChaseUntil = now + (if (closest :: any).Pet then PetConfig.HuntedSeconds else WaveConfig.ChaseSeconds)
 	end
 end
 
@@ -905,7 +1007,7 @@ local function landBalls(now: number, prey: { Prey })
 					end
 					if now >= (safeUntil[p.Player] or 0) then
 						safeUntil[p.Player] = now + HIT_GRACE
-						HurtService.Hurt(p, ball.Damage, ball.From)
+						strike(p, ball.Damage, ball.From)
 					end
 				end
 			end
@@ -1011,7 +1113,7 @@ local function flySkull(skull: Skull, now: number, dt: number, prey: { Prey })
 			if (p.Position - nearest).Magnitude <= skull.Reach then
 				if now >= (safeUntil[p.Player] or 0) then
 					safeUntil[p.Player] = now + HIT_GRACE
-					HurtService.Hurt(p, skull.Damage, from - skull.Direction * 6)
+					strike(p, skull.Damage, from - skull.Direction * 6)
 				end
 				popSkull(skull, nearest)
 				return
@@ -1061,7 +1163,7 @@ local function fire(enemy: Enemy, now: number, prey: { Prey })
 					then
 						safeUntil[p.Player] = now + HIT_GRACE
 						safeFrom[p.Player] = enemy.Id
-						HurtService.Hurt(p, enemy.Damage, from)
+						strike(p, enemy.Damage, from)
 					end
 					break
 				end
@@ -1115,7 +1217,7 @@ local function land(enemy: Enemy, now: number, prey: { Prey })
 			local gap = (p.Position - Vector3.new(enemy.X, enemy.Y + 2.5, enemy.Z)).Magnitude
 			if gap <= enemy.Definition.AttackRange + 2.5 and now >= (safeUntil[p.Player] or 0) then
 				safeUntil[p.Player] = now + HIT_GRACE
-				HurtService.Hurt(p, enemy.Damage, Vector3.new(enemy.X, enemy.Y + 2.5, enemy.Z))
+				strike(p, enemy.Damage, Vector3.new(enemy.X, enemy.Y + 2.5, enemy.Z))
 			end
 			return
 		end
@@ -1262,7 +1364,7 @@ local function stepLeap(enemy: Enemy, leap: Leap, now: number, dt: number, prey:
 					leap.Hit = true
 					if now >= (safeUntil[p.Player] or 0) then
 						safeUntil[p.Player] = now + HIT_GRACE
-						HurtService.Hurt(p, enemy.Damage * pounce.DamageScale, before)
+						strike(p, enemy.Damage * pounce.DamageScale, before)
 					end
 					break
 				end
@@ -1327,7 +1429,7 @@ bossTools = {
 		if not burstOf or now >= (safeUntil[p.Player] or 0) or safeFrom[p.Player] == burstOf then
 			safeUntil[p.Player] = now + HIT_GRACE
 			safeFrom[p.Player] = burstOf or 0
-			HurtService.Hurt(p, amount, from)
+			strike(p, amount, from)
 		end
 	end,
 	Siege = function(amount)
@@ -1501,7 +1603,7 @@ local throwTools: CatapultBrain.Tools = {
 local function throw(order: CatapultBrain.Throw, now: number)
 	local owner: Enemy = order.Owner
 	-- Broken before it let go, or the field is full.
-	if enemies[owner.Id] ~= owner or alive >= WaveConfig.MaxAlive then
+	if enemies[owner.Id] ~= owner or alive >= WaveConfig.MaxAliveFor(RunPhase.TeamSize()) then
 		return
 	end
 	local config = owner.Definition.Thrower :: EnemyConfig.Thrower
@@ -1594,9 +1696,11 @@ local function step(enemy: Enemy, now: number, dt: number, prey: { Prey })
 	local lair = enemy.Lair
 	if lair then
 		-- Whatever is outside the ring is none of its business.
-		local inside = {}
+		local inside, anyone = {}, false
 		for _, p in ipairs(prey) do
-			if inLair(lair, p.Position, 0) then
+			-- Nor is a pet in there by itself. Players come first in the list.
+			if inLair(lair, p.Position, 0) and (not (p :: any).Pet or anyone) then
+				anyone = true
 				table.insert(inside, p)
 			end
 		end
@@ -1816,6 +1920,27 @@ local function settle(dt: number, prey: { Prey })
 			end
 		end
 
+		-- Bosses that came together do not stand in each other. No crowd ever moves one.
+		if enemy.Boss then
+			for _, other in pairs(enemies) do
+				if other ~= enemy and other.Boss and not inTheAir(other) and other.Lair == enemy.Lair and not (enemy.Group and enemy.Group == other.Group) then
+					local dx, dz = enemy.X - other.X, enemy.Z - other.Z
+					local distance = math.sqrt(dx * dx + dz * dz)
+					local want = enemy.Radius + other.Radius
+					if distance < want then
+						if distance < 0.05 then
+							dx, dz, distance = enemy.Id - other.Id, 0.5, math.abs(enemy.Id - other.Id) + 0.5
+						end
+						local out = (want - distance) / distance * math.min(1, 2 * dt)
+						if not Workspace:Raycast(Vector3.new(enemy.X, enemy.Y + 3, enemy.Z), Vector3.new(dx, 0, dz) / distance * (enemy.Radius + 1), worldParams) then
+							enemy.X += dx * out
+							enemy.Z += dz * out
+						end
+					end
+				end
+			end
+		end
+
 		if enemy.State ~= "Chase" and not enemy.Lair then
 			local a, b, t = roadAt(enemy.Road, enemy.S)
 			local centre = a.P:Lerp(b.P, t)
@@ -1972,7 +2097,13 @@ function EnemyService.Start()
 			last = now
 
 			ignoreCharacters()
-			local prey = livingPlayers()
+			local players = livingPlayers()
+			local prey = table.clone(players)
+			if petsOut then
+				for _, pet in ipairs(petsOut()) do
+					table.insert(prey, pet :: any)
+				end
+			end
 			landBalls(now, prey)
 			for _, skull in pairs(table.clone(skulls)) do
 				flySkull(skull, now, dt, prey)
@@ -2010,7 +2141,7 @@ function EnemyService.Start()
 					end
 				end
 			end
-			settle(dt, prey)
+			settle(dt, players)
 			send()
 		end
 	end)

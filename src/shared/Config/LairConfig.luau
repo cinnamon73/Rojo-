@@ -37,6 +37,8 @@ LairConfig.TakeReach = 8
 -- Next to what the same enemy has on the road that wave.
 LairConfig.BossHealth = 0.6
 LairConfig.GuardHealth = 1
+-- There is one boss for each player. Where they stand, from the lair's Home.
+LairConfig.BossSpots = { Vector3.zero, Vector3.new(-6, 0, 13), Vector3.new(-6, 0, -13), Vector3.new(-22, 0, 0) }
 
 --[[
 	The horde falters while its king is under attack: fewer arrive, the next wave
