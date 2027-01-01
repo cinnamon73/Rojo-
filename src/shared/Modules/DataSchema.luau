@@ -54,6 +54,7 @@ DataSchema.Default = {
 		EnemiesKilled = 0,
 		BossesDefeated = 0,
 		BestWave = 0,
+		BestOn = {}, -- the highest wave on each difficulty, by DifficultyConfig id
 		BestRunKills = 0,
 		Revives = 0,
 		RunsPlayed = 0,
@@ -107,6 +108,9 @@ DataSchema.Default = {
 		Bundle = false,
 		Login = { Day = 0, Streak = 0, Owed = 0 }, -- the last day played, how far the streak is, and how many of its last presents are unopened
 	},
+
+	-- Levels bought, by class and then by TrainingConfig id.
+	Training = {},
 
 	-- Trails and auras, by ShopConfig id. Equipped has at most one of each kind.
 	Cosmetics = {

@@ -185,7 +185,7 @@ Tilting bodies to match the ground would fix it.
 
 ### GUI
 
-Consistent spacing pass, and panels for Shop and Settings which do not exist. Mobile designed
+Consistent spacing pass, and a panel for Settings, which does not exist. Mobile designed
 for but never tested on hardware.
 
 ---
@@ -198,7 +198,6 @@ Wanted, not started, in no fixed order:
 - **Blood Moon waves**: now and then the moon turns red, enemies are tougher and coins pay double
 - **Moon final boss**: the evil moon comes down and fights on a late wave
 - **Bomber enemy**: runs at you and blows up
-- **Difficulty choice** at the portal: Normal, Hard, Nightmare, for better rewards
 
 ---
 
@@ -209,7 +208,9 @@ Wanted, not started, in no fixed order:
 - **Nothing animates beyond 220 studs**, so the zone looks frozen from the
   village spawn. Deliberate, but it reads as broken.
 - **Both zone gates are decorative** — the attribute exists, nothing reads it.
-- **Pets are only tested in waves 1 and 2, by one player**: not late waves, bosses or together.
+- **The difficulties and training are balanced from a bot playing alone as Scout.** Teams, voting
+  and the other classes have not been tried.
+- **The menus at the sides of the island have not been tapped on a phone.**
 - **Mobile is untested on hardware**, and the world is now 9,824 parts with 435 light sources.
 - **Only stock sounds**, and only for guns, the hook and cards.
 
@@ -220,7 +221,6 @@ Wanted, not started, in no fixed order:
 - Decide on `Lighting.LightingStyle` — `Soft` today, `Realistic` is sharper but
   heavier
 - Enable Studio Access to API Services on any new place
-- Create gamepasses and developer products, paste ids into `MonetizationConfig`
 - Upload audio and icons, paste ids into `AssetConfig`
 - **Refresh the place backup** at milestones and before anything destructive —
   File → Download a Copy, overwriting `RNGArmory.rbxl`. Not needed after every

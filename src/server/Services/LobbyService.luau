@@ -7,6 +7,8 @@
 	While RunState's Phase is "Lobby":
 	  Here, Ready    how many players there are, and how many are on the dais
 	  PhaseEndsAt    when it starts, in server time, or 0 while nobody is on it
+	  Difficulty     the one with the most votes among those on the dais, and then the run's own
+	A player's Vote is the one they want. It stays with them for the next run.
 	A player's JoinsAt is when they join a run that is on, while they stand on the dais.
 
 	One loop puts anyone who is in the wrong place where they should be: the island
@@ -20,11 +22,14 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
+local DifficultyConfig = require(ReplicatedStorage:WaitForChild("Config").DifficultyConfig)
 local LobbyConfig = require(ReplicatedStorage:WaitForChild("Config").LobbyConfig)
+local WaveConfig = require(ReplicatedStorage:WaitForChild("Config").WaveConfig)
 local Logger = require(ReplicatedStorage:WaitForChild("Modules").Logger)
 local RunPhase = require(ReplicatedStorage:WaitForChild("Modules").RunPhase)
 
 local LoadoutService = require(script.Parent.LoadoutService)
+local NetGuard = require(script.Parent.NetGuard)
 
 local log = Logger.new("LobbyService")
 
@@ -159,6 +164,17 @@ local function count(): (number, number)
 	return here, ready
 end
 
+local function votedFor(): string
+	local votes: { [string]: number } = {}
+	for _, player in ipairs(Players:GetPlayers()) do
+		local root, vote = rootOf(player), player:GetAttribute("Vote") :: string?
+		if vote and root and LobbyConfig.InCircle(root.Position) then
+			votes[vote] = (votes[vote] or 0) + 1
+		end
+	end
+	return DifficultyConfig.Winner(votes)
+end
+
 --[[ Returns once it is time to start, or false if everyone has left. ]]
 function LobbyService.Wait(set: (string, any) -> ()): boolean
 	LobbyService.Open()
@@ -171,6 +187,7 @@ function LobbyService.Wait(set: (string, any) -> ()): boolean
 	end
 	local allSince: number?, someSince: number? = nil, nil
 	local shownEnd: number? = nil
+	local difficulty = ""
 	while true do
 		local here, ready = count()
 		if here == 0 then
@@ -181,6 +198,13 @@ function LobbyService.Wait(set: (string, any) -> ()): boolean
 		local all = ready == here or not island
 		allSince = if all then allSince or now else nil
 		someSince = if all or ready > 0 then someSince or now else nil
+		local wanted = votedFor()
+		if wanted ~= difficulty then
+			difficulty = wanted
+			set("Difficulty", wanted)
+			-- Time to see it, and to change it back. Patience still holds.
+			allSince = allSince and now
+		end
 		local startsAt: number? = nil
 		if someSince then
 			startsAt = someSince + LobbyConfig.Patience
@@ -202,6 +226,8 @@ function LobbyService.Wait(set: (string, any) -> ()): boolean
 					log:Info("%s stays behind", player.Name)
 				end
 			end
+			WaveConfig.SetDifficulty(difficulty)
+			log:Info("the run is on %s", difficulty)
 			LoadoutService.CloseClasses()
 			setOpen(false)
 			settle()
@@ -219,6 +245,11 @@ function LobbyService.Start()
 		return
 	end
 	started = true
+	NetGuard.OnEvent("DifficultyRequest", function(player: Player, id: any)
+		if type(id) == "string" and DifficultyConfig.List[id] and RunPhase.Of(player) == "Lobby" and not player:GetAttribute("Waiting") then
+			player:SetAttribute("Vote", id)
+		end
+	end)
 	island = Workspace:FindFirstChild("LobbyIsland")
 	if not island then
 		log:Warn("Workspace.LobbyIsland is missing, so runs start by themselves in the town")

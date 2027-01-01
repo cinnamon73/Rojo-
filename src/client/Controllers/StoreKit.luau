@@ -30,6 +30,7 @@ local Remotes = require(Modules.Remotes)
 local ShopConfig = require(Config.ShopConfig)
 local Theme = require(UIModules.Theme)
 local VFX = require(Modules.VFX)
+local GunMeshes = require(Modules.GunMeshes)
 
 local CameraController = require(script.Parent.CameraController)
 local PetController = require(script.Parent.PetController)
@@ -200,6 +201,33 @@ function StoreKit.Picture(id: string, parent: Instance, size: UDim2, position: U
 		table.insert(swaying, { Model = model, At = model:GetPivot(), Seed = #swaying * 0.7, View = view })
 	end
 	return view
+end
+
+--[[ The same for one of the charms that hang on guns, by its mesh. They load a little later. ]]
+function StoreKit.Trinket(mesh: string, parent: Instance, size: UDim2, position: UDim2)
+	local view = Create.new("ViewportFrame", {
+		Name = "View", Size = size, Position = position, BackgroundTransparency = 1, Ambient = Color3.fromRGB(170, 164, 172),
+		LightColor = Color3.fromRGB(255, 246, 230), LightDirection = Vector3.new(-1, -1, -0.6), Parent = parent,
+	}) :: ViewportFrame
+	task.spawn(function()
+		while not GunMeshes.Has(mesh) do
+			task.wait(0.5)
+		end
+		local model = Instance.new("Model")
+		for _, part in ipairs(GunMeshes.Copy(mesh, 1, CFrame.identity)) do
+			part.Anchored = true
+			part.Parent = model
+		end
+		model.Parent = view
+		local box, extents = model:GetBoundingBox()
+		model.WorldPivot = CFrame.new(box.Position)
+		local camera = Instance.new("Camera")
+		camera.FieldOfView = 20
+		camera.CFrame = CFrame.lookAt(box.Position + Vector3.new(0.3, 0.2, 1).Unit * extents.Magnitude * 2.75, box.Position)
+		camera.Parent = view
+		view.CurrentCamera = camera
+		table.insert(swaying, { Model = model, At = model:GetPivot(), Seed = #swaying * 0.7, View = view })
+	end)
 end
 
 --[[ The picture of anything a reward can be, with how much of it there is. ]]
@@ -394,8 +422,8 @@ end
 --========================================================================
 
 --[[
-	A picture down the left side that opens a window, and its key. `order` is its place, with
-	the pets at 0. `badge` says what the red dot on it reads, if anything. `run` says whether
+	A picture at the side that opens a window, and its key. `order` is its place, which
+	IconSpot explains. The pets have 0. `badge` says what the red dot on it reads, if anything. `run` says whether
 	it also shows, small, during a run.
 ]]
 function StoreKit.Icon(name: string, key: Enum.KeyCode, model: string, order: number, color: Color3, window: Window, badge: () -> string?, run: (() -> boolean)?)
@@ -409,7 +437,7 @@ function StoreKit.Icon(name: string, key: Enum.KeyCode, model: string, order: nu
 	}, { Create.Corner(Theme.Radius.Small) }) :: Frame
 	StoreKit.Text(key.Name, cap, UDim2.fromScale(1, 1), UDim2.new(), 18, { TextXAlignment = CENTRE, TextColor3 = Theme.Color.Backdrop, Font = Theme.Font.Display })
 	cap.Visible = UserInputService.KeyboardEnabled
-	StoreKit.Text(name, button, UDim2.new(1, 40, 0, 20), UDim2.new(0, -20, 1, 6), 16, { TextXAlignment = CENTRE, TextStrokeTransparency = 0.4 })
+	StoreKit.Text(name, button, UDim2.new(1, 40, 0, 22), UDim2.new(0, -20, 1, 5), 19, { TextXAlignment = CENTRE, TextStrokeTransparency = 0.4 })
 	local dot = Create.new("TextLabel", {
 		Name = "Dot", AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(24, 24), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromOffset(-8, 4),
 		BackgroundColor3 = Color3.fromRGB(232, 54, 72), BorderSizePixel = 0, Font = Theme.Font.Display, TextSize = 14, TextColor3 = WHITE, Text = "", Visible = false, ZIndex = 3, Parent = button,
@@ -434,20 +462,37 @@ function StoreKit.Icon(name: string, key: Enum.KeyCode, model: string, order: nu
 	table.insert(icons, { Button = button, Fit = fit, Order = order, Model = model, Dot = dot, Badge = badge, Run = run, Pictured = false })
 end
 
+--[[ How big the pictures down the side are on this screen. ]]
+function StoreKit.IconSize(): number
+	return math.clamp((Workspace.CurrentCamera :: Camera).ViewportSize.Y / 1000, 0.62, 1.3) * 0.68
+end
+
+--[[ The middle of the left edge of a picture. Orders -2 to 1 go down the left side, and 2 to 4
+     down the right, level with the first three. The starter bundle goes under those. ]]
+function StoreKit.IconSpot(order: number, size: number): UDim2
+	if order >= 2 then
+		return UDim2.new(1, -22 - math.round(84 * size), 0.5, math.round((order - 3.5) * 132 * size))
+	end
+	return UDim2.new(0, 22, 0.5, math.round((order + 0.5) * 132 * size))
+end
+
 local function stepIcons()
-	local view = (Workspace.CurrentCamera :: Camera).ViewportSize
-	local size = math.clamp(view.Y / 1000, 0.62, 1.3)
+	local size = StoreKit.IconSize()
 	local here, busy = StoreKit.OnIsland(), CameraController.IsFree()
 	local models = ReplicatedStorage:FindFirstChild("PetModels") and game:IsLoaded()
 	for _, icon in ipairs(icons) do
 		local small = not here and icon.Run ~= nil and icon.Run()
 		icon.Button.Visible = not busy and (here or small)
 		if icon.Button.Visible then
-			icon.Fit.Scale = if here then size else size * 0.62
-			icon.Button.Position = if here then UDim2.new(0, 22, 0.5, math.round(icon.Order * 124 * size)) else UDim2.new(0, 22, 0.5, 0)
+			icon.Fit.Scale = if here then size else size * 0.9
+			icon.Button.Position = if here then StoreKit.IconSpot(icon.Order, size) else UDim2.new(0, 22, 0.5, 0)
 			if not icon.Pictured and models then
 				icon.Pictured = true
-				StoreKit.Picture(icon.Model, icon.Button, UDim2.new(1, -8, 1, -8), UDim2.fromOffset(4, 4), 2.3)
+				if string.find(icon.Model, "^Charm") then
+					StoreKit.Trinket(icon.Model, icon.Button, UDim2.new(1, -8, 1, -8), UDim2.fromOffset(4, 4))
+				else
+					StoreKit.Picture(icon.Model, icon.Button, UDim2.new(1, -8, 1, -8), UDim2.fromOffset(4, 4), 2.3)
+				end
 			end
 			local words = icon.Badge()
 			icon.Dot.Visible, icon.Dot.Text = words ~= nil, words or ""

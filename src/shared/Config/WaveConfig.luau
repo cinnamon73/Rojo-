@@ -3,7 +3,15 @@
 	WaveConfig — what attacks the castle, how many, how fast, and by which road.
 ]]
 
+local DifficultyConfig = require(script.Parent.DifficultyConfig)
+
 local WaveConfig = {}
+
+-- The one in force, which every sum below goes by. Only the server sets it, as a run starts.
+WaveConfig.Difficulty = DifficultyConfig.Get(DifficultyConfig.Default)
+function WaveConfig.SetDifficulty(id: string)
+	WaveConfig.Difficulty = DifficultyConfig.Get(id)
+end
 
 WaveConfig.FirstDelay = 6 -- seconds before wave 1
 WaveConfig.EndScreen = 12 -- seconds the "castle has fallen" screen stays up
@@ -294,21 +302,22 @@ function WaveConfig.HealthMultiplier(wave: number, players: number): number
 	local hardness = WaveConfig.Hardness(wave)
 	local past = hardness - 1
 	local late = 1 + math.max(hardness - WaveConfig.LateFrom, 0) * WaveConfig.HealthLate
-	return WaveConfig.HealthBase * WaveConfig.TeamTough(players) * late * (1 + past * WaveConfig.HealthPerWave + past * past * WaveConfig.HealthCurve)
+	return WaveConfig.Difficulty.Health * WaveConfig.HealthBase * WaveConfig.TeamTough(players) * late * (1 + past * WaveConfig.HealthPerWave + past * past * WaveConfig.HealthCurve)
 end
 
 function WaveConfig.DamageMultiplier(wave: number, players: number): number
-	return WaveConfig.DamageBase * WaveConfig.TeamTough(players) * (1 + (WaveConfig.Hardness(wave) - 1) * WaveConfig.DamagePerWave)
+	return WaveConfig.Difficulty.Damage * WaveConfig.DamageBase * WaveConfig.TeamTough(players) * (1 + (WaveConfig.Hardness(wave) - 1) * WaveConfig.DamagePerWave)
 end
 
 --[[ What to multiply the wait between attacks by. ]]
 function WaveConfig.HasteMultiplier(wave: number): number
-	return math.max(1 - (WaveConfig.Hardness(wave) - 1) * WaveConfig.HastePerWave, WaveConfig.HasteMost)
+	return WaveConfig.Difficulty.Haste * math.max(1 - (WaveConfig.Hardness(wave) - 1) * WaveConfig.HastePerWave, WaveConfig.HasteMost)
 end
 
 --[[ Which kind of elite the next arrival is, if it is one. ]]
 function WaveConfig.RollElite(wave: number, random: Random): string?
 	local chance = math.min(WaveConfig.EliteChance + (WaveConfig.Hardness(wave) - WaveConfig.EliteFrom) * WaveConfig.EliteChancePerWave, WaveConfig.EliteChanceMost)
+		* WaveConfig.Difficulty.Elites
 	if wave < WaveConfig.EliteFrom or random:NextNumber() >= chance then
 		return nil
 	end
@@ -320,12 +329,12 @@ function WaveConfig.IsHorde(wave: number): boolean
 end
 
 --[[ The enemy ids for a wave, in spawn order, and how many times the usual health they have
-     because more would not fit. Pure: same random, same wave. ]]
+     because more would not fit. Same random and difficulty, same wave. ]]
 function WaveConfig.Compose(wave: number, players: number, random: Random): ({ string }, number)
 	local horde = WaveConfig.IsHorde(wave)
 	local alone = (WaveConfig.EnemiesBase + (WaveConfig.Hardness(wave) - 1) * WaveConfig.EnemiesPerWave)
 		* (if horde then WaveConfig.HordeSize else random:NextNumber(1 - WaveConfig.CountVaries, 1 + WaveConfig.CountVaries))
-	local wanted = alone * WaveConfig.TeamMultiplier(players)
+	local wanted = alone * WaveConfig.Difficulty.Count * WaveConfig.TeamMultiplier(players)
 	local count = math.min(wanted, math.max(WaveConfig.CrowdMost, alone))
 
 	local total = 0

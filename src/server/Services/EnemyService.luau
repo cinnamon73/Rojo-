@@ -138,9 +138,12 @@ local safeUntil: { [Player]: number } = {}
 -- Whose hit that was. The rest of its own burst still counts.
 local safeFrom: { [Player]: number } = {}
 
--- Lobbed shots still in the air.
-type Ball = { LandAt: number, From: Vector3, Position: Vector3, Damage: number, Reach: number, Lob: EnemyConfig.Lob }
+-- Lobbed shots still in the air, and the pools they leave.
+type Ball = { Id: number, At: number, Seen: number, LandAt: number, From: Vector3, Position: Vector3, Damage: number, Reach: number, Lob: EnemyConfig.Lob }
+type Pool = { Position: Vector3, Until: number, Pool: EnemyConfig.Pool }
 local balls: { Ball } = {}
+local pools: { Pool } = {}
+local MAX_POOLS = 24
 
 -- Haunted skulls hunting someone, or on their way to the ward. They take their
 -- numbers from the enemies', so a bullet or a move can name either.
@@ -658,6 +661,7 @@ end
 --[[ Removes everything with no reward. Used when a run ends. ]]
 function EnemyService.ClearAll()
 	table.clear(balls)
+	table.clear(pools)
 	BossBrain.Clear()
 	SpellBrain.Clear()
 	for _, skull in pairs(table.clone(skulls)) do
@@ -963,7 +967,7 @@ local function lobAim(enemy: Enemy, p: Prey, lob: EnemyConfig.Lob): Vector3
 	return p.Position + lead
 end
 
---[[ A slime ball leaves. Whoever is near where it comes down is hit when it does. ]]
+--[[ A slime ball leaves. Whoever it runs into on the way is hit. ]]
 local function lobShot(enemy: Enemy, now: number, lob: EnemyConfig.Lob)
 	local from = Vector3.new(enemy.X, enemy.Y + MOUTH_HEIGHT, enemy.Z)
 	local aim = enemy.Aim
@@ -982,7 +986,7 @@ local function lobShot(enemy: Enemy, now: number, lob: EnemyConfig.Lob)
 			aim = Vector3.new(aim.X, groundBelow(aim.X, aim.Y - 4, aim.Z) or aim.Y - 3, aim.Z)
 		end
 		table.insert(balls, {
-			LandAt = now + EnemyConfig.FlightSeconds(lob, (aim - from).Magnitude),
+			Id = enemy.Id, At = now, Seen = now, LandAt = now + EnemyConfig.FlightSeconds(lob, (aim - from).Magnitude),
 			From = from, Position = aim, Damage = enemy.Damage, Reach = (enemy.Definition.Ranged :: any).Dodge, Lob = lob,
 		})
 	end
@@ -991,24 +995,101 @@ local function lobShot(enemy: Enemy, now: number, lob: EnemyConfig.Lob)
 	end
 end
 
-local function landBalls(now: number, prey: { Prey })
+--[[ Slows someone. A weaker slow never replaces a stronger one that is still on. ]]
+local function slime(character: Instance, slow: number, seconds: number)
+	local now = Workspace:GetServerTimeNow()
+	local left = ((character:GetAttribute("SlimedUntil") :: number?) or 0) - now
+	local on = if left > 0 then (character:GetAttribute("SlimedSlow") :: number?) or 0 else 0
+	-- Standing in a pool asks ten times a second. Only send it when it is running down.
+	if on > slow or (on == slow and left > seconds * 0.5) then
+		return
+	end
+	character:SetAttribute("SlimedSlow", slow)
+	character:SetAttribute("SlimedUntil", now + seconds)
+end
+
+--[[ Who a ball ran into between two moments, if anyone. ]]
+local function ballHit(ball: Ball, from: number, to: number, prey: { Prey }): (Prey?, Vector3)
+	local flight = ball.LandAt - ball.At
+	local steps = math.max(1, math.ceil((to - from) * ball.Lob.Speed / 1.2))
+	local at = ball.Position
+	for i = 1, steps do
+		at = EnemyConfig.LobAt(ball.From, ball.Position, math.clamp((from + (to - from) * i / steps - ball.At) / flight, 0, 1))
+		for _, p in ipairs(prey) do
+			-- A body is a line from the feet to the head, with the root in the middle.
+			local nearest = p.Position + Vector3.new(0, math.clamp(at.Y - p.Position.Y, -2.5, 1.8), 0)
+			if (at - nearest).Magnitude <= ball.Reach then
+				return p, at
+			end
+		end
+	end
+	return nil, at
+end
+
+--[[ A ball has burst at a point. It leaves a pool on the ground under it. ]]
+local function burst(ball: Ball, at: Vector3, now: number)
+	local config = ball.Lob.Pool
+	local ground = Workspace:Raycast(at + Vector3.new(0, 1, 0), Vector3.new(0, -12, 0), worldParams)
+	if not ground or ground.Normal.Y < 0.6 then
+		EnemyNet.Push(events, EnemyNet.Op.Goo, ball.Id, at.X, at.Y, at.Z)
+		return
+	end
+	local spot = ground.Position
+	-- On top of another one it tops that up instead, or a crowd would cover the town.
+	local pool: Pool? = nil
+	for _, other in ipairs(pools) do
+		if (other.Position - spot).Magnitude <= config.Radius * 0.5 then
+			pool = other
+			break
+		end
+	end
+	if pool then
+		pool.Until = now + config.Seconds
+		spot = pool.Position
+	else
+		if #pools >= MAX_POOLS then
+			table.remove(pools, 1)
+		end
+		table.insert(pools, { Position = spot, Until = now + config.Seconds, Pool = config })
+	end
+	EnemyNet.Push(events, EnemyNet.Op.Goo, ball.Id, spot.X, spot.Y, spot.Z, EnemyNet.PackPair(config.Radius, config.Seconds))
+end
+
+local function stepGoo(now: number, prey: { Prey })
 	for i = #balls, 1, -1 do
 		local ball = balls[i]
-		if now >= ball.LandAt then
+		local p, at = ballHit(ball, ball.Seen, math.min(now, ball.LandAt), prey)
+		ball.Seen = now
+		if p or now >= ball.LandAt then
 			table.remove(balls, i)
-			for _, p in ipairs(prey) do
-				local gap = p.Position - ball.Position
-				-- A root sits about 3 above the ground. Jump high enough and it passes under.
-				if math.sqrt(gap.X * gap.X + gap.Z * gap.Z) <= ball.Reach and math.abs(gap.Y - 2) <= 5 then
-					local character = p.Root.Parent
-					if character then
-						character:SetAttribute("SlimedSlow", ball.Lob.Slow)
-						character:SetAttribute("SlimedUntil", Workspace:GetServerTimeNow() + ball.Lob.SlowSeconds)
-					end
-					if now >= (safeUntil[p.Player] or 0) then
-						safeUntil[p.Player] = now + HIT_GRACE
-						strike(p, ball.Damage, ball.From)
-					end
+			burst(ball, at, now)
+		end
+		if p then
+			local character = not (p :: any).Pet and p.Root.Parent
+			if character then
+				slime(character, ball.Lob.Slow, ball.Lob.SlowSeconds)
+				character:SetAttribute("SlimedHit", Workspace:GetServerTimeNow())
+			end
+			if now >= (safeUntil[p.Player] or 0) then
+				safeUntil[p.Player] = now + HIT_GRACE
+				strike(p, ball.Damage * ball.Lob.Hurt, ball.From)
+			end
+		end
+	end
+
+	for i = #pools, 1, -1 do
+		local pool = pools[i]
+		if now >= pool.Until then
+			table.remove(pools, i)
+			continue
+		end
+		for _, p in ipairs(prey) do
+			local gap = p.Position - pool.Position
+			-- A root sits about 3 above the ground, so jumping clears it.
+			if not (p :: any).Pet and gap.X * gap.X + gap.Z * gap.Z <= pool.Pool.Radius ^ 2 and gap.Y > -1 and gap.Y < 4.4 then
+				local character = p.Root.Parent
+				if character then
+					slime(character, pool.Pool.Slow, pool.Pool.Linger)
 				end
 			end
 		end
@@ -2104,7 +2185,7 @@ function EnemyService.Start()
 					table.insert(prey, pet :: any)
 				end
 			end
-			landBalls(now, prey)
+			stepGoo(now, prey)
 			for _, skull in pairs(table.clone(skulls)) do
 				flySkull(skull, now, dt, prey)
 			end

@@ -25,6 +25,7 @@ local ClassBody = require(Modules.ClassBody)
 local ClassBodyConfig = require(Config.ClassBodyConfig)
 local ClassConfig = require(Config.ClassConfig)
 local Create = require(UIModules.Create)
+local DifficultyConfig = require(Config.DifficultyConfig)
 local GunConfig = require(Config.GunConfig)
 local GunMeshes = require(Modules.GunMeshes)
 local LobbyConfig = require(Config.LobbyConfig)
@@ -296,7 +297,11 @@ local function dress(inside: boolean, going: boolean, left: number, dt: number)
 	end
 	local veil = portal:FindFirstChild("Veil") :: BasePart?
 	if veil then
-		veil.Color = veil.Color:Lerp(if going then VEIL_READY else VEIL, math.min(dt * 4, 1))
+		-- The portal is the colour of how hard it is in there. Normal is its own violet.
+		local id = runState:GetAttribute("Difficulty") or DifficultyConfig.Default
+		local color = if id ~= DifficultyConfig.Default then DifficultyConfig.Get(id).Color:Lerp(Color3.new(), 0.25)
+			elseif going then VEIL_READY else VEIL
+		veil.Color = veil.Color:Lerp(color, math.min(dt * 4, 1))
 	end
 	local swirl = portal:FindFirstChild("Swirl") :: BasePart?
 	if swirl then
@@ -336,7 +341,7 @@ local function buildCover()
 	local function onTravel()
 		local going = player:GetAttribute("Travelling") == true
 		if going then
-			coverText.Text = if RunPhase.Of(player) == "Lobby" then "THE ISLAND" else "DEFEND THE CASTLE"
+			coverText.Text = if RunPhase.Of(player) == "Lobby" then "THE ISLAND" else "DEFEND THE CASTLE: " .. string.upper(DifficultyConfig.Get(runState:GetAttribute("Difficulty")).Name)
 			VFX.Sound("Cast", Workspace.CurrentCamera)
 		end
 		local how = TweenInfo.new(LobbyConfig.Fade, Enum.EasingStyle.Quad)
@@ -418,7 +423,7 @@ local function step(dt: number)
 		title.TextColor3 = if endsAt > 0 then Color3.new(1, 1, 1) else color
 		title.Text = if endsAt > 0 then string.format(if late then "JOINING IN %d" else "STARTING IN %d", left)
 			elseif late then "STAND HERE TO JOIN" else "STAND HERE TO START"
-		detail.Text = if late then string.format("A run is on. They are at wave %d", runState:GetAttribute("Wave") or 1)
+		detail.Text = if late then string.format("A run is on. They are at wave %d, on %s", runState:GetAttribute("Wave") or 1, DifficultyConfig.Get(runState:GetAttribute("Difficulty")).Name)
 			elseif endsAt > 0 then (if ready >= here then "Step off to stop it" elseif inside then missing() else "It starts without you if you are not here")
 			elseif client.Loadout.Class then "" else "Choose a class at one of the shrines first"
 	end
@@ -473,7 +478,9 @@ function LobbyController.Start(clientState: any)
 	local keys = { Enum.KeyCode.One, Enum.KeyCode.Two, Enum.KeyCode.Three, Enum.KeyCode.Four }
 	UserInputService.InputBegan:Connect(function(input, processed)
 		local index = table.find(keys, input.KeyCode)
-		if index and folder and not processed then
+		-- On the dais they choose how hard it will be: DifficultyController.
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if index and folder and not processed and not (root and LobbyConfig.InCircle(root.Position) and not player:GetAttribute("Waiting")) then
 			ask(index)
 		end
 	end)

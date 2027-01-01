@@ -141,6 +141,11 @@ never saved.
 | Piece | Where |
 |---|---|
 | Guns, spell books, powers, upgrades | `GunConfig`, `PowerConfig`, `UpgradeConfig` |
+| **Easy, Normal, Hard, Nightmare** | `DifficultyConfig`, voted for on the dais (`LobbyService`, `DifficultyController`), put into force by `WaveConfig.SetDifficulty`. Normal is all ones: tune the game there |
+| **Training**: lasting stats per class, bought with coins | `TrainingConfig`, added up in `ClassConfig.Stats`; `TrainingController` is the window |
+| Coin shop, bag, presents, wheel, login streak, quests, potions | `ShopConfig`, `QuestConfig`; `ShopService`, `QuestService`, `BoostService`. Windows and the pictures at the sides of the island are built with `StoreKit`, and `StoreKit.IconSpot` is where each picture goes |
+| What costs Robux, and who owns a pass | `MonetizationConfig`, `PassService`, `TreasuryController`, which also has the starter bundle card |
+| Boons that fall from enemies | `BoonConfig`, `BoonService`, `BoonController` |
 | Scout, Sheriff, Gunner, Warlock; **every final player stat** | `ClassConfig` (`ClassConfig.Stats`, called by both sides) |
 | Fire, frost, shock numbers | `ElementConfig` |
 | Burning and freezing enemies, burning ground | `ElementService`. Shock and team combos are in `CombatService` |
@@ -176,7 +181,7 @@ never saved.
 | Your own guns, hands and arms on screen | `ViewModelController` |
 | Minimap | `MinimapController`, with the town outline measured by `MapService` |
 | Drawing enemies and crystals | `HordeController` |
-| Slime balls and splats; homing skulls, on the client | `GooController`; `SkullController` |
+| Slime balls and the pools they leave; homing skulls, on the client | `GooController`; `SkullController` |
 | How the bosses fight; what they leave in the world | `BossBrain` (the king, and hands the rest on by `Boss.Style`), `BoneLordBrain`, `AlphaBrain`, `MegaSlimeBrain`, and `BossKit`, which they share; `BossController` |
 | The three staged bosses' bodies | Modelled by `tools/blender_bonelord.py`, `blender_alpha.py`, `blender_megaslime.py`, packed by `tools/pack_bosses.py` into `BossMeshData`, uploaded by `BossPublisher`: `require(game.ServerScriptService.BossPublisher:Clone()).Run()` in the command bar, game stopped |
 | The bodies of the four classes | Realistic low poly with painted pixel textures. `ClassBody` puts one over the hidden avatar (`LoadoutService.showGun` asks), `ClassBodyController` bends it, `LobbyController` stands them on the shrines. Modelled by `tools/classes/` (`export.py` in Blender, then `pack.py`) into `ClassMeshData` and `ClassBodyConfig`, uploaded by `ClassPublisher`: `require(game.ServerScriptService.ClassPublisher:Clone()).Run()` in the command bar, game stopped. Until then everything looks as before |
@@ -265,7 +270,8 @@ the ward's position, the enemy mix, the scaling and the crystals.
 - **For testing in Studio**, set `CatapultAsk`, `TownAsk`, `EndAsk` or
   `BossAsk` (`"BoneLord"`, `"Alpha"`, `"MegaSlime"`, `"GoblinKing"`) on `RunState` from the server. `PetAsk` (`"Yeti:3,Fox:1"`) gives everyone those
   pets and `EggAsk` (`true`) opens eggs for nothing, and neither touches a save: Studio plays on
-  your real one.
+  your real one. `TrainAsk` (0 to 10) plays as if every skill had that level, and `NoRecord` keeps a
+  run out of the best waves. **`ShopAsk` and `CoinAsk` ARE kept in the save**: see the end of `ShopService.
 - **The road's width is measured at start** with raycasts to both sides, so the
   horde fills the street. If the streets or the castle gate move, redo
   `WaveConfig.Routes` and `WardPosition`: they are coordinates, not references.
@@ -295,7 +301,7 @@ What each one does. Numbers are in `EnemyConfig`:
 | | Attack | The answer to it |
 |---|---|---|
 | Goblin | Fires a gun; aim locks just before the shot | Move |
-| Slime | Lobs a goo ball (`Ranged.Lob`) that slows you | Change direction |
+| Slime | Lobs a goo ball (`Ranged.Lob`). It hurts and slows whoever it touches, and hit or miss it leaves a pool that slows (`stepGoo` in `EnemyService`) | Change direction, jump the pools |
 | Skeleton | A mage. Throws a skull that homes in (`Ranged.Chase`) | Shoot the skull: one bullet breaks it |
 | Wolf | Crouches, then leaps from up to 36 studs (`Pounce`). Bites up close | Change direction, or shoot it mid-leap: it crashes and lies stunned |
 | Goblin Warrior | Six-round SMG burst whose aim creeps after you | Keep moving, or use cover |
@@ -597,13 +603,13 @@ src/
 │   ├── Config/      Designer-tunable values. No magic numbers in services.
 │   └── Modules/     Shared utilities, types, the remote manifest
 ├── server/          → ServerScriptService
-│   └── Services/    27: AlphaBrain, BoneLordBrain, BossBrain, BossKit, CatapultBrain, Character, Combat, Crystal, Data, Element, Enemy, Event,
-│                       Hurt, Insight, Lair, Leaderboard, Loadout, Lobby, Map, MegaSlimeBrain, NetGuard, Pet, Power,
-│                       Replication, SpellBrain, Stats, Wave
+│   └── Services/    32: AlphaBrain, BoneLordBrain, Boon, Boost, BossBrain, BossKit, CatapultBrain, Character, Combat, Crystal, Data, Element, Enemy, Event,
+│                       Hurt, Insight, Lair, Leaderboard, Loadout, Lobby, Map, MegaSlimeBrain, NetGuard, Pass, Pet, Power, Quest,
+│                       Replication, Shop, SpellBrain, Stats, Wave
 └── client/          → StarterPlayerScripts
-    └── Controllers/ 33: Ability, Atmosphere, Boss, Build, Camera, CharmRack, Circle, DamageNumbers, Down, EnemyAnimation,
-                        Event, FX, Goo, Gun, Horde, Hurt, Lair, Lobby, Merchant, Minimap, Moon, Movement, Pet, PetMenu, Power, Sun,
-                        Range, Rig, RunHud, Skull, Stats, UI, ViewModel
+    └── Controllers/ 49: Ability, Atmosphere, Bag, Board, Boon, Boss, Build, Camera, CharmRack, Circle, ClassBody, CoinShop, Cosmetic, DamageNumbers, Difficulty, Down, EnemyAnimation,
+                        Event, FX, Gifts, Goo, Gun, HatchCard, Hatchery, Horde, Hurt, Lair, Lobby, Login, Merchant, Minimap, Moon, Movement, Pet, PetHud, PetMenu, Potion, Power, Quest, Sun,
+                        Range, Rig, RunHud, Skull, Stats, StoreKit, Training, Treasury, UI, ViewModel, Wheel
 ```
 
 Rojo suffix conventions: `.server.luau` → `Script`, `.client.luau` →
@@ -630,9 +636,8 @@ Rojo suffix conventions: `.server.luau` → `Script`, `.client.luau` →
 
 - **Both zone gates are decorative.** The village gate and the Zone 2 gate carry
   `RequiresPower = 1200`; nothing reads it, so players walk through.
-- **Coins only hatch pets.** The coin shop on the lobby
-  island is a set with COMING SOON across it.
-- **One idle player holds up the whole lobby**: a run starts only once everyone is on the dais.
+- **Difficulties have only been balanced by a bot playing alone as Scout.** Teams, voting with
+  several players and the other classes' training have not been tried.
 - **The boss arena is unused.** Bosses march down the road instead.
 - **Audio is only stock Roblox gun, hook and card sounds.** Every uploaded id in
   `AssetConfig` is `0`.
@@ -648,8 +653,6 @@ These cannot be done from code. Ask the user; do not work around them.
       gives sharper light and shadow but costs performance.
 - [ ] **Enable Studio Access to API Services** — File → Game Settings →
       Security. Until this is on, every DataStore call fails.
-- [ ] **Create gamepasses and developer products**, paste ids into
-      `MonetizationConfig`.
 - [ ] **Upload audio and icons**, fill in `AssetConfig`.
 
 ## Coordination between the two Claudes

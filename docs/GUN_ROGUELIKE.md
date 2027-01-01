@@ -31,7 +31,9 @@ four classes below are new and much smaller.
 Each enemy asks something different of you:
 
 - **Goblin** shoots. Keep moving.
-- **Slime** lobs goo where you are heading, and it slows you. Change direction.
+- **Slime** lobs goo where you are heading. If the ball touches you it hurts and slows you by 45%
+  for 2.5 seconds. Hit or miss, it leaves a pool for 5 seconds that slows anyone in it by 35%
+  and does no damage. Slows do not add up. Jump the pools.
 - **Skeleton** throws a skull that hunts you. Shoot it: one bullet breaks it.
 - **Wolf** crouches, then leaps from up to 36 studs away. Change direction, or
   shoot it in the air and it crashes down stunned.
@@ -52,10 +54,28 @@ battlefield in front of the gate.
 **Damage numbers** are whole numbers. Quick hits on one enemy add up in a single
 number: white is a hit, gold a critical, red the kill.
 
-Nothing in a run is saved except coins, pets, kill counts and the best wave.
+Nothing in a run is saved except coins, pets, kill counts, quests and the best wave.
 
 **First person only.** You see everything you carry; other players see your
 character holding the newest gun.
+
+## Difficulty and training
+
+Everyone on the dais votes, 1 to 4. Most votes win, and a tie goes to the easier one.
+
+| | Enemy health | Damage to you | Enemies | Coins | Meant for |
+|---|---|---|---|---|---|
+| Easy | 0.6x | 0.8x | 0.9x | 0.75x | New players. Does not count for Highest Wave |
+| Normal | 1x | 1x | 1x | 1x | The game as it is tuned |
+| Hard | 1.35x | 1.65x | 1.05x | 1.5x | 20 levels of training |
+| Nightmare | 2.3x | 3.8x | 1.1x | 2.5x | 35 levels of training |
+
+**Training** (U on the island) makes one class better for good, for coins: health, damage,
+criticals, speed, and one of its own. Ten levels each, 1,000 coins for the first and 40,000
+for the last.
+
+A bot alone as Scout lost on wave 13 to 14 on Normal untrained and 20 with 20 levels, on 11 on
+Hard either way, and on 7 on Nightmare untrained and 11 with 35 levels. It does not dodge.
 
 ## What makes runs different
 
@@ -174,16 +194,22 @@ optional, and the horde falters while you help. Numbers are in `EventConfig`.
 ## The lobby island
 
 Besides the shrines and the dais: boards for highest wave, most kills and your own stats; a
-shooting range with a 30 second challenge, for fun only; stepping stones to a lookout; and
-the coin shop. The shop is not open yet, and Fergus Pennywhistle tells you so (E to talk).
-What he says is `Merchant` in `LobbyConfig`.
+shooting range with a 30 second challenge, for fun only; stepping stones to a lookout; the
+lucky wheel; and the coin shop, where Fergus Pennywhistle (E to talk) sells potions, perks,
+trails and auras. What he says is `Merchant` in `LobbyConfig`.
+
+Down the left side: Treasury (M), Bag (B), Pets (P), Training (U). Down the right, level with
+them: Gifts (G), Quests (J), Login (K). Under those is the starter bundle (N) for the first half
+hour. H tucks it away at the edge.
 
 ## Pets and eggs
 
-At the hatchery, right of where you arrive, E at an egg or P anywhere on the island opens the
-window. The Forest Egg costs 1,000 coins and the first is free; the Blood Moon Egg costs 6,000,
-has better odds and no commons. The odds are on screen, and there is an Epic or better within
-25 eggs. Pets are kept for good, copies take one to level 5, and two come along on a run.
+At the hatchery, right of where you arrive, E at an egg opens it there and then, and P anywhere
+on the island shows your pets. The Forest Egg costs 25,000 coins, the Blood Moon Egg 125,000 and
+the Sun Egg 400,000, and the odds are on the board over each. Pets are kept for good, copies
+take one to level 10, and three come along on a run. They can fall, and do not heal by themselves.
+
+There are 52. Some of them:
 
 | Pet | Does |
 |---|---|

@@ -5,6 +5,8 @@
 	This run's numbers are attributes on the Player, so every client can show
 	everybody's: RunKills, RunBosses, RunRevives, and RunBest when the run beat
 	that player's highest wave. The lasting ones are in the profile's Stats.
+
+	In Studio, NoRecord on RunState keeps test runs out of the best waves.
 ]]
 
 local Players = game:GetService("Players")
@@ -14,6 +16,7 @@ local RunService = game:GetService("RunService")
 local RunPhase = require(ReplicatedStorage:WaitForChild("Modules").RunPhase)
 
 local StatsConfig = require(ReplicatedStorage:WaitForChild("Config").StatsConfig)
+local WaveConfig = require(ReplicatedStorage:WaitForChild("Config").WaveConfig)
 
 local DataService = require(script.Parent.DataService)
 local LeaderboardService = require(script.Parent.LeaderboardService)
@@ -85,7 +88,17 @@ function StatsService.SetWave(wave: number)
 			tally.OldBest = stats.BestWave or 0
 			stats.RunsPlayed = (stats.RunsPlayed or 0) + 1
 		end
-		if tally.From :: number <= StatsConfig.JoinedByWave and wave > (stats.BestWave or 0) then
+		if tally.From :: number > StatsConfig.JoinedByWave then
+			continue
+		end
+		local runState = (ReplicatedStorage :: any).RunState
+		if RunService:IsStudio() and runState:GetAttribute("NoRecord") then
+			stats.BestOn = {}
+			continue
+		end
+		local id = runState:GetAttribute("Difficulty")
+		stats.BestOn[id] = math.max(stats.BestOn[id] or 0, wave)
+		if WaveConfig.Difficulty.Ranked and wave > (stats.BestWave or 0) then
 			stats.BestWave = wave
 			tally.NewBest = true
 			tally.Changed = true

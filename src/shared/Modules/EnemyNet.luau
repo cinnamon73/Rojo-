@@ -24,7 +24,7 @@ local MOVE_BYTES = 9
 local MOVES_PER_PACKET = 95
 
 EnemyNet.Op = { Spawn = 1, Die = 2, Swing = 3, Hurt = 4, Drop = 5, Take = 6, Status = 7, Shot = 8, Skull = 9, Pop = 10, Leap = 11, Act = 12, Shell = 13, Cast = 14, Fade = 15,
-	Stage = 16, Mark = 17, Wave = 18, Burn = 19 }
+	Stage = 16, Mark = 17, Wave = 18, Burn = 19, Goo = 20 }
 -- What a Leap event says it is doing now.
 EnemyNet.Leap = { Ready = 1, Fly = 2, Land = 3, Knocked = 4, Thrown = 5, Down = 6 }
 
@@ -81,7 +81,10 @@ end
 	  Mark   x, y, z of somewhere about to be hit, its radius and how many seconds
 	  Wave   x, y, z a shockwave starts from, how far it goes and how fast
 	  Burn   x, y, z of burning ground, its radius and for how many seconds
-	         The last three have two numbers in one place. See PackPair
+	  Goo    that slime's ball has burst: x, y, z of the pool it leaves, its radius and
+	         for how many seconds. Radius 0 is no pool, and the same place again is the
+	         same pool lasting longer
+	         The last four have two numbers in one place. See PackPair
 	  Shell  x, y, z a grenade will land, and which of the volley, plus 100 at the ward
 
 	  Cast   a spell, from EnemyAnimation.MoveOrder, and x, y, z of the caster

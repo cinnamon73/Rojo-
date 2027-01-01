@@ -12,6 +12,7 @@
 
 local GunConfig = require(script.Parent.GunConfig)
 local PactConfig = require(script.Parent.PactConfig)
+local TrainingConfig = require(script.Parent.TrainingConfig)
 local UpgradeConfig = require(script.Parent.UpgradeConfig)
 
 type Stats = UpgradeConfig.Stats
@@ -188,13 +189,17 @@ end
 	Everything a loadout adds up to. `boosted` is while the class's ability is
 	running.
 ]]
-function ClassConfig.Stats(loadout: { Class: string?, Guns: Owned, Powers: Owned, Upgrades: { [string]: number }, Pacts: { string }? }, boosted: boolean): Stats
+function ClassConfig.Stats(loadout: { Class: string?, Guns: Owned, Powers: Owned, Upgrades: { [string]: number }, Pacts: { string }?, Training: { [string]: number }? }, boosted: boolean): Stats
 	local stats = UpgradeConfig.Compute(loadout.Upgrades)
 	local class = ClassConfig.Get(loadout.Class)
 	if class then
+		TrainingConfig.Apply(stats, class.Id, loadout.Training, false)
 		class.Apply(stats, loadout)
 	end
 	PactConfig.Apply(stats, loadout)
+	if class then
+		TrainingConfig.Apply(stats, class.Id, loadout.Training, true)
+	end
 	if class and boosted and class.Ability.Boost then
 		class.Ability.Boost(stats)
 	end

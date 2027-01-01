@@ -29,6 +29,7 @@ local VFX = require(Modules.VFX)
 
 local CameraController = require(script.Parent.CameraController)
 local PetController = require(script.Parent.PetController)
+local StoreKit = require(script.Parent.StoreKit)
 
 local PetMenuController = {}
 
@@ -371,7 +372,7 @@ local function build()
 	}, { Create.Corner(Theme.Radius.Small) }) :: Frame
 	text("P", key, UDim2.fromScale(1, 1), UDim2.new(), 18, { TextXAlignment = CENTRE, TextColor3 = Theme.Color.Backdrop, Font = Theme.Font.Display })
 	key.Visible = UserInputService.KeyboardEnabled
-	text("Pets", icon, UDim2.new(1, 40, 0, 20), UDim2.new(0, -20, 1, 6), 16, { TextXAlignment = CENTRE, TextStrokeTransparency = 0.4 })
+	text("Pets", icon, UDim2.new(1, 40, 0, 22), UDim2.new(0, -20, 1, 5), 19, { TextXAlignment = CENTRE, TextStrokeTransparency = 0.4 })
 	icon.Activated:Connect(function()
 		show(onIsland())
 	end)
@@ -401,7 +402,8 @@ local function build()
 	local function resize()
 		local view = camera.ViewportSize
 		fit.Scale = math.clamp(math.min(view.X / (WIDE + 40), view.Y / (TALL + 40)), 0.32, 1.4)
-		iconFit.Scale = math.clamp(view.Y / 1000, 0.62, 1.3)
+		iconFit.Scale = StoreKit.IconSize()
+		icon.Position = StoreKit.IconSpot(0, iconFit.Scale)
 	end
 	camera:GetPropertyChangedSignal("ViewportSize"):Connect(resize)
 	resize()

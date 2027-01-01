@@ -12,6 +12,7 @@
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
 local RunPhase = require(Modules.RunPhase)
@@ -25,12 +26,14 @@ local EvolutionConfig = require(Config.EvolutionConfig)
 local GunConfig = require(Config.GunConfig)
 local PactConfig = require(Config.PactConfig)
 local PowerConfig = require(Config.PowerConfig)
+local TrainingConfig = require(Config.TrainingConfig)
 local UpgradeConfig = require(Config.UpgradeConfig)
 local WaveConfig = require(Config.WaveConfig)
 local Logger = require(Modules.Logger)
 local Remotes = require(Modules.Remotes)
 
 local CharacterService = require(script.Parent.CharacterService)
+local DataService = require(script.Parent.DataService)
 local HurtService = require(script.Parent.HurtService)
 local NetGuard = require(script.Parent.NetGuard)
 
@@ -68,6 +71,7 @@ type State = {
 	Upgrades: { [string]: number },
 	Pacts: { string },
 	PactsDue: number, -- still to be offered
+	Training: { [string]: number }, -- the class's own, from the profile
 	Stats: UpgradeConfig.Stats,
 	Picks: number,
 	Offer: { Card }?,
@@ -142,6 +146,7 @@ local function push(player: Player)
 		Powers = state.Powers,
 		Upgrades = state.Upgrades,
 		Pacts = state.Pacts,
+		Training = state.Training,
 		Picks = state.Picks,
 		Offer = state.Offer,
 		Kills = state.Kills,
@@ -169,6 +174,7 @@ local function fresh(): State
 		Upgrades = {},
 		Pacts = {},
 		PactsDue = 0,
+		Training = {},
 		Stats = UpgradeConfig.BaseStats(),
 		Picks = 0,
 		Offer = nil,
@@ -644,6 +650,35 @@ function LoadoutService.FillAll()
 	end
 end
 
+--[[ In Studio, TrainAsk on RunState is how far everything is trained, and touches no save. ]]
+local function trainingOf(player: Player, class: string?): { [string]: number }
+	local runState = RunService:IsStudio() and ReplicatedStorage:FindFirstChild("RunState")
+	local ask = runState and runState:GetAttribute("TrainAsk") :: number?
+	if ask and class then
+		local levels = {}
+		for _, skill in ipairs(TrainingConfig.For(class)) do
+			levels[skill.Id] = ask
+		end
+		return levels
+	end
+	local profile = DataService.Get(player)
+	return table.clone(profile and class and profile.Training[class] or {})
+end
+
+--[[ Their training changed, or has only now been loaded. ]]
+function LoadoutService.Retrain(player: Player)
+	local state = states[player]
+	if state and state.Class then
+		state.Training = trainingOf(player, state.Class)
+		recompute(state)
+		applyHealth(player, classesOpen)
+		if classesOpen then
+			fillMagazines(state)
+		end
+		push(player)
+	end
+end
+
 function LoadoutService.PickClass(player: Player, id: any)
 	local state = states[player]
 	local class = ClassConfig.Get(id)
@@ -653,6 +688,7 @@ function LoadoutService.PickClass(player: Player, id: any)
 	state.Guns = {} -- whatever another class had, if this is the lobby
 	state.Offer = nil -- its cards may be for those guns
 	state.Class = class.Id
+	state.Training = trainingOf(player, class.Id)
 	lastClass[player] = class.Id
 	addGun(state, class.Gun)
 	applyHealth(player, true)
@@ -882,6 +918,7 @@ function LoadoutService.Start()
 		lastClass[player] = nil
 	end)
 
+	DataService.ProfileLoaded:Connect(LoadoutService.Retrain)
 	CharacterService.CharacterReady:Connect(function(player: Player)
 		join(player)
 		local state = states[player]

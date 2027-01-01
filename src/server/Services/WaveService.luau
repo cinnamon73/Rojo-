@@ -12,6 +12,7 @@
 
 	  Phase         "Waiting" | "Lobby" (see LobbyService) | "Starting" | "Wave" | "Ended"
 	  Wave          current wave
+	  Difficulty    a DifficultyConfig id, see LobbyService
 	  Horde         true on a goblins-only wave, which a boss comes with
 	  Boss          name of the boss on the field, or of all that came, or ""
 	  BossBars      each that came, one for each player, as "Alpha:0.42:2:1,MegaSlime:1:1:0":
@@ -36,6 +37,7 @@ local Config = ReplicatedStorage:WaitForChild("Config")
 
 local Logger = require(Modules.Logger)
 local RunPhase = require(Modules.RunPhase)
+local DifficultyConfig = require(Config.DifficultyConfig)
 local WaveConfig = require(Config.WaveConfig)
 
 local BoonService = require(script.Parent.BoonService)
@@ -400,6 +402,7 @@ function WaveService.Start()
 	ward = buildWard()
 	set("Phase", "Waiting")
 	set("Wave", 1)
+	set("Difficulty", DifficultyConfig.Default)
 	set("Remaining", 0)
 	set("PhaseEndsAt", 0)
 	set("CastleMax", castleMost)

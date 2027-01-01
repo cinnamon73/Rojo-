@@ -144,7 +144,7 @@ local function build()
 			Name = "Pip" .. tier, Size = UDim2.fromOffset(54, 10), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -24 - (#QuestConfig.Tiers - tier) * 62, 0, 24), BorderSizePixel = 0, Parent = bonus.Frame,
 		}, { Create.Corner(UDim.new(1, 0)) }) :: Frame
 	end
-	Kit.Icon("Quests", Enum.KeyCode.J, "QuestScroll", 2, PARCHMENT, window, function()
+	Kit.Icon("Quests", Enum.KeyCode.J, "QuestScroll", 3, PARCHMENT, window, function()
 		local many = ready()
 		return if many > 0 then tostring(many) else nil
 	end)

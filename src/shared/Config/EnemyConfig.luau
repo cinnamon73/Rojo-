@@ -43,11 +43,16 @@ export type EnemyAppearance = {
 }
 
 --[[
-	For shots that fly in an arc and can be seen coming. Dodge is then how close
-	to the splat still counts as a hit. Lead is how much of your running it allows
-	for: 0 aims where you are, 1 where you will be.
+	For shots that fly in an arc and can be seen coming. Dodge is then how close the
+	ball has to pass to hit. Lead is how much of your running it allows for: 0 aims
+	where you are, 1 where you will be. Slow is the share of your speed a direct hit
+	takes, and Hurt multiplies the enemy's Damage for one.
+
+	Hit or miss, it leaves a Pool, which slows whoever stands in it and for Linger
+	seconds after. A pool does no damage.
 ]]
-export type Lob = { Speed: number, Lead: number, Slow: number, SlowSeconds: number }
+export type Pool = { Radius: number, Seconds: number, Slow: number, Linger: number }
+export type Lob = { Speed: number, Lead: number, Slow: number, SlowSeconds: number, Hurt: number, Pool: Pool }
 
 --[[
 	For shots that chase their target. Turn is how sharply, in radians a second:
@@ -186,8 +191,11 @@ define({
 	AttackRange = 50,
 	AttackCooldown = 2.0,
 	Ranged = {
-		Cooldown = 3.6, AimLock = 0.15, Dodge = 4.5,
-		Lob = { Speed = 52, Lead = 0.75, Slow = 0.45, SlowSeconds = 2.5 },
+		Cooldown = 3.6, AimLock = 0.15, Dodge = 2.4,
+		Lob = {
+			Speed = 52, Lead = 0.75, Slow = 0.45, SlowSeconds = 2.5, Hurt = 1.5,
+			Pool = { Radius = 5, Seconds = 5, Slow = 0.35, Linger = 0.5 },
+		},
 	},
 	XPReward = 12,
 	CoinReward = 8,
@@ -613,6 +621,12 @@ end
 --[[ How long a lobbed shot is in the air. Both sides use it, so it lands on time. ]]
 function EnemyConfig.FlightSeconds(lob: Lob, distance: number): number
 	return math.max(0.3, distance / lob.Speed)
+end
+
+--[[ Where a lobbed shot is, 0 to 1 of the way there. ]]
+function EnemyConfig.LobAt(from: Vector3, to: Vector3, t: number): Vector3
+	local lift = math.min(5, (to - from).Magnitude * 0.12)
+	return from:Lerp(to, t) + Vector3.new(0, t * (1 - t) * 4 * lift, 0)
 end
 
 function EnemyConfig.Count(): number

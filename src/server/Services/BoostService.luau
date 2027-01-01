@@ -15,6 +15,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunPhase = require(ReplicatedStorage:WaitForChild("Modules").RunPhase)
 
 local ShopConfig = require(ReplicatedStorage:WaitForChild("Config").ShopConfig)
+local WaveConfig = require(ReplicatedStorage:WaitForChild("Config").WaveConfig)
 local Logger = require(ReplicatedStorage:WaitForChild("Modules").Logger)
 
 local DataService = require(script.Parent.DataService)
@@ -66,7 +67,7 @@ function BoostService.Earn(player: Player, amount: number)
 	if not profile then
 		return
 	end
-	local owed = (change[player] or 0) + amount * BoostService.CoinTimes(player)
+	local owed = (change[player] or 0) + amount * WaveConfig.Difficulty.Coins * BoostService.CoinTimes(player)
 	local whole = math.floor(owed)
 	change[player] = owed - whole
 	profile.Currency.Coins += whole

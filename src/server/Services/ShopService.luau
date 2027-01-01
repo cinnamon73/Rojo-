@@ -24,6 +24,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Config = ReplicatedStorage:WaitForChild("Config")
+local ClassConfig = require(Config.ClassConfig)
 local DataSchema = require(ReplicatedStorage:WaitForChild("Modules").DataSchema)
 local LobbyConfig = require(Config.LobbyConfig)
 local Logger = require(ReplicatedStorage:WaitForChild("Modules").Logger)
@@ -33,6 +34,7 @@ local QuestConfig = require(Config.QuestConfig)
 local Remotes = require(ReplicatedStorage:WaitForChild("Modules").Remotes)
 local RunPhase = require(ReplicatedStorage:WaitForChild("Modules").RunPhase)
 local ShopConfig = require(Config.ShopConfig)
+local TrainingConfig = require(Config.TrainingConfig)
 
 local BoostService = require(script.Parent.BoostService)
 local DataService = require(script.Parent.DataService)
@@ -230,6 +232,34 @@ local function today(profile: any): any
 		profile.Shop.Deals = { Day = day, Taken = {} }
 	end
 	return profile.Shop.Deals
+end
+
+--[[ One more level of something, as "Class:Id". See TrainingConfig. ]]
+asks.Train = function(player, which)
+	local profile = DataService.Get(player)
+	local class, id = string.match(if type(which) == "string" then which else "", "^(%a+):(%a+)$")
+	local skill: TrainingConfig.Skill? = nil
+	for _, one in ipairs(if ClassConfig.Get(class) then TrainingConfig.For(class :: string) else {}) do
+		skill = if one.Id == id then one else skill
+	end
+	if not profile or not skill then
+		return no("There is no such training.")
+	elseif not onIsland(player) then
+		return no("You train on the island.")
+	end
+	local levels = profile.Training[class] or {}
+	local price = TrainingConfig.Price(levels, skill.Id)
+	if not price then
+		return no("That is as good as it gets.")
+	elseif profile.Currency.Coins < price then
+		return no("Not enough coins.")
+	end
+	profile.Currency.Coins -= price
+	levels[skill.Id] = TrainingConfig.Level(levels, skill.Id) + 1
+	profile.Training[class] = levels
+	LoadoutService.Retrain(player)
+	log:Info("%s trained %s %s to %d", player.Name, class :: string, skill.Id, levels[skill.Id])
+	return yes(skill.Name .. ": " .. skill.Says(levels[skill.Id]))
 end
 
 asks.Deal = function(player, index)
@@ -722,6 +752,7 @@ function ShopService.Start()
 		-- "Name:Away:3" is coming back after being gone for two whole days,
 		-- "Name:Quests:50" counts that much towards each of today's quests, 0 starts them over,
 		-- "Name:Paid:<product id>" hands over a Robux product as if it had just been paid for, and
+		-- "Name:Unbundle:0" forgets they bought the starter bundle, so it is offered again, and
 		-- "Name:Reset:0" takes back everything from the shop, trails and auras too.
 		runState:GetAttributeChangedSignal("ShopAsk"):Connect(function()
 			local name, what, amount = string.match(tostring(runState:GetAttribute("ShopAsk")), "^([%w_]+):(%w+):(%d+)$")
@@ -739,6 +770,11 @@ function ShopService.Start()
 				profile.Shop.Login = { Day = ShopConfig.Day(os.time()) - 1, Streak = count, Owed = 0 }
 			elseif what == "Away" then
 				profile.Shop.Login.Day, profile.Shop.Login.Owed = ShopConfig.Day(os.time()) - count, 0
+			elseif what == "Untrain" then
+				profile.Training = {}
+				LoadoutService.Retrain(player)
+			elseif what == "Unbundle" then
+				profile.Shop.Bundle = false
 			elseif what == "Spin" then
 				profile.Shop.SpunAt = 0
 			elseif what == "Quests" then

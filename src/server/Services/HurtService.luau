@@ -21,6 +21,7 @@ local Workspace = game:GetService("Workspace")
 local Modules = ReplicatedStorage:WaitForChild("Modules")
 local RunPhase = require(Modules.RunPhase)
 local GameConfig = require(ReplicatedStorage:WaitForChild("Config").GameConfig)
+local WaveConfig = require(ReplicatedStorage:WaitForChild("Config").WaveConfig)
 local Logger = require(Modules.Logger)
 local Remotes = require(Modules.Remotes)
 
@@ -118,6 +119,7 @@ function HurtService.Hurt(prey: Prey, amount: number, from: Vector3)
 	if humanoid.Health <= 0 or HurtService.IsDown(player) or os.clock() < (safeUntil[player] or 0) then
 		return
 	end
+	amount *= WaveConfig.Difficulty.Hurt
 	local share = amount / math.max(humanoid.MaxHealth, 1)
 	local lives: number?, safe = nil, 0
 	if amount >= humanoid.Health then

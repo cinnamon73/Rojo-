@@ -30,6 +30,7 @@ local Theme = require(UIModules.Theme)
 local Worn = require(UIModules.Worn)
 local CharmConfig = require(Config.CharmConfig)
 local ClassConfig = require(Config.ClassConfig)
+local DifficultyConfig = require(Config.DifficultyConfig)
 local ElementConfig = require(Config.ElementConfig)
 local EnemyConfig = require(Config.EnemyConfig)
 local EventConfig = require(Config.EventConfig)
@@ -48,6 +49,7 @@ local AbilityController = require(script.Parent.AbilityController)
 local BuildController = require(script.Parent.BuildController)
 local CameraController = require(script.Parent.CameraController)
 local GunController = require(script.Parent.GunController)
+local DifficultyController = require(script.Parent.DifficultyController)
 local LairController = require(script.Parent.LairController)
 local MovementController = require(script.Parent.MovementController)
 local StoreKit = require(script.Parent.StoreKit)
@@ -596,7 +598,8 @@ local function drawRun()
 	ui.vitals.Visible = fighting
 	ui.castleFill.Size = UDim2.fromScale(math.clamp(health / max, 0, 1), 1)
 	ui.castleFill.BackgroundColor3 = LOOK.Health:Lerp(LOOK.Castle, math.clamp(health / max * 2, 0, 1))
-	ui.wave.Text = "Wave " .. wave
+	local id = runState:GetAttribute("Difficulty") or DifficultyConfig.Default
+	ui.wave.Text = "Wave " .. wave .. (if id ~= DifficultyConfig.Default then ", " .. DifficultyConfig.Get(id).Name else "")
 
 	local bars = readBars("BossBars")
 	-- In a lair, its boss is the one that matters.
@@ -642,7 +645,7 @@ local function drawRun()
 
 	ui.ended.Visible = phase == "Ended"
 	if phase == "Ended" then
-		ui.endedText.Text = string.format("You held until wave %d. Back to the island in a moment.", wave)
+		ui.endedText.Text = string.format("You held until wave %d on %s. Back to the island in a moment.", wave, DifficultyConfig.Get(id).Name)
 	end
 end
 
@@ -801,7 +804,7 @@ local function step()
 	ui.swap.Visible = first ~= nil and not dealing and tokens() > 0
 	ui.swap.Text = string.format(if device() == "Touch" then "Swap cards (%d)" else "4. Swap cards (%d)", tokens())
 	local class = ClassConfig.Get(client.Loadout.Class)
-	local help = class and runState:GetAttribute("Wave") == 1 and phase ~= "Ended" and not ui.cards.Visible
+	local help = class and runState:GetAttribute("Wave") == 1 and phase ~= "Ended" and not ui.cards.Visible and not DifficultyController.Choosing()
 	ui.prompt.Text = if class and help then string.format(CONTROLS[device()], if device() == "Touch" then class.Ability.Name else string.lower(class.Ability.Name)) else ""
 end
 

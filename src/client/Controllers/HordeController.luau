@@ -445,7 +445,7 @@ end
 local lastBang = 0
 
 --[[ An enemy's gun going off: flash, bolt, and where it lands. ]]
-local function shoot(body: Body, finish: Vector3)
+local function shoot(id: number, body: Body, finish: Vector3)
 	local camera = Workspace.CurrentCamera
 	local distance = if camera then (body.Position - camera.CFrame.Position).Magnitude else 0
 	if distance > 300 then
@@ -457,7 +457,7 @@ local function shoot(body: Body, finish: Vector3)
 	local definition = EnemyConfig.Get(body.Kind)
 	local lob = definition and definition.Ranged and definition.Ranged.Lob
 	if lob then
-		Goo.Throw(from, finish, EnemyConfig.FlightSeconds(lob, (finish - from).Magnitude))
+		Goo.Throw(id, from, finish, EnemyConfig.FlightSeconds(lob, (finish - from).Magnitude))
 		return
 	end
 	-- Bursts are lighter and sharper than a goblin's one big shot.
@@ -484,13 +484,13 @@ local function shootOnKick(id: number, finish: Vector3, shot: number)
 		wait = math.clamp(due - body.Rigged.OneShotT, 0, 0.25)
 	end
 	if wait < 0.01 then
-		shoot(body, finish)
+		shoot(id, body, finish)
 		return
 	end
 	task.delay(wait, function()
 		-- It may have died, and its body may be someone else's by now.
 		if bodies[id] == body then
-			shoot(body, finish)
+			shoot(id, body, finish)
 		end
 	end)
 end
@@ -1001,6 +1001,9 @@ function HordeController.Start()
 				else
 					Boss.Burn(at, first, second)
 				end
+			elseif op == Op.Goo then
+				local radius, seconds = EnemyNet.UnpackPair(list[i + 5])
+				Goo.Land(id, Vector3.new(a, list[i + 3], list[i + 4]), radius, seconds)
 			elseif op == Op.Cast then
 				if bodies[id] then
 					cast(id, a, Vector3.new(list[i + 3], list[i + 4], list[i + 5]))

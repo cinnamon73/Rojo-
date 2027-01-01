@@ -136,6 +136,14 @@ Remotes.Definitions = {
 		RefillPerSecond = 2,
 	},
 
+	DifficultyRequest = {
+		Kind = "Event" :: RemoteKind,
+		Direction = "C->S",
+		Description = "Votes for how hard the next run is, by id. Only in the lobby.",
+		Burst = 6,
+		RefillPerSecond = 3,
+	},
+
 	AbilityRequest = {
 		Kind = "Event" :: RemoteKind,
 		Direction = "C->S",

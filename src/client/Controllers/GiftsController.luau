@@ -91,7 +91,7 @@ local function buildGifts()
 		local bar = Create.new("Frame", { Name = "Bar", Size = UDim2.fromOffset(CARD, 8), Position = UDim2.fromOffset(x, y + HIGH + 6), BackgroundColor3 = Theme.Color.PanelRaised, BorderSizePixel = 0, Parent = gifts.Body }, { Create.Corner(UDim.new(1, 0)) })
 		cards[index] = { Card = card, Fill = Create.new("Frame", { Name = "Fill", BackgroundColor3 = color, BorderSizePixel = 0, Parent = bar }, { Create.Corner(UDim.new(1, 0)) }) :: Frame }
 	end
-	Kit.Icon("Gifts", Enum.KeyCode.G, "Gift", 1, VIOLET, gifts, function()
+	Kit.Icon("Gifts", Enum.KeyCode.G, "Gift", 2, VIOLET, gifts, function()
 		local ready = waiting()
 		return if ready > 0 then tostring(ready) else nil
 	end)

@@ -12,8 +12,9 @@
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
-local Workspace = game:GetService("Workspace")
 
 local Config = ReplicatedStorage:WaitForChild("Config")
 local MonetizationConfig = require(Config.MonetizationConfig)
@@ -32,6 +33,8 @@ local WIDE, TALL, EDGE, GAP = 1200, 812, 28, 10
 local BUNDLE = 270 -- how wide its card is
 local JADE = Color3.fromRGB(90, 220, 140)
 local VIOLET = Color3.fromRGB(190, 120, 255)
+local SLIDE = TweenInfo.new(0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+local SPRING = TweenInfo.new(0.55, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 local CENTRE = Enum.TextXAlignment.Center
 
 local player = Players.LocalPlayer
@@ -45,6 +48,17 @@ local coinsNote: TextLabel
 local bundle: Kit.Window
 local bundleTime: TextLabel
 local side: TextButton
+local sidePet: ViewportFrame
+local tab: TextButton
+local tabFit: UIScale
+local tabPet: ViewportFrame
+local tabTime: TextLabel
+local shine: UIGradient
+local beams: { Frame } = {}
+local rims: { UIGradient } = {}
+local tucked = false -- put away at the edge of the screen, until they want it back
+local sideSpot: UDim2? = nil -- where it is, or is sliding to
+local PET, LEAN = UDim2.fromOffset(0, -46), UDim2.fromOffset(-10, -32)
 local sideFit: UIScale
 local sideTime: TextLabel
 
@@ -58,6 +72,52 @@ end
 
 local function bundleOn(): boolean
 	return client.Profile ~= nil and not Kit.Shop().Bundle and chances()
+end
+
+--[[ Puts the card and its tab where they belong. They slide there if they were on screen. ]]
+local function placeSide()
+	local size, here = Kit.IconSize(), Kit.OnIsland()
+	local fit = size * (if here then 1 else 0.8)
+	sideFit.Scale, tabFit.Scale = fit, fit
+	-- Under the last of the pictures, which leaves the pet room to stick out of the top.
+	local y, tabY = if here then math.round(284 * size) else 0, if here then math.round(228 * size) else 0
+	local spot = UDim2.new(1, if tucked then math.round(250 * fit) else -22, 0.5, y)
+	local tabSpot = UDim2.new(1, math.round((if tucked then 20 else 210) * fit), 0.5, tabY)
+	if spot == sideSpot then
+		return
+	end
+	if sideSpot and side.Visible then
+		TweenService:Create(side, SLIDE, { Position = spot }):Play()
+		TweenService:Create(tab, if tucked then SPRING else SLIDE, { Position = tabSpot }):Play()
+	else
+		side.Position, tab.Position = spot, tabSpot
+	end
+	sideSpot = spot
+end
+
+local function tuck(on: boolean)
+	tucked = on
+	placeSide()
+	Kit.Sound("Pick", if on then 0.9 else 1.3)
+end
+
+--[[ The pet bobs, the light turns, and now and then a shine runs over the price. ]]
+local function animate()
+	if not side.Visible then
+		return
+	end
+	local now = os.clock()
+	local bob = math.sin(now * 2.2)
+	sidePet.Position = PET + UDim2.fromOffset(0, bob * 3)
+	tabPet.Position = LEAN + UDim2.fromOffset(bob * 3, bob * 1.5)
+	tabPet.Rotation = -18 + math.sin(now * 1.3) * 4
+	for i, beam in ipairs(beams) do
+		beam.Rotation = i * 36 + now * 14
+	end
+	for _, rim in ipairs(rims) do
+		rim.Rotation = now * 60 % 360
+	end
+	shine.Offset = Vector2.new(math.min(now % 3.2 / 0.8, 1) * 2 - 1, 0)
 end
 
 --[[ How long the bundle is still at the side of the screen. ]]
@@ -169,34 +229,132 @@ local function buildBundle()
 		Kit.Offer(nil, "StarterBundle")
 	end)
 
-	-- The one at the side of the screen.
+	-- The one at the side of the screen, under the pictures on the right, with the pet climbing out
+	-- of the top. Put away, it is a small tab with the pet leaning in from the edge.
 	local gui = bundle.Panel.Parent :: ScreenGui
-	sideFit = Create.new("UIScale", {}) :: UIScale
-	side = Create.new("TextButton", {
-		Name = "StarterBundle", Text = "", AnchorPoint = Vector2.new(1, 0.5), Size = UDim2.fromOffset(176, 196), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Visible = false, Parent = gui,
+	local white = Color3.new(1, 1, 1)
+	local function plate(name: string, size: UDim2, round: number): (TextButton, UIScale)
+		local fit = Create.new("UIScale", {}) :: UIScale
+		local rim = Create.Stroke(white, 3) :: UIStroke
+		rim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		table.insert(rims, Create.new("UIGradient", { Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, VIOLET), ColorSequenceKeypoint.new(0.35, VIOLET), ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 190, 250)),
+			ColorSequenceKeypoint.new(0.65, VIOLET), ColorSequenceKeypoint.new(1, Color3.fromRGB(110, 70, 220)),
+		}), Parent = rim }) :: UIGradient)
+		return Create.new("TextButton", {
+			Name = name, Text = "", AutoButtonColor = false, AnchorPoint = Vector2.new(1, 0.5), Size = size, BackgroundColor3 = white, BorderSizePixel = 0, Visible = false, Parent = gui,
+		}, {
+			Create.Corner(UDim.new(0, round)), rim, fit,
+			Create.new("UIGradient", { Rotation = 90, Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, Color3.fromRGB(112, 62, 190)), ColorSequenceKeypoint.new(0.55, Color3.fromRGB(52, 30, 100)), ColorSequenceKeypoint.new(1, Color3.fromRGB(26, 18, 52)),
+			}) }),
+		}) :: TextButton, fit
+	end
+	local function outline(label: TextLabel)
+		Create.new("UIStroke", { Color = Color3.fromRGB(34, 16, 74), Thickness = 2.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual, Parent = label })
+	end
+	-- Light behind the pet: a soft glow, and beams that turn slowly.
+	local function light(parent: Instance, centre: UDim2, wide: number)
+		for i = 1, 5 do
+			Create.new("Frame", {
+				Name = "Glow", AnchorPoint = Vector2.new(0.5, 0.5), Position = centre, Size = UDim2.fromOffset(wide * i / 5, wide * i / 5), BackgroundColor3 = Color3.fromRGB(226, 160, 255), BackgroundTransparency = 0.88, BorderSizePixel = 0, Parent = parent,
+			}, { Create.Corner(UDim.new(1, 0)) })
+		end
+		for i = 1, 5 do
+			table.insert(beams, Create.new("Frame", {
+				Name = "Beam", AnchorPoint = Vector2.new(0.5, 0.5), Position = centre, Size = UDim2.fromOffset(wide * 1.12, 11), Rotation = i * 36, BackgroundColor3 = Color3.fromRGB(255, 226, 255), BorderSizePixel = 0, Parent = parent,
+			}, { Create.new("UIGradient", { Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.62), NumberSequenceKeypoint.new(1, 1),
+			}) }) }) :: Frame)
+		end
+	end
+	local function cap(words: string, place: UDim2, parent: Instance)
+		local frame = Create.new("Frame", { Name = "Key", AnchorPoint = Vector2.new(0.5, 0.5), Position = place, Size = UDim2.fromOffset(28, 28), BackgroundColor3 = Theme.Color.Text, BorderSizePixel = 0, ZIndex = 5, Parent = parent }, { Create.Corner(Theme.Radius.Small) }) :: Frame
+		Kit.Text(words, frame, UDim2.fromScale(1, 1), UDim2.new(), 18, { TextXAlignment = CENTRE, TextColor3 = Theme.Color.Backdrop, Font = Theme.Font.Display, ZIndex = 5 })
+		frame.Visible = UserInputService.KeyboardEnabled
+	end
+
+	side, sideFit = plate("StarterBundle", UDim2.fromOffset(184, 184), 22)
+	light(side, UDim2.fromOffset(92, 64), 118)
+	sidePet = Kit.Picture("Axolotl", side, UDim2.fromOffset(184, 146), PET, 1.75)
+	sidePet.ZIndex = 2
+	local title = Kit.Text("STARTER BUNDLE", side, UDim2.new(1, 0, 0, 22), UDim2.fromOffset(0, 96), 18, { TextXAlignment = CENTRE, Font = Theme.Font.Display, TextColor3 = white, ZIndex = 3 })
+	outline(title)
+	local pill = Create.new("Frame", {
+		Name = "Price", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 122), Size = UDim2.fromOffset(148, 35), BackgroundColor3 = white, BorderSizePixel = 0, ZIndex = 3, Parent = side,
 	}, {
-		Create.Corner(UDim.new(0, 18)), Create.Stroke(VIOLET, 3), sideFit,
-		Create.new("UIGradient", { Rotation = 90, Color = ColorSequence.new(VIOLET:Lerp(Theme.Color.Backdrop, 0.55), Theme.Color.Backdrop) }),
+		Create.Corner(UDim.new(0, 11)),
+		Create.new("UIGradient", { Rotation = 90, Color = if ready then ColorSequence.new(Color3.fromRGB(136, 255, 174), Color3.fromRGB(44, 186, 104)) else ColorSequence.new(Theme.Color.PanelHover, Theme.Color.Panel) }),
+	}) :: Frame
+	Kit.Text(price(thing), pill, UDim2.fromScale(1, 1), UDim2.new(), if ready then 25 else 15, { TextXAlignment = CENTRE, Font = Theme.Font.Display, TextColor3 = if ready then Color3.fromRGB(10, 50, 28) else Theme.Color.TextMuted, ZIndex = 4 })
+	shine = Create.new("UIGradient", { Rotation = 20, Offset = Vector2.new(-1, 0), Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.4, 1), NumberSequenceKeypoint.new(0.5, 0.25), NumberSequenceKeypoint.new(0.6, 1), NumberSequenceKeypoint.new(1, 1),
+	}) }) :: UIGradient
+	Create.new("Frame", { Name = "Shine", Size = UDim2.fromScale(1, 1), BackgroundColor3 = white, BorderSizePixel = 0, ZIndex = 5, Parent = pill }, { Create.Corner(UDim.new(0, 11)), shine })
+	sideTime = Kit.Text("", side, UDim2.new(1, 0, 0, 18), UDim2.fromOffset(0, 161), 14, { TextXAlignment = CENTRE, TextColor3 = Color3.fromRGB(200, 184, 236), ZIndex = 3 })
+	cap("N", UDim2.fromOffset(20, 17), pill)
+
+	-- Bigger than it looks, for thumbs. On a computer the mouse is busy looking around, so it has a key too.
+	local hide = Create.new("TextButton", {
+		Name = "Hide", Text = "", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -8, 0, 8), Size = UDim2.fromOffset(72, 72), BackgroundTransparency = 1, ZIndex = 6, Parent = side,
 	}) :: TextButton
-	Kit.Text("STARTER BUNDLE", side, UDim2.new(1, 0, 0, 20), UDim2.fromOffset(0, 9), 15, { TextXAlignment = CENTRE, Font = Theme.Font.Display })
-	Kit.Picture("Axolotl", side, UDim2.fromOffset(164, 98), UDim2.fromOffset(6, 28), 2.15)
-	Kit.Text(price(thing), side, UDim2.new(1, 0, 0, 24), UDim2.fromOffset(0, 128), if ready then 24 else 16, { TextXAlignment = CENTRE, Font = Theme.Font.Display, TextColor3 = JADE })
-	sideTime = Kit.Text("", side, UDim2.new(1, 0, 0, 20), UDim2.fromOffset(0, 160), 15, { TextXAlignment = CENTRE, TextColor3 = Theme.Color.TextMuted })
-	local cap = Create.new("Frame", { Name = "Key", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(4, 4), Size = UDim2.fromOffset(30, 30), BackgroundColor3 = Theme.Color.Text, BorderSizePixel = 0, ZIndex = 3, Parent = side }, { Create.Corner(Theme.Radius.Small) }) :: Frame
-	Kit.Text("N", cap, UDim2.fromScale(1, 1), UDim2.new(), 18, { TextXAlignment = CENTRE, TextColor3 = Theme.Color.Backdrop, Font = Theme.Font.Display })
-	cap.Visible = UserInputService.KeyboardEnabled
+	local keyed = UserInputService.KeyboardEnabled
+	local cross = Create.new("Frame", {
+		Name = "Cross", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(0.5, 18, 0.5, -4), Size = UDim2.fromOffset(if keyed then 48 else 30, 28), BackgroundColor3 = Color3.fromRGB(26, 18, 52), BorderSizePixel = 0, ZIndex = 6, Parent = hide,
+	}, { Create.Corner(UDim.new(1, 0)), Create.Stroke(VIOLET, 2) }) :: Frame
+	if keyed then
+		Kit.Text("H", cross, UDim2.new(0, 24, 1, 0), UDim2.fromOffset(3, 0), 15, { TextXAlignment = CENTRE, Font = Theme.Font.Display, TextColor3 = Color3.fromRGB(200, 184, 236), ZIndex = 7 })
+	end
+	for _, slant in ipairs({ 45, -45 }) do
+		Create.new("Frame", { Name = "Line", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -15, 0.5, 0), Size = UDim2.fromOffset(15, 3), Rotation = slant, BackgroundColor3 = white, BorderSizePixel = 0, ZIndex = 7, Parent = cross }, { Create.Corner(UDim.new(1, 0)) })
+	end
+
+	tabFit = Create.new("UIScale", {}) :: UIScale
+	tab = Create.new("TextButton", {
+		Name = "StarterBundleTab", Text = "", AnchorPoint = Vector2.new(1, 0.5), Size = UDim2.fromOffset(126, 130), BackgroundTransparency = 1, Visible = false, Parent = gui,
+	}, { tabFit }) :: TextButton
+	tabPet = Kit.Picture("Axolotl", tab, UDim2.fromOffset(168, 148), LEAN, 1.75)
+	local sill = plate("Sill", UDim2.fromOffset(126, 40), 14)
+	sill.Position, sill.ZIndex, sill.Visible, sill.Parent = UDim2.new(1, 0, 1, -20), 2, true, tab
+	local timeLeft = if keyed then 38 else 8
+	tabTime = Kit.Text("", sill, UDim2.new(0, 104 - timeLeft, 1, 0), UDim2.fromOffset(timeLeft, 0), 19, { TextXAlignment = CENTRE, Font = Theme.Font.Display, TextColor3 = white, ZIndex = 4 })
+	outline(tabTime)
+	cap("N", UDim2.fromOffset(21, 20), sill)
+
+	hide.Activated:Connect(function()
+		tuck(true)
+	end)
+	for _, button in ipairs({ tab, sill }) do
+		button.Activated:Connect(function()
+			tuck(false)
+		end)
+	end
 	side.Activated:Connect(function()
 		Kit.Show(bundle)
 	end)
+	RunService.RenderStepped:Connect(animate)
 	ContextActionService:BindActionAtPriority("RNGA_Bundle", function(_, state)
 		if not side.Visible and Kit.Opened() ~= bundle then
 			return Enum.ContextActionResult.Pass
 		end
 		if state == Enum.UserInputState.Begin then
-			Kit.Show(if Kit.Opened() == bundle then nil else bundle)
+			if tucked and side.Visible then
+				tuck(false)
+			else
+				Kit.Show(if Kit.Opened() == bundle then nil else bundle)
+			end
 		end
 		return Enum.ContextActionResult.Sink
 	end, false, Enum.ContextActionPriority.High.Value + 10, Enum.KeyCode.N)
+	ContextActionService:BindActionAtPriority("RNGA_BundleHide", function(_, state)
+		if not side.Visible then
+			return Enum.ContextActionResult.Pass
+		end
+		if state == Enum.UserInputState.Begin then
+			tuck(not tucked)
+		end
+		return Enum.ContextActionResult.Sink
+	end, false, Enum.ContextActionPriority.High.Value + 10, Enum.KeyCode.H)
 end
 
 local started = false
@@ -217,12 +375,14 @@ function TreasuryController.Start(clientState: any)
 		while true do
 			local left = bundleLeft()
 			-- Not over a window, and small while you are fighting.
-			side.Visible = left > 0 and bundleOn() and not CameraController.IsFree()
+			local show = left > 0 and bundleOn() and not CameraController.IsFree()
+			if show and not side.Visible then
+				sideSpot = nil -- straight to its place
+			end
+			side.Visible, tab.Visible = show, show
 			if side.Visible then
-				local size = math.clamp((Workspace.CurrentCamera :: Camera).ViewportSize.Y / 1000, 0.62, 1.3)
-				sideFit.Scale = size * (if Kit.OnIsland() then 1 else 0.55)
-				side.Position = UDim2.new(1, -22, 0.5, 0)
-				sideTime.Text = Kit.Clock(left) .. " left"
+				placeSide()
+				sideTime.Text, tabTime.Text = Kit.Clock(left) .. " left", Kit.Clock(left)
 			end
 			if Kit.Opened() == bundle then
 				drawBundle()

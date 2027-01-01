@@ -37,6 +37,7 @@ function ReplicationService.BuildView(profile: any): any
 		Shop = TableUtil.DeepCopy(profile.Shop),
 		Cosmetics = TableUtil.DeepCopy(profile.Cosmetics),
 		Stats = TableUtil.DeepCopy(profile.Stats),
+		Training = TableUtil.DeepCopy(profile.Training),
 		Zones = TableUtil.DeepCopy(profile.Zones),
 		Quests = TableUtil.DeepCopy(profile.Quests),
 		Pets = TableUtil.DeepCopy(profile.Pets),

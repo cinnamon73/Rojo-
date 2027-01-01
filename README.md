@@ -30,9 +30,12 @@ of it has been balanced by real players yet.
 
 | System | State |
 |---|---|
+| Difficulty | **Easy, Normal, Hard and Nightmare**, voted for on the dais. Enemy health, damage, numbers and coins all change |
+| Training | Five lasting stats per class, ten levels each, bought with coins. Hard and Nightmare are meant for trained classes |
+| Shops | Fergus's coin shop, a bag, presents for playing, a login streak, daily quests, a lucky wheel, and the Treasury for Robux |
 | World | Walled town, castle and a dark forest zone on voxel terrain. 9,824 parts, 435 light sources, at night under a towering sun. Between runs everyone is on a floating lobby island, a world of its own |
-| Lobby | Four class shrines, a dais in front of a portal (5 seconds after **everyone** stands on it, the run starts), leaderboards, a shooting range, a lookout and a coin shop that is not open yet, kept by Fergus Pennywhistle |
-| Pets | 12 of them, hatched from two eggs with coins at the hatchery on the island and kept for good. Two come along on a run and burn, slow, freeze, smash, heal or earn more coins. Copies level them up |
+| Lobby | Four class shrines, a dais in front of a portal (one player starts a longer countdown, everyone on it makes it 5 seconds), leaderboards, a shooting range, a lookout, the hatchery, the wheel and Fergus Pennywhistle's coin shop |
+| Pets | 52 of them, hatched from three eggs with coins at the hatchery on the island and kept for good. Three come along on a run, fight, and can fall. Copies level them up |
 | Waves | Hordes of up to 150 at once march to the shut castle gate with no break between waves, over six routes: four through the streets, one through a hole in the wall and one over a siege tower. The run ends when the ward falls |
 | Town events | Every few waves goblins raid Mad Barnaby's cabbages, or a family shut in their house. Save them for a card each and a heal or a castle repair |
 | Levels | Enemies drop crystals; the team shares the experience; each level is a card for everyone |
@@ -45,17 +48,16 @@ of it has been balanced by real players yet.
 | Minimap | Round, top right, turns with you: road, buildings, enemies, crystals, teammates and the castle |
 | Movement | Fast momentum-keeping run, **Shift** sprint, double jump; the Scout holds **F** to grapple |
 | Combat | 9 enemy types that march, chase and siege, each with its own attack; crits, piercing, explosions; quick hits on one enemy add up in one damage number |
-| Enemies | **All 9 sculpted and animated**: Goblin (shoots), Slime (spits goo that slows you), Skeleton (a mage whose skull hunts you until you shoot it), Wolf (leaps at you; shoot it out of the air), Goblin Warrior (SMG bursts), Bone Warlock (three skulls at once, raises helpers, teleports), Boneling (his helpers: they run in and club you), the Catapult (throws goblins over the walls from wave 4 until you destroy it) and the Goblin King. Chasing enemies walk round walls and props |
+| Enemies | **All 9 sculpted and animated**: Goblin (shoots), Slime (spits goo that hurts, slows and leaves pools), Skeleton (a mage whose skull hunts you until you shoot it), Wolf (leaps at you; shoot it out of the air), Goblin Warrior (SMG bursts), Bone Warlock (three skulls at once, raises helpers, teleports), Boneling (his helpers: they run in and club you), the Catapult (throws goblins over the walls from wave 4 until you destroy it) and the Goblin King. Chasing enemies walk round walls and props |
 | Boss | The **Goblin King** comes every fifth wave: rifle, grenades with warning circles, a ground slam to jump over, and a temper below half health |
 | Data & saving | DataStore with session locking, retry/backoff, autosave, shutdown flush |
 | Atmosphere | Fog and ambient blended by player position, village vs wilds |
 | Anti-exploit | Server decides every outcome; token-bucket limits on all remotes |
 
-**Not built yet:** defenses, a shop that sells anything, real
-audio, monetization.
+**Not built yet:** defenses and real audio.
 
 **The enemy remake is finished.** The Elite Goblin was scrapped. Wanted next, names
-not final: a skeleton grim reaper boss, a mega slime, an alpha wolf and a bomber.
+not final: a bomber. The Bone Lord, the Alpha and the Gorger are in as bosses.
 
 **Enemy bodies live in the place, not in this repo**, under
 `ServerStorage.EnemyModels`. Do not delete that folder: without it the horde

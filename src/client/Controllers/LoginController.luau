@@ -78,7 +78,7 @@ local function build()
 			end
 		end)
 	end
-	Kit.Icon("Login", Enum.KeyCode.K, "LoginCalendar", 3, BLUE, window, function()
+	Kit.Icon("Login", Enum.KeyCode.K, "LoginCalendar", 4, BLUE, window, function()
 		local owed = saved().Owed
 		return if owed > 0 then tostring(owed) else nil
 	end)
