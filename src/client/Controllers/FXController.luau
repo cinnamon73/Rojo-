@@ -21,7 +21,9 @@ local Remotes = require(Modules.Remotes)
 local Rope = require(Modules.Rope)
 local VFX = require(Modules.VFX)
 
+local MeleeController = require(script.Parent.MeleeController)
 local RigController = require(script.Parent.RigController)
+local SunfallController = require(script.Parent.SunfallController)
 
 local log = Logger.new("FXController")
 
@@ -61,7 +63,9 @@ handlers.Shots = function(payload)
 	local loudest: any = nil
 	for _, shot in ipairs(payload.Shots) do
 		local gun = GunConfig.Get(shot.Gun)
-		if gun then
+		if gun and gun.Melee then
+			MeleeController.Seen(character, shot.Swing == 2, shot.Element)
+		elseif gun then
 			-- Out of the gun that fired, wherever they carry it.
 			local barrel = RigController.Fire(payload.UserId, shot.Gun) or from
 			if barrel ~= from then
@@ -100,12 +104,31 @@ handlers.Blast = function(payload)
 	end
 end
 
+-- What an axe knocked back, a bullet that bounced, or a dart that split. Anything else is a shock.
+local JUMPS = { Ember = Color3.fromRGB(255, 134, 40), Bullet = Color3.fromRGB(255, 224, 150), Arcane = ElementConfig.Arcane.Color }
+
 handlers.Zaps = function(payload)
-	local color = (ElementConfig.Get("Shock") :: ElementConfig.Element).Color
+	local color = JUMPS[payload.Look] or (ElementConfig.Get("Shock") :: ElementConfig.Element).Color
 	for _, path in ipairs(payload.Paths) do
 		VFX.Zap(path, color)
 	end
 end
+
+-- A Warlock's Blizzard, every time it bites, and each bolt of their Tempest.
+handlers.Blizzard = function(payload)
+	if typeof(payload.Pos) == "Vector3" then
+		local color = (ElementConfig.Get("Frost") :: ElementConfig.Element).Color
+		VFX.GroundRing(payload.Pos - Vector3.new(0, 2.8, 0), color, tonumber(payload.Radius) or 30, 0.7)
+	end
+end
+
+handlers.Strike = function(payload)
+	if typeof(payload.Pos) == "Vector3" then
+		VFX.Shot("Bolt", payload.Pos + Vector3.new(0, 46, 0), payload.Pos, (ElementConfig.Get("Shock") :: ElementConfig.Element).Color)
+	end
+end
+
+handlers.Sunfall = SunfallController.Seen
 
 handlers.Scorch = function(payload)
 	if typeof(payload.Pos) == "Vector3" then

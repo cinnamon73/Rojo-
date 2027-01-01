@@ -27,6 +27,8 @@ type Hurt = (player: Player, enemy: any, damage: number, crit: boolean) -> ()
 
 local ElementService = {}
 
+local STUN_REST = 1.6
+
 -- Everyone burning or frozen right now.
 local affected: { [Enemy]: boolean } = {}
 local hurt: Hurt
@@ -34,7 +36,7 @@ local hurt: Hurt
 local function showStatus(enemy: Enemy, now: number)
 	local bits = (if enemy.Burn > 0 then ElementConfig.Burning else 0)
 		+ (if enemy.FrostUntil > now then ElementConfig.Frozen else 0)
-		+ (if (enemy.SolidUntil or 0) > now then ElementConfig.Solid else 0)
+		+ (if (enemy.SolidUntil or 0) > now and not enemy.Stunned then ElementConfig.Solid else 0)
 		+ (if enemy.Elite then enemy.Elite.Bit else 0)
 	if bits ~= enemy.Status then
 		enemy.Status = bits
@@ -86,10 +88,25 @@ function ElementService.Freeze(player: Player, enemy: Enemy, seconds: number)
 	end
 	local now = os.clock()
 	enemy.SolidUntil = now + seconds
+	enemy.Stunned = false
 	enemy.FrostUntil = math.max(enemy.FrostUntil, now + seconds)
 	enemy.LandAt, enemy.LandOn, enemy.Fired = nil, nil, 0 -- whatever blow it was about to land
 	affected[enemy] = true
 	showStatus(enemy, now)
+end
+
+--[[ Holds one still for a moment, with no ice on it. Not again until it has had as long to
+     move as STUN_REST, or a crowd would never get anywhere. ]]
+function ElementService.Stun(enemy: Enemy, seconds: number)
+	local now = os.clock()
+	if enemy.Health <= 0 or enemy.Boss or enemy.Master or enemy.Machine or enemy.Leap or enemy.Thrown
+		or now < (enemy.SolidUntil or 0) or now < (enemy.StunnableAt or 0)
+	then
+		return
+	end
+	enemy.SolidUntil, enemy.Stunned = now + seconds, true
+	enemy.StunnableAt = now + seconds + STUN_REST
+	enemy.LandAt, enemy.LandOn, enemy.Fired = nil, nil, 0
 end
 
 --[[ An enemy has just died. With Wildfire, whoever stands near it catches. ]]

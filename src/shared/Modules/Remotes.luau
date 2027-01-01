@@ -147,9 +147,9 @@ Remotes.Definitions = {
 	AbilityRequest = {
 		Kind = "Event" :: RemoteKind,
 		Direction = "C->S",
-		Description = "Uses the class's F ability. Server checks its cooldown. The Scout's grapple does not come this way.",
-		Burst = 4,
-		RefillPerSecond = 2,
+		Description = "Uses the class's F ability. Server checks its cooldown. The Zealot's sends Dive, Steer and Land after it, with where. The Scout's grapple does not come this way.",
+		Burst = 12, -- a Sunfall is up to ten of them
+		RefillPerSecond = 4,
 	},
 
 	GiveUpRequest = {

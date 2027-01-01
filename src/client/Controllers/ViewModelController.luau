@@ -22,10 +22,13 @@ local Config = ReplicatedStorage:WaitForChild("Config")
 local GunInfo = Modules:WaitForChild("GunInfo")
 local GunConfig = require(Config.GunConfig)
 local GunMeshes = require(Modules.GunMeshes)
+local GunModels = require(Modules.GunModels)
+local AxeMoves = require(Modules.AxeMoves)
 local GunMoves = require(Modules.GunMoves)
 local PowerConfig = require(Config.PowerConfig)
 local CharmConfig = require(Config.CharmConfig)
 local RelicConfig = require(Config.RelicConfig)
+local VFX = require(Modules.VFX)
 local UpgradeConfig = require(Config.UpgradeConfig)
 
 local player = Players.LocalPlayer
@@ -73,8 +76,10 @@ end
 -- Long guns are drawn smaller, or two of them hide the whole road.
 local SCALE: { [string]: number } = {
 	Pistol = 0.42, Revolver = 0.40, SMG = 0.34, Shotgun = 0.32, Rifle = 0.31, Marksman = 0.29, Launcher = 0.25,
-	Embers = 0.38, Winter = 0.36, Storms = 0.35, Seekers = 0.42,
+	Embers = 0.38, Winter = 0.36, Storms = 0.35, Seekers = 0.42, SunAxe = 0.30,
 }
+-- Where the forearms on the axe come from, next to the eye.
+local ELBOWS = { HandRight = Vector3.new(0.62, -1.5, 0), HandLeft = Vector3.new(-0.5, -1.6, -0.1) }
 
 -- Powers: where the hand or arm is, and how it is turned.
 type Perch = { At: Vector3, Turn: CFrame, Scale: number, Float: Vector3 }
@@ -102,6 +107,7 @@ type Gun = {
 	Id: string, Element: string?, Mount: Mount, Scale: number, Real: boolean, Pieces: { Piece },
 	Pivots: { [string]: Vector3 }, Muzzle: Vector3, Flash: BasePart,
 	DrawnAt: number, FiredAt: number, FireLength: number, Reload: number?,
+	Axe: { Left: number, Flames: ParticleEmitter }?, Slam: boolean, -- Left is how far down the handle the left hand is
 	Base: CFrame, Label: Vector3, At: Vector3,
 }
 type Power = {
@@ -229,7 +235,14 @@ local function buildGun(want: Wanted, slot: number, rows: number, drawnAt: numbe
 			CFrame.new(Vector3.new(0, info.Muzzle.Y, info.Muzzle.Z / 2) * scale)
 		))
 	end
-	if mount.Robot then
+	local melee = (GunConfig.Get(id) :: GunConfig.Gun).Melee ~= nil
+	if melee then
+		for name in pairs(ELBOWS) do
+			for _, piece in ipairs(pieces(name, scale, name)) do
+				table.insert(list, piece)
+			end
+		end
+	elseif mount.Robot then
 		robotArm(list, hand, scale, mount.Side)
 	else
 		for _, piece in ipairs(pieces(hand, scale, "Hand")) do
@@ -245,8 +258,14 @@ local function buildGun(want: Wanted, slot: number, rows: number, drawnAt: numbe
 	flash.Size = Vector3.one * (if (GunConfig.Get(id) :: GunConfig.Gun).Kick > 2 then 0.34 else 0.19)
 	prepare(flash)
 	flash.CFrame = FAR
+	local axe = nil
+	if melee then
+		flash.Transparency, flash.Size = 1, Vector3.one * 0.3
+		axe = { Left = info.LeftGrip.Y - GunModels.HOLD.Y, Flames = VFX.Flames(flash, 0.3) }
+	end
 
 	return {
+		Axe = axe, Slam = false,
 		Id = id, Element = want.Element, Charms = {}, Hung = "",
 		Mount = mount, Scale = scale, Real = real, Pieces = list,
 		Pivots = info.Pivots or {}, Muzzle = info.Muzzle * scale, Flash = flash,
@@ -445,13 +464,17 @@ function ViewModelController.SetReload(slot: number, progress: number?)
 	end
 end
 
---[[ One shot from a gun that can fire again after `interval` seconds. ]]
-function ViewModelController.Fire(slot: number, interval: number)
+--[[ One shot from a gun that can fire again after `interval` seconds. `slam` is for an axe. ]]
+function ViewModelController.Fire(slot: number, interval: number, slam: boolean?)
 	local gun = guns[slot]
 	if gun then
 		gun.FiredAt = clock
 		-- Always finished before the next shot, or it would start with a jump.
 		gun.FireLength = math.min(GunMoves.Get(gun.Id).FireLength, interval * 0.95)
+		gun.Slam = slam == true
+		if gun.Axe then
+			return
+		end
 		gun.Flash.CFrame = CFrame.new(gun.Base:PointToWorldSpace(gun.Muzzle))
 		if light then
 			(light.Parent :: BasePart).CFrame = gun.Flash.CFrame
@@ -611,11 +634,21 @@ local function poseGun(gun: Gun, eye: CFrame, drift: Vector3, spread: number, ho
 		* CFrame.Angles(0, -swayX * 1.2, -swayX * 1.5)
 		* drawn
 	local whole = if tracks and tracks.Gun then GunMoves.At(tracks.Gun, t, gun.Scale, side) else CFrame.identity
+	local groups: { [string]: CFrame } = {}
+	local axe = gun.Axe
+	if axe then
+		local swing = AxeMoves.At(gun.Slam, if tracks then t else nil, gun.Scale)
+		at = CFrame.new(drift.X, drift.Y + breathe - 1.25 * stowed, 0) * CFrame.Angles(math.rad(-38) * stowed, 0, 0)
+			* CFrame.Angles(0, -swayX * 1.2, -swayX * 1.5) * (swing + swing.Position * Vector3.new(spread - 1, 0, 0)) * drawn
+		whole = CFrame.identity
+		groups.HandRight = AxeMoves.Hand(at, ELBOWS.HandRight, 0, gun.Scale)
+		groups.HandLeft = AxeMoves.Hand(at, ELBOWS.HandLeft, axe.Left, gun.Scale)
+		axe.Flames.Enabled = alive and player:GetAttribute("Ablaze") == true
+	end
 	gun.Base = eye * at * whole
 	-- Steady: written on the mount, not on the kicking gun.
 	gun.Label = Vector3.new(place.X * spread, place.Y, place.Z)
 
-	local groups: { [string]: CFrame } = {}
 	local function groupFrame(name: string): CFrame
 		local known = groups[name]
 		if known then
@@ -646,7 +679,7 @@ local function poseGun(gun: Gun, eye: CFrame, drift: Vector3, spread: number, ho
 		end
 	end
 	poseCharms(gun, eye, alive)
-	if clock - gun.FiredAt < FLASH_SECONDS and alive then
+	if (axe or clock - gun.FiredAt < FLASH_SECONDS) and alive then
 		put(gun.Flash, CFrame.new(gun.Base:PointToWorldSpace(gun.Muzzle)))
 	else
 		put(gun.Flash, FAR)

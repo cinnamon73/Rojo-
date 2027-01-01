@@ -272,6 +272,51 @@ function VFX.Arc(points: { Vector3 }, color: Color3)
 	end
 end
 
+--[[ Flames coming off something, `size` studs big. Out until they are enabled. ]]
+function VFX.Flames(parent: Instance, size: number): ParticleEmitter
+	local flames = Instance.new("ParticleEmitter")
+	flames.Name = "Flames"
+	flames.Texture = "rbxasset://textures/particles/fire_main.dds"
+	flames.Color = ColorSequence.new(Color3.fromRGB(255, 190, 92), Color3.fromRGB(255, 74, 20))
+	flames.Size = NumberSequence.new(size, 0)
+	flames.Transparency = NumberSequence.new(0.35, 1)
+	flames.Lifetime = NumberRange.new(0.25, 0.5)
+	flames.Speed = NumberRange.new(size * 2, size * 4)
+	flames.SpreadAngle = Vector2.new(50, 50)
+	flames.EmissionDirection = Enum.NormalId.Top
+	flames.Acceleration = Vector3.new(0, size * 10, 0)
+	flames.Rotation = NumberRange.new(0, 360)
+	flames.Rate = 34
+	flames.LightEmission = 0.9
+	flames.LightInfluence = 0
+	flames.Enabled = false
+	flames.Parent = parent
+	return flames
+end
+
+--[[ The sweep of a blade: a crescent `radius` out from `at`, lying flat in it and facing
+     its front, drawn from one end to the other and gone. ]]
+function VFX.Slash(at: CFrame, radius: number, degrees: number, color: Color3)
+	local pieces = 12
+	local step = math.rad(degrees) / pieces
+	for i = 1, pieces do
+		local along = (i - 0.5) / pieces
+		local wide = math.sin(along * math.pi) -- pointed at both ends
+		local part = basePart(Enum.PartType.Block, Vector3.new(2 * radius * math.tan(step / 2) + 0.1, 0.08, 0.3 + radius * 0.16 * wide), color)
+		part.CFrame = at * CFrame.Angles(0, math.rad(degrees) * (along - 0.5), 0) * CFrame.new(0, 0, -radius)
+		part.Transparency = 1
+		part.Parent = Workspace
+		-- Left and right of it take turns, so it runs the way the axe does.
+		task.delay(along * 0.07, function()
+			part.Transparency = 0.25
+			TweenService:Create(part, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+				Transparency = 1, Size = Vector3.new(part.Size.X, 0.02, 0.1),
+			}):Play()
+		end)
+		Debris:AddItem(part, 0.3)
+	end
+end
+
 --[[ A quick flash of light, for other players' shots. ]]
 function VFX.MuzzleFlash(position: Vector3, color: Color3, size: number)
 	local flash = basePart(Enum.PartType.Ball, Vector3.one * size, color)

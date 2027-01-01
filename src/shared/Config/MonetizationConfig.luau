@@ -59,8 +59,13 @@ MonetizationConfig.Gamepasses = {
 		Id = 2135207725, Name = "VIP", Price = 299, Model = "Crown", Color = Color3.fromRGB(255, 110, 120),
 		Description = "+25% coins, a VIP tag and a golden aura.",
 	},
+	-- A class: see Pass in ClassConfig. Not made on the dashboard yet, and the price is a guess.
+	Zealot = {
+		Id = 0, Name = "The Zealot", Price = 399, Model = "Zealot", Color = Color3.fromRGB(255, 150, 46),
+		Description = "A new class: no guns, a burning sun for a head, and an axe to match.",
+	},
 } :: { [string]: Gamepass }
-MonetizationConfig.PassOrder = { "VIP", "DoubleCoins", "LuckyEggs", "AutoHatch", "TripleHatch" }
+MonetizationConfig.PassOrder = { "VIP", "Zealot", "DoubleCoins", "LuckyEggs", "AutoHatch", "TripleHatch" }
 
 MonetizationConfig.Products = {
 	StarterBundle = {

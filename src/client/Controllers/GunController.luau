@@ -25,6 +25,7 @@ local RunPhase = require(Modules.RunPhase)
 local Config = ReplicatedStorage:WaitForChild("Config")
 
 local BoonConfig = require(Config.BoonConfig)
+local ClassConfig = require(Config.ClassConfig)
 local ElementConfig = require(Config.ElementConfig)
 local GunConfig = require(Config.GunConfig)
 local Remotes = require(Modules.Remotes)
@@ -35,6 +36,7 @@ local CameraController = require(script.Parent.CameraController)
 local DamageNumbers = require(script.Parent.DamageNumbers)
 local DownController = require(script.Parent.DownController)
 local HordeController = require(script.Parent.HordeController)
+local MeleeController = require(script.Parent.MeleeController)
 local RangeController = require(script.Parent.RangeController)
 local SkullController = require(script.Parent.SkullController)
 local ViewModelController = require(script.Parent.ViewModelController)
@@ -63,7 +65,7 @@ local triggerHeld = false
 local automatic = false
 local wasFiring = false
 
--- Shots waiting to be sent, as { slot, hits, ends }.
+-- Shots waiting to be sent, as { slot, hits, ends, slam }.
 local pending: { any } = {}
 local lastSentAt = 0
 local SEND_EVERY = 0.05
@@ -72,6 +74,9 @@ local SEND_EVERY = 0.05
 local BULLET_RADIUS = 0.7
 -- Eight guns starting on the same frame look and sound like one.
 local RIPPLE = 0.035
+-- The server picks what the Jester's gun turns into, so it stays empty until we are told.
+-- Longer than this and it is filled as it was.
+local CHANGE_SECONDS = 1.5
 
 local function resolved(gun: Gun): any
 	return GunConfig.Resolve(GunConfig.Get(gun.Id) :: GunConfig.Gun, gun.Mark, client.Stats)
@@ -207,6 +212,13 @@ local function spreadDirection(aim: CFrame, degrees: number): Vector3
 	return (aim * CFrame.Angles(0, 0, angle) * CFrame.Angles(offset, 0, 0)).LookVector
 end
 
+-- When the last one left, from any gun.
+local lastShotAt = 0
+
+function GunController.LastShotAt(): number
+	return lastShotAt
+end
+
 local function shoot(slot: number, gun: Gun, shot: any, aim: CFrame)
 	local config = GunConfig.Get(gun.Id) :: GunConfig.Gun
 	local origin = aim.Position
@@ -215,15 +227,16 @@ local function shoot(slot: number, gun: Gun, shot: any, aim: CFrame)
 	local color = GunConfig.ColorOf(gun.Id, gun.Element)
 	-- The Warlock's ability makes every gun seek, each shot its own enemy.
 	local everyGun = client.Stats.Seek > 0
+	local fan = config.Fan or shot.Fan
 	local degrees = math.max(config.Seek or 0, client.Stats.Seek)
 	local near = if degrees > 0
-		then HordeController.Near(origin, aim.LookVector, shot.Range, degrees, if everyGun or config.Fan then 8 else 3)
+		then HordeController.Near(origin, aim.LookVector, shot.Range, degrees, if everyGun or fan then 8 else 3)
 		else {}
 
 	local ends: { Vector3 } = {}
 	local hits: { any } = {}
 	for pellet = 1, shot.Pellets do
-		local found = if #near > 0 then seek(aim, near, if everyGun then slot + pellet - 2 elseif config.Fan then pellet - 1 else 0) else nil
+		local found = if #near > 0 then seek(aim, near, if everyGun then slot + pellet - 2 elseif fan then pellet - 1 else 0) else nil
 		local finish, struck, solid, wall = trace(origin, found or spreadDirection(aim, spread), shot.Range, shot.Pierce)
 		table.insert(ends, finish)
 		for _, hit in ipairs(struck) do
@@ -249,8 +262,11 @@ local function shoot(slot: number, gun: Gun, shot: any, aim: CFrame)
 		end
 	end
 	table.insert(pending, { slot, hits, ends })
+	lastShotAt = os.clock()
 
-	if not client.Stats.FreeAmmo and not config.Endless and not BoonConfig.On("EndlessPowder") then
+	-- A Blood Knight's are never empty. LoadoutService takes the health.
+	local endless = config.Endless and not ClassConfig.Rule(client.Loadout, "Cursed")
+	if not client.Stats.FreeAmmo and not endless and client.Stats.BloodCost <= 0 and not BoonConfig.On("EndlessPowder") then
 		gun.Ammo -= 1
 	end
 	gun.Bloom = math.min(gun.Bloom + config.Bloom, 5)
@@ -265,6 +281,26 @@ local function shoot(slot: number, gun: Gun, shot: any, aim: CFrame)
 		gun.LastSoundAt = now
 		VFX.Sound("Shot", Workspace.CurrentCamera, config.Sound)
 	end
+end
+
+--[[ The axe. Its blow falls a little later, and then it is a shot like any other. ]]
+local function swing(slot: number, gun: Gun, shot: any)
+	local config = GunConfig.Get(gun.Id) :: GunConfig.Gun
+	lastShotAt = os.clock()
+	MeleeController.Swing(slot, config, shot, client.Stats, gun.Element, walls, function(hits, ends, slam)
+		if guns[slot] ~= gun then
+			return
+		end
+		table.insert(pending, { slot, hits, ends, slam })
+		local aim = (Workspace.CurrentCamera :: Camera).CFrame
+		local wall = Workspace:Raycast(aim.Position, aim.LookVector * shot.Range, walls)
+		if wall then
+			local target, down = RangeController.Strike(wall.Instance, wall.Position, shot.Damage)
+			if target then
+				GunController.HitConfirmed:Fire(down)
+			end
+		end
+	end)
 end
 
 --[[ Tells the server about every shot so far. ]]
@@ -294,7 +330,7 @@ local function step(dt: number)
 
 	for slot, gun in ipairs(guns) do
 		gun.Bloom = math.max(gun.Bloom - gun.Bloom * 6 * dt - 0.4 * dt, 0)
-		if gun.ReloadEnd and now >= gun.ReloadEnd then
+		if gun.ReloadEnd and now >= gun.ReloadEnd + (if ClassConfig.Rule(client.Loadout, "Cursed") then CHANGE_SECONDS else 0) then
 			gun.ReloadEnd = nil
 			gun.Ammo = gun.Magazine
 		end
@@ -309,7 +345,11 @@ local function step(dt: number)
 			for _ = 1, 2 do
 				if now >= gun.NextShotAt and gun.Ammo > 0 then
 					gun.NextShotAt = math.max(gun.NextShotAt, now - dt) + shot.Interval
-					shoot(slot, gun, shot, (camera :: Camera).CFrame)
+					if (GunConfig.Get(gun.Id) :: GunConfig.Gun).Melee then
+						swing(slot, gun, shot)
+					else
+						shoot(slot, gun, shot, (camera :: Camera).CFrame)
+					end
 				end
 			end
 		end
@@ -317,7 +357,7 @@ local function step(dt: number)
 			startReload(gun)
 		end
 
-		local progress = if gun.ReloadEnd then (now - gun.ReloadStart) / (gun.ReloadEnd - gun.ReloadStart) else nil
+		local progress = if gun.ReloadEnd then math.min((now - gun.ReloadStart) / (gun.ReloadEnd - gun.ReloadStart), 1) else nil
 		ViewModelController.SetReload(slot, progress)
 	end
 	wasFiring = firing
@@ -349,7 +389,10 @@ local function onLoadout()
 		pending = {}
 	end
 	local shown = {}
-	for slot, owned in ipairs(loadout.Guns) do
+	-- Last Laugh's fire along with your own, in the places after them.
+	local held = table.clone(loadout.Guns)
+	table.move(loadout.Laugh or {}, 1, #(loadout.Laugh or {}), #held + 1, held)
+	for slot, owned in ipairs(held) do
 		local gun = guns[slot]
 		if not gun or gun.Id ~= owned.Id then
 			guns[slot] = fresh(owned.Id, owned.Mark, owned.Element)
@@ -359,7 +402,7 @@ local function onLoadout()
 		end
 		shown[slot] = { Id = owned.Id, Element = owned.Element }
 	end
-	for slot = #guns, #loadout.Guns + 1, -1 do
+	for slot = #guns, #held + 1, -1 do
 		table.remove(guns, slot)
 	end
 	ViewModelController.SetGuns(shown)

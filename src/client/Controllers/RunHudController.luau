@@ -53,6 +53,7 @@ local DifficultyController = require(script.Parent.DifficultyController)
 local LairController = require(script.Parent.LairController)
 local MovementController = require(script.Parent.MovementController)
 local StoreKit = require(script.Parent.StoreKit)
+local PerkController = require(script.Parent.PerkController)
 local PotionController = require(script.Parent.PotionController)
 local ViewModelController = require(script.Parent.ViewModelController)
 
@@ -76,9 +77,10 @@ local CONTROLS = {
 	Pad = "L1 %s   Push the stick to sprint   A twice double jump   L2 zoom   X reload   Y automatic fire   Hold down your build",
 	Touch = "Push the stick to sprint   Jump twice double jump   %s has its own button",
 }
--- What takes a card, and which. The D-pad's fourth is only for the fourth class.
+-- What takes a card, and which. Past the third they are only for classes.
 local PICKS = {
 	[Enum.KeyCode.One] = 1, [Enum.KeyCode.Two] = 2, [Enum.KeyCode.Three] = 3, [Enum.KeyCode.Four] = 4,
+	[Enum.KeyCode.Five] = 5, [Enum.KeyCode.Six] = 6, [Enum.KeyCode.Seven] = 7,
 	[Enum.KeyCode.DPadLeft] = 1, [Enum.KeyCode.DPadUp] = 2, [Enum.KeyCode.DPadRight] = 3, [Enum.KeyCode.DPadDown] = 4,
 }
 -- A key already on its way down when cards appear must not take one.
@@ -208,6 +210,10 @@ local function build()
 	ui.abilityStroke = Create.Stroke(LOOK.Bone, 2)
 	ui.abilityStroke.Parent = ui.ability
 	ui.abilityKey = Worn.Line("Key", vitals, UDim2.fromOffset(44, 44), UDim2.fromOffset(332, 0), 26, { TextXAlignment = CENTRE, ZIndex = 2 })
+	-- Beside it, what F is and how long until it is back. Under that a few words, for a class
+	-- with something to keep an eye on.
+	ui.abilityName = Worn.Line("AbilityName", vitals, UDim2.fromOffset(260, 28), UDim2.fromOffset(392, -6), 24)
+	ui.perk = Worn.Line("Perk", vitals, UDim2.fromOffset(240, 28), UDim2.fromOffset(392, 22), 22)
 
 	-- Ammo is written on the guns themselves; see drawTags.
 	ui.tags = Create.new("Frame", {
@@ -294,12 +300,12 @@ local function build()
 	})
 	ui.classBox = Create.new("Frame", {
 		Name = "Box", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(1272, 440), BackgroundTransparency = 1, Parent = ui.classes,
+		Size = UDim2.fromOffset(1272, 808), BackgroundTransparency = 1, Parent = ui.classes,
 	}, { Create.new("UIScale", { Name = "Fit" }) })
 	text("Title", ui.classBox, UDim2.new(1, 0, 0, 44), UDim2.new(), 34,
 		{ TextXAlignment = CENTRE, Font = Theme.Font.Display }).Text = "CHOOSE YOUR CLASS"
 	text("Hint", ui.classBox, UDim2.new(1, 0, 0, 20), UDim2.fromOffset(0, 44), 15,
-		{ TextXAlignment = CENTRE, TextColor3 = Theme.Color.TextMuted }).Text = "Press 1, 2, 3 or 4. Any class can use any gun."
+		{ TextXAlignment = CENTRE, TextColor3 = Theme.Color.TextMuted }).Text = "Press a number, or click one."
 
 	-- End screen.
 	ui.ended = Create.new("Frame", {
@@ -351,36 +357,18 @@ local function chooseClass(index: number)
 	if not choosing or not id or os.clock() - shownAt < PICK_DELAY then
 		return
 	end
+	local pass = (ClassConfig.Get(id) :: ClassConfig.Class).Pass
+	if pass and not StoreKit.Has(pass) then
+		StoreKit.Offer(pass)
+		return
+	end
 	choosing = false
 	ui.classes.Visible = false
 	VFX.Sound("Pick", Workspace.CurrentCamera)
 	;(Remotes.Get("ClassRequest") :: RemoteEvent):FireServer(id)
 end
 
---[[ The card's picture: the real model, side on. ]]
-local function preview(mesh: string, parent: Instance, tint: Color3?, size: UDim2?, position: UDim2?)
-	local viewport = Create.new("ViewportFrame", {
-		Size = size or UDim2.fromOffset(104, 76), Position = position or UDim2.fromOffset(6, 10), BackgroundTransparency = 1,
-		Ambient = Color3.fromRGB(170, 170, 180), LightColor = Color3.new(1, 1, 1),
-		LightDirection = Vector3.new(-1, -1, -0.5), Parent = parent,
-	}) :: ViewportFrame
-	local model = Instance.new("Model")
-	for _, part in ipairs(GunMeshes.Copy(mesh, 1, CFrame.identity, tint)) do
-		part.Anchored = true
-		part.Parent = model
-	end
-	model.Parent = viewport
-
-	local centre, extents = model:GetBoundingBox()
-	local camera = Instance.new("Camera")
-	camera.FieldOfView = 30
-	-- Side on, from slightly above, far enough back to fit the longest gun.
-	local away = math.max(extents.Z, extents.Y * 1.4) * 1.5 + 0.6
-	local from = Vector3.new(away, away * 0.18, -away * 0.25)
-	camera.CFrame = CFrame.lookAt(centre.Position + from, centre.Position)
-	camera.Parent = viewport
-	viewport.CurrentCamera = camera
-end
+local preview = GunMeshes.Picture
 
 local function drawClasses()
 	for _, child in ipairs(ui.classBox:GetChildren()) do
@@ -388,14 +376,17 @@ local function drawClasses()
 			child:Destroy()
 		end
 	end
-	local width, gap = 300, 24
-	local total = #ClassConfig.Order * width + (#ClassConfig.Order - 1) * gap
+	local width, gap, tall, across = 300, 24, 350, 4
 	for index, id in ipairs(ClassConfig.Order) do
 		local class = ClassConfig.Get(id) :: ClassConfig.Class
 		local gun = GunConfig.Get(class.Gun) :: GunConfig.Gun
+		local row, place = (index - 1) // across, (index - 1) % across
+		local many = math.min(#ClassConfig.Order - row * across, across)
+		local total = many * width + (many - 1) * gap
+		local sold = class.Pass ~= nil and not StoreKit.Has(class.Pass)
 		local button = Create.new("TextButton", {
 			Name = id, Text = "", AutoButtonColor = true, BorderSizePixel = 0,
-			Size = UDim2.fromOffset(width, 350), Position = UDim2.new(0.5, -total / 2 + (index - 1) * (width + gap), 0, 84),
+			Size = UDim2.fromOffset(width, tall), Position = UDim2.new(0.5, -total / 2 + place * (width + gap), 0, 84 + row * (tall + gap)),
 			BackgroundColor3 = Theme.Color.Panel, BackgroundTransparency = 0.05, Parent = ui.classBox,
 		}, { Create.Corner(Theme.Radius.Medium), Create.Stroke(class.Color, 2, 0.1) }) :: TextButton
 
@@ -413,7 +404,7 @@ local function drawClasses()
 		text("Name", button, UDim2.new(1, -60, 0, 34), UDim2.fromOffset(18, 12), 28,
 			{ Font = Theme.Font.Display, TextColor3 = class.Color }).Text = string.upper(class.Name)
 		preview(class.Gun, button, nil, UDim2.new(1, -36, 0, 104), UDim2.fromOffset(18, 48))
-		heading("STARTS WITH THE " .. string.upper(gun.Name), 154)
+		heading(if sold then "BOUGHT WITH ROBUX" else "STARTS WITH THE " .. string.upper(gun.Name), 154)
 		body(class.Passive, 176, 78)
 		heading("F   " .. string.upper(class.Ability.Name), 256)
 		body(class.Ability.Blurb, 278, 62)
@@ -445,7 +436,9 @@ end
 local function evolves(card: any): boolean
 	if card.Kind == "Evolve" then
 		return true
-	elseif card.Kind == "Mark" then
+	elseif ClassConfig.Rule(client.Loadout, "Cursed") then
+		return false
+	elseif card.Kind == "Mark" or card.Kind == "Swap" then
 		local evolution = EvolutionConfig.For(card.Id)
 		return evolution ~= nil and card.Mark >= EvolutionConfig.MarkFor(client.Loadout) and EvolutionConfig.HasNeed(evolution, client.Loadout)
 	elseif card.Kind == "Upgrade" or card.Kind == "Power" then
@@ -467,14 +460,20 @@ local function describe(card: any): Choice
 			Title = GunConfig.NameOf(card.Id, card.Element), Line = (GunConfig.Get(card.Id) :: GunConfig.Gun).Blurb,
 			Mesh = card.Id, Tint = GunConfig.ColorOf(card.Id, card.Element),
 		}
-	elseif card.Kind == "Gun" or card.Kind == "Mark" then
+	elseif card.Kind == "Gun" or card.Kind == "Mark" or card.Kind == "Swap" then
 		local gun = GunConfig.Get(card.Id) :: GunConfig.Gun
 		local element = ElementConfig.Get(card.Element)
 		local title, line = GunConfig.NameOf(card.Id, card.Element), gun.Blurb
 		if card.Kind == "Mark" then
 			line = string.format("Mark %d, +%d%% damage", card.Mark, GunConfig.DamagePerMark * 100)
+			if ClassConfig.Rule(client.Loadout, "Cursed") then
+				title, line = "The Cursed Gun", line .. ", whatever it turns into"
+			end
+		elseif card.Kind == "Swap" then
+			local old = client.Loadout.Guns[card.Slot]
+			line = string.format("In place of your %s, and it stays Mark %d", if old then GunConfig.NameOf(old.Id, old.Element) else "book", card.Mark)
 		else
-			if PactConfig.Rule(client.Loadout, "DoubleGuns") and #client.Loadout.Guns < GunConfig.MaxGuns - 1 then
+			if PactConfig.Rule(client.Loadout, "DoubleGuns") and #client.Loadout.Guns < ClassConfig.MaxGuns(client.Loadout) - 1 then
 				title ..= " x2"
 			end
 			-- A book's own words already say what its element does.
@@ -684,6 +683,8 @@ end
 local function drawTags(hidden: boolean)
 	ui.tags.Visible = not hidden
 	local guns = GunController.GetGuns()
+	-- A Blood Knight pays with the health bar.
+	local bottomless = client.Stats.BloodCost > 0
 	for slot = 1, math.max(#guns, #ui.gunTags) do
 		local gun = guns[slot]
 		local tag: Tag? = ui.gunTags[slot]
@@ -698,7 +699,8 @@ local function drawTags(hidden: boolean)
 				-- Never pushed off the edge by zooming or a narrow screen.
 				tag.Frame.Position = UDim2.fromScale(math.clamp(at.X, 0.03, 0.97), math.clamp(at.Y, 0.05, lowest(at.X)))
 				-- One that never runs out has nothing to count.
-				local endless = (GunConfig.Get(gun.Id) :: GunConfig.Gun).Endless
+				local endless = bottomless
+					or ((GunConfig.Get(gun.Id) :: GunConfig.Gun).Endless and not ClassConfig.Rule(client.Loadout, "Cursed"))
 				tag.Text.Text = if gun.Reload or endless then "" else tostring(gun.Ammo)
 				tag.Text.TextColor3 = if gun.Ammo <= gun.Magazine * 0.25 then LOOK.Ember else LOOK.Bone
 				tag.Fill.Visible = gun.Reload ~= nil
@@ -716,6 +718,10 @@ local function drawAbility()
 	local class = ClassConfig.Get(client.Loadout.Class)
 	ui.ability.Visible = class ~= nil
 	ui.abilityKey.Visible = class ~= nil
+	ui.abilityName.Visible = class ~= nil
+	local perk, good = PerkController.Line()
+	ui.perk.Text = perk
+	ui.perk.TextColor3 = if good then LOOK.Gold else LOOK.Dim
 	if not class then
 		return
 	end
@@ -723,6 +729,9 @@ local function drawAbility()
 	local ready = active > 0 or charge >= 1
 	ui.abilityKey.Text = ABILITY_KEYS[device()]
 	ui.abilityKey.TextColor3 = if ready then LOOK.Bright else LOOK.Dim
+	local wait = AbilityController.Wait()
+	ui.abilityName.Text = if active <= 0 and wait >= 1 then string.format("%s  %d", class.Ability.Name, math.ceil(wait)) else class.Ability.Name
+	ui.abilityName.TextColor3 = if active > 0 then LOOK.Gold elseif ready then LOOK.Bright else LOOK.Dim
 	ui.abilityStroke.Color = if active > 0 then LOOK.Gold elseif ready then LOOK.Bone else LOOK.Metal
 	-- A gradient is rebuilt to change it, so only when it would show.
 	local share = math.clamp(math.floor((if active > 0 then active else charge) * 50) / 50, 0, 1)
@@ -1012,6 +1021,16 @@ function RunHudController.Start(clientState: any)
 	end)
 	drawRun()
 	client.LoadoutChanged:Connect(showOffer)
+	for _, id in ipairs(ClassConfig.Order) do
+		local pass = (ClassConfig.Get(id) :: ClassConfig.Class).Pass
+		if pass then
+			player:GetAttributeChangedSignal("Pass_" .. pass):Connect(function()
+				if choosing then
+					drawClasses()
+				end
+			end)
+		end
+	end
 	client.LoadoutChanged:Connect(noticeEvolved)
 	client.LoadoutChanged:Connect(noticeRelic)
 	client.LoadoutChanged:Connect(noticePact)
@@ -1048,7 +1067,7 @@ function RunHudController.Start(clientState: any)
 	GunController.HitConfirmed:Connect(showHit)
 
 	local function rescale()
-		ui.classBox.Fit.Scale = math.clamp(math.min(gui.AbsoluteSize.X / 1320, gui.AbsoluteSize.Y / 470), 0.4, 1.25)
+		ui.classBox.Fit.Scale = math.clamp(math.min(gui.AbsoluteSize.X / 1320, gui.AbsoluteSize.Y / 840), 0.4, 1.25)
 	end
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(rescale)
 	rescale()

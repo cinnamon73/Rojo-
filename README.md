@@ -34,14 +34,14 @@ of it has been balanced by real players yet.
 | Training | Five lasting stats per class, ten levels each, bought with coins. Hard and Nightmare are meant for trained classes |
 | Shops | Fergus's coin shop, a bag, presents for playing, a login streak, daily quests, a lucky wheel, and the Treasury for Robux |
 | World | Walled town, castle and a dark forest zone on voxel terrain. 9,824 parts, 435 light sources, at night under a towering sun. Between runs everyone is on a floating lobby island, a world of its own |
-| Lobby | Four class shrines, a dais in front of a portal (one player starts a longer countdown, everyone on it makes it 5 seconds), leaderboards, a shooting range, a lookout, the hatchery, the wheel and Fergus Pennywhistle's coin shop |
+| Lobby | A class court with a themed podium for each of the seven classes, a dais in front of a portal (one player starts a longer countdown, everyone on it makes it 5 seconds), leaderboards, a shooting range, a lookout, the hatchery, the wheel and Fergus Pennywhistle's coin shop |
 | Pets | 52 of them, hatched from three eggs with coins at the hatchery on the island and kept for good. Three come along on a run, fight, and can fall. Copies level them up |
 | Waves | Hordes of up to 150 at once march to the shut castle gate with no break between waves, over six routes: four through the streets, one through a hole in the wall and one over a siege tower. The run ends when the ward falls |
 | Town events | Every few waves goblins raid Mad Barnaby's cabbages, or a family shut in their house. Save them for a card each and a heal or a castle repair |
 | Levels | Enemies drop crystals; the team shares the experience; each level is a card for everyone |
 | Guns | 7 guns modelled in Blender, each with its own firing, reload and draw animation. Carry up to 8 at once, repeats allowed, all firing together |
 | Powers | Fireball, chain lightning, mortar arm and saw arm: they show on screen as extra hands and arms and fire by themselves when charged |
-| Classes | Scout, Sheriff, Gunner and Warlock, picked at the start of each run: a first gun, a passive and an F ability |
+| Classes | Picked at the start of each run, each with its own weapons. **Scout**: one sniper rifle with no limit to its upgrades. **Sheriff**: six pistols, and bounties to hunt. **Gunner**: big guns and machines that hit harder the longer they fire. **Warlock**: four spell books, stronger for matching or for all differing. **Blood Knight**: never reloads, shots cost health and kills give it back. **Jester**: one cursed gun that turns into another at every reload. **Zealot** (bought with Robux): no guns, a great axe that leaps at what you aim at |
 | Elements | Guns can come with fire, frost or shock; four spell books, each a gun built round a book, take a gun slot |
 | Upgrades | 24 stacking upgrades; some appear only when they would be useful |
 | Your build | Hold Tab: class, guns and what they evolve into, spells, upgrades, pacts and relics |
@@ -72,7 +72,7 @@ the game wants a reward economy, design one around waves. The pet eggs are a new
 their own and use none of it.
 
 **The eight melee classes are gone too**, with their weapons, minions and join menu.
-The four gun classes in `ClassConfig` are new and share nothing with them. Levels last one run; kills pay coins.
+The classes in `ClassConfig` are new and share nothing with them. Levels last one run; kills pay coins.
 
 **Still open:** whether zone travel and zone gates survive at all, and what
 the coin shop will sell. Coins hatch pets.

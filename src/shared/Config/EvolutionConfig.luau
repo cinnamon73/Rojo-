@@ -64,16 +64,16 @@ local list: { Evolution } = {
 		Changes = { Pierce = 20, Damage = 32, FireRate = 10, Magazine = 40, Range = 340, Sound = { 1.9, 0.24 } },
 	},
 	{
-		Id = "RevolverEvolved", From = "Revolver", Needs = "Lightning",
+		Id = "RevolverEvolved", From = "Revolver", Needs = "CritChance",
 		Name = "Stormhanger", Blurb = "Every critical hit calls chain lightning.",
 		Color = rgb(150, 210, 255), Skin = { Steel = rgb(66, 84, 150), Iron = BLACK, Brass = rgb(150, 210, 255), Wood = rgb(40, 46, 84) },
-		Changes = { CritShock = true, Damage = 95, FireRate = 3.4, Magazine = 9, Pierce = 3, CritBonus = 20 },
+		Changes = { CritShock = true, Damage = 65, FireRate = 3.4, Magazine = 9, Pierce = 3, CritBonus = 20 },
 	},
 	{
 		Id = "MarksmanEvolved", From = "Marksman", Needs = "CritDamage",
 		Name = "Headsman", Blurb = "Finishes anything left under a third of its health.",
 		Color = rgb(255, 70, 96), Skin = { Steel = BLACK, Iron = rgb(110, 22, 36), Wood = rgb(110, 22, 36), Brass = rgb(255, 70, 96) },
-		Changes = { Execute = 1 / 3, Damage = 230, FireRate = 1.7, Magazine = 8, Pierce = 8, Sound = { 1.05, 0.5 } },
+		Changes = { Execute = 1 / 3, Damage = 205, FireRate = 1.7, Magazine = 8, Pierce = 8, Sound = { 1.05, 0.5 } },
 	},
 	{
 		Id = "LauncherEvolved", From = "Launcher", Needs = "Grenade",

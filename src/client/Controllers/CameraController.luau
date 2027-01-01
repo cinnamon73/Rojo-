@@ -23,6 +23,7 @@ local CameraController = {}
 
 local BASE_FOV = 80
 local AIM_FOV = 50
+local RUSH_FOV = 24
 local SPEED_FOV = 16 -- extra at full grapple speed
 -- The camera may trail the body up or down by this much, and no more.
 local MAX_TRAIL = 0.9
@@ -35,6 +36,13 @@ local kickReturn = 0 -- degrees to give back afterwards
 local fov = BASE_FOV
 local height: number? = nil -- smoothed height of the body
 local sunk = 0 -- 0 standing, 1 down
+
+local rush = 0 -- 0 to 1: wider still, for a dive
+local shaking = 0 -- degrees, dying away
+local shaken = CFrame.identity -- what the last frame added, to take off again
+
+local punch = 0 -- degrees the view is widened, or narrowed, by a blow
+local dip, dipTo = 0, 0 -- studs the view has sunk under one, and still has to
 
 local free = false -- a window is open and wants the mouse
 
@@ -62,6 +70,36 @@ end
 function CameraController.Kick(degrees: number)
 	kickLeft += degrees
 	kickReturn += degrees * 0.7
+end
+
+--[[ Opens the view as if you were going very fast: 0 is not at all, 1 the most. ]]
+function CameraController.Rush(strength: number)
+	rush = math.clamp(strength, 0, 1)
+end
+
+--[[ Shakes the view by up to this many degrees, for about a second. ]]
+function CameraController.Shake(degrees: number)
+	shaking = math.max(shaking, degrees)
+end
+
+--[[ A blow to the view: narrower when it is less than nought, and back within a moment. ]]
+function CameraController.Punch(degrees: number)
+	punch = if degrees < 0 then math.min(punch, degrees) else math.max(punch, degrees)
+end
+
+--[[ Your knees give under you by this many studs, and you get up again. ]]
+function CameraController.Dip(studs: number)
+	dipTo = math.max(dipTo, studs)
+end
+
+--[[ Turns you to look this way at once. The stock camera carries on from there. ]]
+function CameraController.Face(way: Vector3)
+	local camera = Workspace.CurrentCamera
+	if camera and way.Magnitude > 0.01 then
+		local at = camera.CFrame.Position
+		kickLeft, kickReturn, shaken = 0, 0, CFrame.identity
+		camera.CFrame = CFrame.lookAt(at, at + way)
+	end
 end
 
 local function setupCharacter(character: Model)
@@ -98,6 +136,15 @@ local function step(dt: number)
 		UserInputService.MouseIconEnabled = free
 	end
 
+	-- The shake comes off before the next one goes on, so it never turns you.
+	camera.CFrame *= shaken:Inverse()
+	shaken = CFrame.identity
+	if shaking > 0.02 then
+		shaking *= math.exp(-4.5 * dt)
+		local now = os.clock() * 31
+		shaken = CFrame.Angles(math.rad(shaking * math.noise(now, 1)), math.rad(shaking * math.noise(now, 7)), math.rad(shaking * 0.7 * math.noise(now, 13)))
+	end
+
 	-- Recoil climbs fast and settles slowly. The stock camera reads its angle
 	-- back from the camera each frame, so a nudge here carries forward.
 	local up = math.min(kickLeft, kickLeft * 28 * dt + 0.02)
@@ -112,9 +159,10 @@ local function step(dt: number)
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local speed = if root then root.AssemblyLinearVelocity.Magnitude else 0
 
-	local target = if aiming then AIM_FOV else BASE_FOV + math.clamp((speed - 34) / 80, 0, 1) * SPEED_FOV
+	local target = if aiming then AIM_FOV else BASE_FOV + math.clamp((speed - 34) / 80, 0, 1) * SPEED_FOV + rush * RUSH_FOV
 	fov += (target - fov) * (1 - math.exp(-(if aiming then 14 else 6) * dt))
-	camera.FieldOfView = fov
+	punch *= math.exp(-8 * dt)
+	camera.FieldOfView = math.clamp(fov + punch, 30, 118)
 	-- The same hand movement covers the same distance on screen when zoomed in.
 	UserInputService.MouseDeltaSensitivity = math.clamp(fov / BASE_FOV, 0.2, 1)
 
@@ -128,9 +176,13 @@ local function step(dt: number)
 		end
 		h += (y - h) * (1 - math.exp(-16 * dt))
 		height = h
+		dip += (dipTo - dip) * (1 - math.exp(-(if dipTo > dip then 30 else 7) * dt)) -- down at once, and up slowly
+		dipTo = math.max(dipTo - 5 * dt, 0)
 		sunk += ((if DownController.IsDown(character) then 1 else 0) - sunk) * (1 - math.exp(-9 * dt))
-		camera.CFrame += Vector3.new(0, MAX_TRAIL * math.tanh((h - y) / MAX_TRAIL) - DOWN_DROP * sunk, 0)
+		camera.CFrame += Vector3.new(0, MAX_TRAIL * math.tanh((h - y) / MAX_TRAIL) - DOWN_DROP * sunk - dip, 0)
 	end
+
+	camera.CFrame *= shaken
 
 	if align and align.Parent then
 		local look = camera.CFrame.LookVector

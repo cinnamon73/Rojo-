@@ -111,7 +111,7 @@ casts.Fireball = function(player, aim, power, stats)
 		task.delay(wait + flight, function()
 			local crit, scale = CombatService.RollCrit(stats)
 			-- Enemies are never moved once dead, so this is where it fell.
-			CombatService.Explode(player, EnemyService.Centre(enemy), power.Radius, power.Damage * scale, crit)
+			CombatService.Explode(player, EnemyService.Centre(enemy), power.Radius, power.Damage * scale, crit, if stats.SpellElements then "Fire" else nil)
 		end)
 	end
 	announce(player, "Fireball", power.Cooldown, { Shots = shots })
@@ -145,6 +145,9 @@ casts.Lightning = function(player, aim, power, stats)
 	local crit, scale = CombatService.RollCrit(stats)
 	for i, enemy in ipairs(chain) do
 		CombatService.Hurt(player, enemy, power.Damage * scale * 0.93 ^ (i - 1), crit)
+		if stats.SpellElements then
+			CombatService.Shocked(enemy, stats)
+		end
 	end
 	announce(player, "Lightning", power.Cooldown, { Points = points })
 	return true

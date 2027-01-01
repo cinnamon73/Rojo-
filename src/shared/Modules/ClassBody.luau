@@ -21,6 +21,8 @@ local ClassBodyConfig = require(ReplicatedStorage:WaitForChild("Config").ClassBo
 local ClassBody = {}
 
 ClassBody.TAG = "ClassSkin"
+-- Worn pieces that do something: eyes that watch you, and a heart that shows their health.
+ClassBody.PUPILS, ClassBody.HEART = "ClassPupils", "ClassHeart"
 ClassBody.FOLDER = "ClassBodies"
 local WORN = "ClassBody"
 
@@ -55,11 +57,49 @@ function ClassBody.Find(holder: Instance, class: string?): Model?
 	return body :: Model
 end
 
---[[ Moves the avatar's joints. The same for every class. False if it is not an R15. ]]
-local function shape(character: Model, root: BasePart, floor: number): boolean
+--[[ Where a class bends. All but a few bend in the same places. ]]
+local function limbsOf(class: string): { { any } }
+	return ClassBodyConfig.LimbsOf[class] or ClassBodyConfig.Limbs
+end
+
+--[[ Where a limb of a class turns when it stands straight, from the floor. ]]
+function ClassBody.Joint(class: string, limb: string): Vector3
+	for _, entry in ipairs(limbsOf(class)) do
+		if entry[1] == limb then
+			return entry[3] :: Vector3
+		end
+	end
+	return Vector3.zero
+end
+
+--[[ A copy of a body standing straight with its feet at nought, to take a picture of. ]]
+function ClassBody.Rest(body: Model): Model
+	local copy = body:Clone()
+	for _, piece in ipairs(copy:GetChildren()) do
+		if piece:IsA("BasePart") then
+			local limb = if piece.Name == "Skin" then Vector3.zero else ClassBody.Joint(body.Name, piece:GetAttribute("Limb") :: string)
+			piece.CFrame = CFrame.new(limb + piece:GetAttribute("Offset") :: Vector3)
+		end
+	end
+	return copy
+end
+
+--[[ How far to slide a pair of pupils so they look at `eye`. `face` is where they are when
+     they look straight ahead, and `size` how big the body is next to a player. ]]
+function ClassBody.Gaze(face: CFrame, eye: Vector3, size: number): CFrame
+	local away = face:PointToObjectSpace(eye)
+	if away.Z >= -0.5 or away.Magnitude > 200 then
+		return CFrame.identity -- you are behind them, or nobody could tell
+	end
+	local way = away.Unit
+	return CFrame.new(math.clamp(way.X, -0.75, 0.75) * 0.1 * size, math.clamp(way.Y, -0.5, 0.5) * 0.05 * size, 0)
+end
+
+--[[ Moves the avatar's joints to where a class has them. False if it is not an R15. ]]
+local function shape(character: Model, root: BasePart, floor: number, class: string): boolean
 	local middles: { [string]: Vector3 } = { HumanoidRootPart = Vector3.zero }
 	local moves: { { Point: Attachment, At: Vector3, Limb: BasePart } } = {}
-	for _, entry in ipairs(ClassBodyConfig.Limbs) do
+	for _, entry in ipairs(limbsOf(class)) do
 		local name, parentName, place = entry[1] :: string, entry[2] :: string, entry[3] :: Vector3
 		local limb = character:FindFirstChild(name) :: BasePart?
 		local parent = if parentName == root.Name then root else character:FindFirstChild(parentName)
@@ -109,7 +149,7 @@ function ClassBody.Wear(character: Model, body: Model): boolean
 		return false
 	end
 	local floor = -(humanoid.HipHeight + root.Size.Y / 2)
-	if not shape(character, root, floor) then
+	if not shape(character, root, floor, body.Name) then
 		return false
 	end
 	if old then
@@ -136,6 +176,11 @@ function ClassBody.Wear(character: Model, body: Model): boolean
 		else
 			limb = character:FindFirstChild(piece:GetAttribute("Limb") :: string) :: BasePart
 			offset += ClassBody.Hinge(limb) :: Vector3
+			if piece.Name == "Pupils" then
+				CollectionService:AddTag(piece, ClassBody.PUPILS)
+			elseif body.Name == "BloodKnight" and piece.Name == "UpperTorsoGlow" then
+				CollectionService:AddTag(piece, ClassBody.HEART)
+			end
 		end
 		piece.Anchored = false
 		piece.CFrame = limb.CFrame * CFrame.new(offset)
@@ -158,7 +203,7 @@ function ClassBody.Stand(class: string, at: CFrame, breath: number, size: number
 	local base = at * CFrame.new(0, -stand.Drop * size, 0)
 	local joints: { [string]: CFrame } = {}
 	local places: { [string]: Vector3 } = { HumanoidRootPart = Vector3.zero }
-	for _, entry in ipairs(ClassBodyConfig.Limbs) do
+	for _, entry in ipairs(limbsOf(class)) do
 		local name, parent, place = entry[1] :: string, entry[2] :: string, entry[3] :: Vector3
 		local turn = stand.Pose[name] or CFrame.identity
 		if name == "UpperTorso" then
@@ -171,7 +216,8 @@ function ClassBody.Stand(class: string, at: CFrame, breath: number, size: number
 		joints[name] = (joints[parent] or base) * CFrame.new((place - places[parent]) * size) * turn
 		places[name] = place
 	end
-	return joints, joints.RightHand * CFrame.new(ClassBodyConfig.Fist * size) * stand.Hold
+	local grip = joints.RightHand * CFrame.new(ClassBodyConfig.Fist * size) * stand.Hold
+	return joints, if stand.Grip then grip * CFrame.new(-stand.Grip * size) else grip
 end
 
 --[[ Bends a skin so each limb's joint is where `joints` says. ]]

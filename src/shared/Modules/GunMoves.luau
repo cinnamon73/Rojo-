@@ -19,6 +19,7 @@ export type Track = { Key }
 export type Tracks = { [string]: Track }
 type Moves = { FireLength: number, Fire: Tracks, Reload: Tracks, Draw: Key }
 
+local AxeMoves = require(script.Parent.AxeMoves)
 local GunConfig = require(script.Parent.Parent.Config.GunConfig)
 
 local GunMoves = {}
@@ -27,6 +28,9 @@ local GunMoves = {}
 GunMoves.Parent = { Shells = "Barrels", Leaf = "Book" } :: { [string]: string }
 
 local moves: { [string]: Moves } = {
+	-- Swung, which is in AxeMoves. This is only how it is brought up.
+	SunAxe = { FireLength = AxeMoves.Seconds, Fire = {}, Reload = {}, Draw = { 0, 0, -1.6, 0.4, -70 } },
+
 	-- Slide snaps back. Reload: slide locks open, magazine drops from the grip.
 	Pistol = {
 		FireLength = 0.16,

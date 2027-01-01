@@ -3,8 +3,8 @@
 	LobbyController — brings the lobby island to life on your screen.
 
 	The island is in the place (Workspace.LobbyIsland). This adds what moves: the
-	class on each shrine, or just its gun until ClassPublisher has uploaded the bodies, the portal, and the dais that
-	lights up as people get ready. Walking up to a shrine asks to be that class, and so
+	class on each podium, or just its gun until ClassPublisher has uploaded the bodies, the portal, and the dais that
+	lights up as people get ready. Walking up to a podium asks to be that class, and so
 	does its number key. It also covers the screen while you travel. LobbyService and
 	LoadoutService decide everything.
 ]]
@@ -33,6 +33,8 @@ local Remotes = require(Modules.Remotes)
 local Theme = require(UIModules.Theme)
 local VFX = require(Modules.VFX)
 
+local StoreKit = require(script.Parent.StoreKit)
+
 local LobbyController = {}
 
 local player = Players.LocalPlayer
@@ -44,14 +46,17 @@ local VEIL, VEIL_READY = Color3.fromRGB(92, 58, 190), Color3.fromRGB(70, 190, 13
 local GEMS = 5
 local GUN_LENGTH = 4.6 -- every gun is shown about this big
 local GUN_HEIGHT = 3.6
-local STEP = -0.65 -- the top of a shrine's step, from its place in LobbyConfig
-local FIGURE = 1.65 -- how much bigger than a player the class on a shrine is
-local SIGN = 11.4 -- the middle of a shrine's sign, clear of the tallest hat
+local STEP = -0.65 -- the top of an old shrine's step, from its place in LobbyConfig
+local FIGURE = 1.65 -- how much bigger than a player the class on a podium is
+local SIGN = 12 -- from the feet to the middle of what it says about a class, clear of the tallest hat
+local READ = 34 -- how near you have to be to be shown that
+local PLATE = Vector3.new(0, 1.7, -9.4) -- the name, in front of the podium and low
 
 type Stand = {
 	Class: string, Base: Vector3, Color: Color3, Light: PointLight, Tag: TextLabel,
 	Gun: { { Part: BasePart, Offset: CFrame } },
 	Figure: Figure?,
+	Size: number,
 }
 -- The class itself, standing there with its gun.
 type Figure = {
@@ -124,17 +129,17 @@ local function pose(stand: Stand): boolean
 	if stand.Figure or not body or not hold or not GunMeshes.Has(hold.Gun) then
 		return stand.Figure ~= nil
 	end
-	local feet = stand.Base + Vector3.new(0, STEP, 0)
-	local middle = LobbyConfig.Origin + Vector3.new(0, 0, 14) -- they look in at you
+	local feet = stand.Base
+	local middle = LobbyConfig.Court -- they look in at you
 	local figure: Figure = {
 		At = CFrame.lookAt(feet, Vector3.new(middle.X, feet.Y, middle.Z)), Skin = nil, Bones = {}, Pieces = {}, Gun = {},
 	}
 	local copy = body:Clone()
 	copy.Name = stand.Class .. "Figure"
-	copy:ScaleTo(FIGURE) -- the bones too, which changing Size would leave behind
+	copy:ScaleTo(stand.Size) -- the bones too, which changing Size would leave behind
 	for _, piece in ipairs(copy:GetChildren()) do
 		if piece:IsA("BasePart") then
-			local offset = CFrame.new((piece:GetAttribute("Offset") :: Vector3) * FIGURE)
+			local offset = CFrame.new((piece:GetAttribute("Offset") :: Vector3) * stand.Size)
 			if piece.Name == "Skin" then
 				figure.Skin, figure.Bones = piece, ClassBody.Bones(piece)
 				piece.CFrame = figure.At * offset
@@ -144,7 +149,7 @@ local function pose(stand: Stand): boolean
 		end
 	end
 	copy.Parent = folder
-	for _, piece in ipairs(GunMeshes.Copy(hold.Gun, hold.GunSize * FIGURE, CFrame.identity)) do
+	for _, piece in ipairs(GunMeshes.Copy(hold.Gun, hold.GunSize * stand.Size, CFrame.identity)) do
 		table.insert(figure.Gun, { Part = piece, Offset = piece.CFrame })
 		piece.Anchored = true
 		piece.CanCollide = false
@@ -154,8 +159,8 @@ local function pose(stand: Stand): boolean
 	end
 	-- So you walk up to them and not into them.
 	local solid = part("Solid", Color3.new(), Enum.Material.SmoothPlastic, 1)
-	solid.Size = Vector3.new(2.4, 5.4, 2.4) * FIGURE
-	solid.CFrame = figure.At * CFrame.new(0, 2.7 * FIGURE, 0)
+	solid.Size = Vector3.new(2.4, 5.4, 2.4) * stand.Size
+	solid.CFrame = figure.At * CFrame.new(0, 2.7 * stand.Size, 0)
 	solid.CanCollide = true
 	-- The gun is in their hands now.
 	for _, piece in ipairs(stand.Gun) do
@@ -218,24 +223,32 @@ local function build()
 	folder = new
 
 	for index, id in ipairs(ClassConfig.Order) do
-		local base = LobbyConfig.Stands[index]
+		local frame = LobbyConfig.StandFrame(index)
+		-- On top of the podium, or on the step of a shrine while there are no podiums.
+		local up = if ReplicatedStorage:GetAttribute("ClassCourt") then LobbyConfig.CourtMiddle.Y + LobbyConfig.PodiumTops[id] else frame.Y + STEP
+		local base = Vector3.new(frame.X, up, frame.Z)
 		local class = ClassConfig.Get(id) :: ClassConfig.Class
 		local gun = GunConfig.Get(class.Gun) :: GunConfig.Gun
 		local lamp = part("Lamp", class.Color, Enum.Material.Neon, 1)
 		lamp.Size = Vector3.one * 0.2
-		lamp.Position = base + Vector3.new(0, 5, 0)
+		lamp.Position = base + frame.LookVector * 7 + Vector3.new(0, 7, 0)
 		local light = Instance.new("PointLight")
 		light.Color = class.Color
-		light.Range = 16
+		light.Range = 24
 		light.Parent = lamp
 
-		local write = sign(base + Vector3.new(0, SIGN, 0), Vector2.new(9.6, 4.6), 95, true)
-		write("Name", 0, 0.28, class.Color, Theme.Font.Display).Text = string.format("%d  %s", index, string.upper(class.Name))
-		write("Gun", 0.29, 0.14, Theme.Color.Text, Theme.Font.Bold).Text = string.format("%s   F %s", gun.Name, class.Ability.Name)
-		write("Passive", 0.45, 0.4, Theme.Color.Text, Theme.Font.Medium).Text = class.Passive
+		local size = FIGURE * (LobbyConfig.Bigger[id] or 1)
+		local plate = sign((frame * CFrame.new(PLATE)).Position, Vector2.new(9, 2.2), 130)
+		plate("Name", 0, 0.66, class.Color, Theme.Font.Display).Text = string.format("%d  %s", index, string.upper(class.Name))
+		-- Only once you are close: seven of these at once would hide what they are about.
+		local write = sign(base + Vector3.new(0, SIGN * size / FIGURE + 0.8, 0), Vector2.new(11, 5), READ, true)
+		write("Gun", 0, 0.15, Theme.Color.Text, Theme.Font.Bold).Text = "Starts with: " .. gun.Name
+		write("Plays", 0.17, 0.38, Theme.Color.Text, Theme.Font.Medium).Text = table.concat(class.Plays, "\n")
+		write("Ability", 0.58, 0.16, class.Color, Theme.Font.Bold).Text = "F   " .. class.Ability.Name
+		write("Short", 0.75, 0.25, Theme.Color.Text, Theme.Font.Medium).Text = class.Ability.Short
 		local stand: Stand = {
 			Class = id, Base = base, Color = class.Color, Light = light,
-			Tag = write("Tag", 0.87, 0.13, READY, Theme.Font.Bold), Gun = {},
+			Tag = plate("Tag", 0.68, 0.32, READY, Theme.Font.Bold), Gun = {}, Size = size,
 		}
 		stands[index] = stand
 		hang(stand)
@@ -354,9 +367,18 @@ local function buildCover()
 	end
 end
 
+--[[ Is this class sold, and not theirs? ]]
+local function locked(id: string): string?
+	local pass = (ClassConfig.Get(id) :: ClassConfig.Class).Pass
+	return if pass and not StoreKit.Has(pass) then pass else nil
+end
+
 local function ask(index: number)
 	local id = ClassConfig.Order[index]
-	if id and client.Loadout.Class ~= id then
+	local pass = id and locked(id)
+	if pass then
+		StoreKit.Offer(pass)
+	elseif id and client.Loadout.Class ~= id then
 		VFX.Sound("Pick", Workspace.CurrentCamera)
 		;(Remotes.Get("ClassRequest") :: RemoteEvent):FireServer(id)
 	end
@@ -384,7 +406,9 @@ local function step(dt: number)
 	for index, stand in ipairs(stands) do
 		local yours = client.Loadout.Class == stand.Class
 		stand.Light.Brightness = if yours then 3 else 0.8
-		stand.Tag.Text = if yours then "THIS IS YOU" else ""
+		local sold = not yours and locked(stand.Class) ~= nil
+		stand.Tag.Text = if yours then "THIS IS YOU" elseif sold then "BOUGHT WITH ROBUX" else ""
+		stand.Tag.TextColor3 = if sold then WAITING else READY
 		local at = CFrame.new(stand.Base + Vector3.new(0, GUN_HEIGHT + math.sin(now * 1.6 + index) * 0.18, 0))
 			* CFrame.Angles(0, now * (if yours then 1.5 else 0.6) + index, 0)
 		pose(stand) -- its body may still have been on the way
@@ -394,13 +418,17 @@ local function step(dt: number)
 		end
 		local figure = stand.Figure
 		if figure then
-			local joints, grip = ClassBody.Stand(stand.Class, figure.At, math.sin(now * 1.5 + index * 1.7), FIGURE)
+			local joints, grip = ClassBody.Stand(stand.Class, figure.At, math.sin(now * 1.5 + index * 1.7), stand.Size)
 			if figure.Skin then
 				ClassBody.Bend(figure.Skin, figure.Bones, joints)
 			end
 			for _, piece in ipairs(figure.Pieces) do
+				local place = joints[piece.Limb] * piece.Offset
+				if piece.Part.Name == "Pupils" and Workspace.CurrentCamera then
+					place *= ClassBody.Gaze(place, Workspace.CurrentCamera.CFrame.Position, stand.Size)
+				end
 				table.insert(moved, piece.Part)
-				table.insert(places, joints[piece.Limb] * piece.Offset)
+				table.insert(places, place)
 			end
 			for _, piece in ipairs(figure.Gun) do
 				table.insert(moved, piece.Part)
@@ -425,7 +453,7 @@ local function step(dt: number)
 			elseif late then "STAND HERE TO JOIN" else "STAND HERE TO START"
 		detail.Text = if late then string.format("A run is on. They are at wave %d, on %s", runState:GetAttribute("Wave") or 1, DifficultyConfig.Get(runState:GetAttribute("Difficulty")).Name)
 			elseif endsAt > 0 then (if ready >= here then "Step off to stop it" elseif inside then missing() else "It starts without you if you are not here")
-			elseif client.Loadout.Class then "" else "Choose a class at one of the shrines first"
+			elseif client.Loadout.Class then "" else "Choose a class on the court first"
 	end
 	dress(inside, endsAt > 0, left, dt)
 	-- For anyone who is off shopping or right under the sign, and would miss what it says.
@@ -475,7 +503,9 @@ function LobbyController.Start(clientState: any)
 		end
 	end)
 
-	local keys = { Enum.KeyCode.One, Enum.KeyCode.Two, Enum.KeyCode.Three, Enum.KeyCode.Four }
+	local keys = {
+		Enum.KeyCode.One, Enum.KeyCode.Two, Enum.KeyCode.Three, Enum.KeyCode.Four, Enum.KeyCode.Five, Enum.KeyCode.Six, Enum.KeyCode.Seven,
+	}
 	UserInputService.InputBegan:Connect(function(input, processed)
 		local index = table.find(keys, input.KeyCode)
 		-- On the dais they choose how hard it will be: DifficultyController.

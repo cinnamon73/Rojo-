@@ -94,6 +94,8 @@ export type Enemy = {
 	Burn: number, BurnBy: Player?, NextBurnAt: number,
 	FrostUntil: number, FrostBy: Player?, Slow: number, Status: number,
 	SolidUntil: number?,
+	Stunned: boolean?, StunnableAt: number?, -- held still by shock and not by ice
+	ShockedUntil: number?, HexedUntil: number?, -- see PerkService
 	Haste: number, Elite: WaveConfig.Elite?, -- see WaveConfig
 	Boss: BossBrain.State?, -- see BossBrain
 	Floor: number?, -- its health stops here until its boss's brain says so
@@ -183,6 +185,14 @@ end
 local function groundBelow(x: number, y: number, z: number): number?
 	local hit = Workspace:Raycast(Vector3.new(x, y + 6, z), Vector3.new(0, -40, 0), worldParams)
 	return if hit then hit.Position.Y else nil
+end
+
+-- From the middle of a character to the ground, and a little over.
+local STANDING = 6
+
+--[[ Is someone standing here off the ground? ]]
+function EnemyService.InAir(position: Vector3): boolean
+	return Workspace:Raycast(position, Vector3.new(0, -STANDING, 0), worldParams) == nil
 end
 
 --[[ How far the street stays open and level to one side of a point. ]]
@@ -566,6 +576,34 @@ function EnemyService.BlastSkulls(position: Vector3, radius: number)
 			popSkull(skull)
 		end
 	end
+end
+
+--[[ Knocks every skull and ball of slime near someone, and not behind them, out of the
+     air. Returns where each was. ]]
+function EnemyService.Deflect(from: Vector3, look: Vector3, reach: number): { Vector3 }
+	local struck = {}
+	local function reached(at: Vector3): boolean
+		local away = at - from
+		return away.Magnitude <= reach and (away.Magnitude < 4 or away.Unit:Dot(look) > 0.1)
+	end
+	for _, skull in pairs(table.clone(skulls)) do
+		local at = Vector3.new(skull.X, skull.Y, skull.Z)
+		if reached(at) then
+			popSkull(skull, at)
+			table.insert(struck, at)
+		end
+	end
+	local now = os.clock()
+	for i = #balls, 1, -1 do
+		local ball = balls[i]
+		local at = EnemyConfig.LobAt(ball.From, ball.Position, math.clamp((now - ball.At) / (ball.LandAt - ball.At), 0, 1))
+		if reached(at) then
+			table.remove(balls, i)
+			EnemyNet.Push(events, EnemyNet.Op.Goo, ball.Id, at.X, at.Y, at.Z)
+			table.insert(struck, at)
+		end
+	end
+	return struck
 end
 
 --[[ The boss on the road, if there is one. ]]

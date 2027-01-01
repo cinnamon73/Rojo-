@@ -1,14 +1,17 @@
 """
-The four classes players can be, built in Blender with the goblin's toolkit.
+The classes players can be, built in Blender with the goblin's toolkit. The Jester, the Blood
+Knight and the Zealot are in blender_new_classes.py, and built by this file too.
 
     blender -b --python tools/blender_classes.py -- [--only Scout,Gunner] [--pose rest|stand|run] [--render DIR] [--out src]
 
 Same axes and style as blender_goblin.py and the townspeople. Each body is one stiff
 piece for every limb of a Roblox R15, turning about LIMBS, so Roblox's own animations
 move it. Bones are named after the class and the limb. What glows is a piece of its own.
---out writes src/server/ClassMeshData, which ClassPublisher uploads, and ClassBodyConfig.
+--out writes src/server/ClassMeshData, which ClassPublisher uploads, ClassBodyConfig, and the
+Zealot's axe, which GunPublisher uploads. Name the bodies you did not change in --keep
+(--keep Scout,Sheriff), or every mesh comes out a little different and must be uploaded again.
 """
-import bpy, math, sys, os, traceback, base64, hashlib, struct
+import re, bpy, math, sys, os, traceback, base64, hashlib, struct
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import blender_goblin as g, blender_villagers as v
 from blender_goblin import R, hull, box, bar, stack, disc, frame, V, rgb
@@ -34,11 +37,14 @@ NAVY, NAVY_L, TEAL, TEAL_L = rgb(48, 58, 92), rgb(76, 92, 138), rgb(58, 126, 132
 GREY, GREY_L, BONE, BONE_D = rgb(204, 200, 196), rgb(242, 238, 232), rgb(232, 222, 196), rgb(186, 170, 142)
 PANTS, PANTS_L, JEAN, JEAN_L = rgb(96, 82, 78), rgb(128, 110, 100), rgb(62, 74, 112), rgb(88, 104, 150)
 SKIN, SKIN_L, TAN, TAN_L, GINGER, GINGER_L = v.SKIN, v.SKIN_L, rgb(206, 138, 96), rgb(232, 170, 124), v.GINGER, v.GINGER_L
-GLOWS = {"Scout": (90, 226, 255), "Gunner": (170, 255, 90), "Warlock": (206, 110, 255)}
+GLOWS = {"Scout": (90, 226, 255), "Gunner": (170, 255, 90), "Warlock": (206, 110, 255), "Jester": (120, 255, 214), "BloodKnight": (255, 40, 40), "Zealot": (255, 118, 24)}
+PAINTED = {"Zealot"}                                                                                                 # what glows on him keeps its own colours
+OWN = {}                                                                                                             # joints of anyone who does not bend where the rest do
 
 
 def on(part, m=None): g.on(who + part, T((SPOT[who], 0, 0)) @ (m or Matrix.Identity(4)))
 def at(limb): return V(LIMBS[limb][1])
+def joints(w): return OWN.get(w, LIMBS)
 
 
 def upper(col, top, w=.5, w2=.52, ball=True):
@@ -321,37 +327,53 @@ STAND = {
     "Sheriff": {"UpperTorso": (2, 0, 8), "Head": (-3, 0, -6), "RightUpperArm": (8, -8, 0), "RightLowerArm": (52, 0, 10), "LeftUpperArm": (-16, 20, 0), "LeftLowerArm": (40, 0, -50), "RightUpperLeg": (2, -7, 0), "LeftUpperLeg": (5, 7, 0), "LeftLowerLeg": (-8, 0, 0), "RightFoot": (-2, 7, -10), "LeftFoot": (3, -7, 12)},
     "Gunner": {"UpperTorso": (0, 0, 7), "Head": (0, 0, -4), "RightUpperArm": (12, -10, 0), "RightLowerArm": (60, 0, 20), "LeftUpperArm": (18, 14, 0), "LeftLowerArm": (52, 0, -34), "RightUpperLeg": (-3, -8, 0), "LeftUpperLeg": (6, 8, 0), "LeftLowerLeg": (-4, 0, 0), "RightFoot": (3, 8, -12), "LeftFoot": (-2, -8, 12)},
     "Warlock": {"UpperTorso": (0, 0, 6), "Head": (5, 0, -4), "RightUpperArm": (14, -8, 0), "RightLowerArm": (56, 0, 12), "LeftUpperArm": (26, 16, 0), "LeftLowerArm": (76, 0, -10), "RightUpperLeg": (2, -2, 0), "LeftUpperLeg": (2, 2, 0)},
+    "Jester": {"UpperTorso": (-4, 7, 10), "Head": (2, -15, -8), "RightUpperArm": (16, -10, 0), "RightLowerArm": (64, 0, 14), "LeftUpperArm": (6, 46, 0), "LeftLowerArm": (22, 84, 0), "RightUpperLeg": (-4, -4, 0), "LeftUpperLeg": (22, 9, 0), "LeftLowerLeg": (-26, 0, 0), "RightFoot": (4, 4, -14), "LeftFoot": (4, -9, 18)},
+    "BloodKnight": {"UpperTorso": (3, 0, -6), "Head": (-5, 0, 8), "RightUpperArm": (10, -12, 0), "RightLowerArm": (56, 0, 10), "LeftUpperArm": (-10, 24, 0), "LeftLowerArm": (30, 0, -20), "RightUpperLeg": (2, -8, 0), "LeftUpperLeg": (4, 8, 0), "LeftLowerLeg": (-5, 0, 0), "RightFoot": (-2, 8, -12), "LeftFoot": (0, -8, 14)},
+    "Zealot": {"UpperTorso": (1, 0, 7), "Head": (2, 0, -5), "RightUpperArm": (20, -26, 0), "RightLowerArm": (66, -6, 0), "LeftUpperArm": (-8, 14, 0), "LeftLowerArm": (20, 0, -18), "RightUpperLeg": (2, -9, 0), "LeftUpperLeg": (8, 9, 0), "LeftLowerLeg": (-10, 0, 0), "RightFoot": (-2, 9, -16), "LeftFoot": (2, -9, 18)},
 }
 RUN = {"UpperTorso": (-8, 0, 0), "Head": (6, 0, 0), "RightUpperArm": (90, 0, 0), "LeftUpperArm": (-38, 6, 0), "LeftLowerArm": (50, 0, 0), "RightUpperLeg": (48, 0, 0), "RightLowerLeg": (-50, 0, 0), "LeftUpperLeg": (-34, 0, 0), "LeftLowerLeg": (-46, 0, 0), "LeftFoot": (-20, 0, 0)}
-ALL = {"Scout": scout, "Sheriff": sheriff, "Gunner": gunner, "Warlock": warlock}
+ALL = {"Scout": scout, "Sheriff": sheriff, "Gunner": gunner, "Warlock": warlock}                                          # main adds the other three
 
 
-GUN = {"Scout": ("Pistol", .5), "Sheriff": ("Revolver", .46), "Gunner": ("SMG", .56), "Warlock": ("Seekers", .5)}       # what each holds at the shrine, and how big
+GUN = {"Scout": ("Pistol", .5), "Sheriff": ("Revolver", .46), "Gunner": ("SMG", .56), "Warlock": ("Seekers", .5), "Jester": ("Revolver", .46), "BloodKnight": ("Shotgun", .5), "Zealot": ("SunAxe", 1)}       # what each holds at the shrine, and how big
 FIST = (0, .03, -.25)                                                                                                    # from the wrist to the middle of the fist
 turned = lambda p: (p[0], p[2], -p[1])                                                                                    # Blender's axes to Roblox's
 
 
-def write(data, out, config):
-    """ClassMeshData for ClassPublisher, and ClassBodyConfig: where the joints are and how each stands."""
-    os.makedirs(out, exist_ok=True); blob, meshes, bodies = bytearray(), [], []
+def written(out):
+    """{class: (its line, [(its mesh's line, those bytes, its piece's line)])} as they are in the files now."""
+    index = open(os.path.join(out, "Index.luau"), encoding="utf8").read(); text = "".join(open(os.path.join(out, "Blob%02d.luau" % (i + 1)), encoding="utf8").read().split('"')[1] for i in range(int(re.search(r"Chunks = (\d+)", index).group(1)))); blob = base64.b64decode(text + "=" * (-len(text) % 4))
+    meshes = [(m.group(0), blob[int(m.group(1)):int(m.group(1)) + int(m.group(2)) * 12 + int(m.group(3)) * 6]) for m in re.finditer(r'\t\t\{ Name = "\w+", Hash = "\w+", At = (\d+), Vertices = (\d+), Triangles = (\d+).*\n', index)]; out = {}
+    for m in re.finditer(r'\t\t\{ Name = "(\w+)", Hash = "\w+", Pieces = \{\n(.*?)\t\t\} \},\n', index, re.S): out[m.group(1)] = (m.group(0).split("\n")[0] + "\n", [(*meshes[int(re.search(r"Mesh = (\d+)", l).group(1)) - 1], l + "\n") for l in m.group(2).strip("\n").split("\n")])
+    return out
+
+
+def write(data, out, config, keep=()):
+    """ClassMeshData for ClassPublisher, and ClassBodyConfig: where the joints are and how each stands.
+    No two runs give quite the same bytes, so the bodies in `keep` are left as the files have them."""
+    os.makedirs(out, exist_ok=True); blob, meshes, bodies = bytearray(), [], []; had = written(out) if keep else {}
     vec = lambda p: "V(%.4f, %.4f, %.4f)" % tuple(x + 0.0 for x in p); ax = Matrix(((1, 0, 0), (0, 0, 1), (0, -1, 0)))
+    table = lambda limbs, tab="\t": "".join('%s{ "%s", "%s", %s },\n' % (tab, n, p or "HumanoidRootPart", vec(turned(q))) for n, (p, q) in limbs.items())
     turn = lambda m: "R(" + ", ".join("%.5f" % (x + 0.0) for r in (ax @ m.to_3x3() @ ax.transposed()) for x in r) + ")"
     for w in ALL:
         rows, key = "", hashlib.sha1()
-        for limb in LIMBS:
-            for glow in ("", "Glow"):
-                faces = data.get(w + limb + glow)
+        if w in keep:
+            first, pieces = had[w]
+            for line, raw, piece in pieces: meshes.append(re.sub(r"At = \d+", "At = %d" % len(blob), line)); blob += raw; rows += re.sub(r"Mesh = \d+", "Mesh = %d" % len(meshes), piece)
+            bodies.append(first + rows + "\t\t} },\n"); continue
+        for limb, glow in [(b, k) for b in LIMBS for k in ("", "Glow")] + [("Pupils", "")]:
+                faces = data.get(w + limb + glow); slides = limb == "Pupils"
                 if not faces: continue
                 pts = [[turned((p.x - SPOT[w], p.y, p.z)) for p in f[0]] for f in faces]; flat = [p for t in pts for p in t]; lo, hi = [min(p[k] for p in flat) for k in range(3)], [max(p[k] for p in flat) for k in range(3)]; mid = [(a + b) / 2 for a, b in zip(lo, hi)]; u = max(b - a for a, b in zip(lo, hi)) / 2 / 32000
                 seen, vb, tb = {}, bytearray(), bytearray()
                 for (_, n, cols), tri in zip(faces, pts):
-                    for p, c in zip(tri, cols):
-                        k = (*[round((a - b) / u) for a, b in zip(p, mid)], *[round(x * 127) for x in turned(n)], *[round(x * 255) for x in ((1, 1, 1) if glow else c)])
+                    for p, c, m in zip(tri, cols, n if isinstance(n, list) else [n] * 3):
+                        k = (*[round((a - b) / u) for a, b in zip(p, mid)], *[round(x * 127) for x in turned(m)], *[round(min(max(x, 0), 1) * 255) for x in ((1, 1, 1) if glow and w not in PAINTED else c)])
                         if k not in seen: seen[k] = len(seen); vb += struct.pack("<hhhbbbBBB", *k)
                         tb += struct.pack("<H", seen[k])
                 assert len(seen) < 60000 and len(faces) < 20000; h = hashlib.sha1(bytes(vb + tb)).hexdigest()[:12]; key.update(h.encode())
                 meshes.append('\t\t{ Name = "%s", Hash = "%s", At = %d, Vertices = %d, Triangles = %d, Unit = %.12f },\n' % (w + "_" + limb + glow, h, len(blob), len(seen), len(faces), u)); blob += vb + tb
-                j = turned(at(limb)); rows += '\t\t\t{ Limb = "%s", Mesh = %d, Offset = %s%s },\n' % (limb, len(meshes), vec([a - b for a, b in zip(mid, j)]), ", Glow = Color3.fromRGB(%d, %d, %d)" % GLOWS[w] if glow else "")
+                j = turned(joints(w)["Head" if slides else limb][1]); rows += '\t\t\t{ Limb = "%s", Mesh = %d, Offset = %s%s%s },\n' % ("Head" if slides else limb, len(meshes), vec([a - b for a, b in zip(mid, j)]), ", Glow = Color3.fromRGB(%d, %d, %d)" % ((255, 255, 255) if w in PAINTED else GLOWS[w]) if glow or slides else "", ', Name = "Pupils"' if slides else "")
                 key.update(rows.encode())
         bodies.append('\t\t{ Name = "%s", Hash = "%s", Pieces = {\n%s\t\t} },\n' % (w, key.hexdigest()[:12], rows))
     for q in os.listdir(out):
@@ -360,12 +382,28 @@ def write(data, out, config):
     for i, t in enumerate(chunks): open(os.path.join(out, "Blob%02d.luau" % (i + 1)), "w", newline="\n").write('return "%s"\n' % t)
     open(os.path.join(out, "Index.luau"), "w", newline="\n").write("-- Written by tools/blender_classes.py. See ClassPublisher.\nlocal V = Vector3.new\nreturn {\n\tChunks = %d,\n\tMeshes = {\n%s\t},\n\tBodies = {\n%s\t},\n}\n" % (len(chunks), "".join(meshes), "".join(bodies)))
     c = "--!strict\n--[[\n\tClassBodyConfig — where the classes' bodies bend, and how each stands at its shrine.\n\n\tWritten by tools/blender_classes.py. Places are in studs from the floor under the body;\n\tturns are about the joint. Limbs are listed parents first.\n]]\n\nlocal V, R = Vector3.new, function(...: number): CFrame\n\treturn CFrame.new(0, 0, 0, ...)\nend\n\nlocal ClassBodyConfig = {}\n\nClassBodyConfig.Limbs = { -- name, what it hangs from, where it turns\n"
-    c += "".join('\t{ "%s", "%s", %s },\n' % (n, p or "HumanoidRootPart", vec(turned(q))) for n, (p, q) in LIMBS.items()) + "} :: { { any } }\n\n-- From the right wrist to the middle of the fist.\nClassBodyConfig.Fist = %s\n\nClassBodyConfig.Stands = {\n" % vec(turned(FIST))
+    c += table(LIMBS) + "} :: { { any } }\n\n-- The same for anyone who does not bend where the rest do.\nClassBodyConfig.LimbsOf = {\n" + "".join("\t%s = {\n%s\t},\n" % (w, table(q, "\t\t")) for w, q in OWN.items()) + "} :: { [string]: { { any } } }\n\n-- From the right wrist to the middle of the fist.\nClassBodyConfig.Fist = %s\n\nClassBodyConfig.Stands = {\n" % vec(turned(FIST))
     for w, stand in STAND.items():
         low = min(p.z for n, fs in posed({n: f for n, f in data.items() if n.startswith(w)}, lambda _: stand).items() for f in fs for p in f[0]); hand = Matrix.Identity(4)
         for b in ("UpperTorso", "RightUpperArm", "RightLowerArm", "RightHand"): hand = hand @ R(*stand.get(b, (0, 0, 0)))
-        c += '\t%s = {\n\t\tDrop = %.4f, Gun = "%s", GunSize = %.4f, Hold = %s,\n\t\tPose = {\n' % (w, low, *GUN[w], turn(hand.inverted() @ R(8, 0, 14))) + "".join("\t\t\t%s = %s,\n" % (b, turn(R(*r))) for b, r in stand.items()) + "\t\t},\n\t},\n"
+        c += '\t%s = {\n\t\tDrop = %.4f, Gun = "%s", GunSize = %.4f,%s Hold = %s,\n\t\tPose = {\n' % (w, low, *GUN[w], ' Grip = V(0.0000, -0.3800, 0.1200),' if w == "Zealot" else '', turn(hand.inverted() @ (R(-3, 27, 12) @ R(0, 0, -90) if w == "Zealot" else R(8, 0, 14)))) + "".join("\t\t\t%s = %s,\n" % (b, turn(R(*r))) for b, r in stand.items()) + "\t\t},\n\t},\n"
     open(config, "w", newline="\n", encoding="utf8").write(c + "} :: { [string]: any }\n\nreturn ClassBodyConfig\n"); return "%d meshes, %d chunks" % (len(meshes), len(chunks))
+
+
+def write_axe(axe, out):
+    """The Zealot's axe for GunPublisher: bytes of a vertex are three shorts and a spare, its normal, its colour."""
+    os.makedirs(out, exist_ok=True); said = []
+    for f in os.listdir(out): os.remove(os.path.join(out, f))
+    for name, faces in axe.items():
+        seen, vb, tb = {}, bytearray(), bytearray()
+        for pts, ns, cols in faces:
+            for p, n, c in zip(pts, ns, cols):
+                k = (*[round(x * 4000) for x in turned(p)], *[round(x * 127) for x in turned(n)], *[round(min(max(x, 0), 1) * 255) for x in c])
+                if k not in seen: seen[k] = len(seen); vb += struct.pack("<hhhbbbBBB", *k)
+                tb += struct.pack("<H", seen[k])
+        b64 = lambda b: base64.b64encode(bytes(b)).decode().rstrip("="); text = '-- Generated by tools/blender_classes.py. Do not edit by hand.\nreturn {\n\tPainted = true,\n\tVertices = "%s",\n\tTriangles = "%s",\n}\n' % (b64(vb), b64(tb))
+        assert len(text) < 199000, name + " is too long for one script"; open(os.path.join(out, name + ".luau"), "w", newline="\n").write(text); said.append("%s %d" % (name, len(faces)))
+    return "axe " + ", ".join(said)
 
 
 def posed(
@@ -373,11 +411,11 @@ data, turns):
     """The same faces with each limb turned about its joint."""
     out = {}
     for name, faces in data.items():
-        w = next(k for k in ALL if name.startswith(k)); limb = name[len(w):].replace("Glow", ""); pose = turns(w); chain = []
-        while limb: chain.append(limb); limb = LIMBS[limb][0]
+        w = next(k for k in ALL if name.startswith(k)); limb = name[len(w):].replace("Glow", "").replace("Pupils", "Head"); pose = turns(w); chain = []; limbs = joints(w)
+        while limb: chain.append(limb); limb = limbs[limb][0]
         m = Matrix.Identity(4)
-        for b in reversed(chain): p = T(at(b)); m = m @ p @ R(*pose.get(b, (0, 0, 0))) @ p.inverted()
-        x = T((SPOT[w], 0, 0)); m = x @ m @ x.inverted(); q = m.to_3x3(); out[name] = [([m @ p for p in f[0]], q @ f[1], f[2]) for f in faces]
+        for b in reversed(chain): p = T(V(limbs[b][1])); m = m @ p @ R(*pose.get(b, (0, 0, 0))) @ p.inverted()
+        x = T((SPOT[w], 0, 0)); m = x @ m @ x.inverted(); q = m.to_3x3(); out[name] = [([m @ p for p in f[0]], [q @ k for k in f[1]] if isinstance(f[1], list) else q @ f[1], f[2]) for f in faces]
     return out
 
 
@@ -397,15 +435,18 @@ def main():
     global who
     a = sys.argv[sys.argv.index("--") + 1:]; bpy.ops.wm.read_factory_settings(use_empty=True); bpy.ops.preferences.addon_enable(module="cycles"); opt = dict(zip(a[::2], a[1::2])); log = opt.get("--log")
     try:
+        import blender_new_classes as more
+        ALL.update(Jester=more.jester, BloodKnight=more.blood_lord, Zealot=None); OWN["Zealot"] = {n: (p, tuple(x * more.DOWN for x in q)) for n, (p, q) in more.TALL.items()}
         want = opt["--only"].split(",") if "--only" in opt else list(ALL)
-        for i, w in enumerate(want): who = w; SPOT[w] = (i - (len(want) - 1) / 2) * 4.6; v.SKIN, v.SKIN_L = SKIN, SKIN_L; ALL[w]()
-        g.pieces[:] = [p for p in g.pieces if p[3].verts]; g.BRIGHT |= {WHITE, v.WHITE, v.TOOTH, CREAM, GOLD_L}; g.GLOWS = {w + b + "Glow" for w in ALL for b in LIMBS}; g.PLAIN = set(g.GLOWS); data = g.finish()
+        for i, w in enumerate(want): who = w; SPOT[w] = (i - (min(len(want), 4) - 1) / 2) * 4.6; v.SKIN, v.SKIN_L = SKIN, SKIN_L; ALL[w] and ALL[w]()
+        g.pieces[:] = [p for p in g.pieces if p[3].verts]; g.BRIGHT |= {WHITE, v.WHITE, v.TOOTH, CREAM, GOLD_L, more.PORC, more.SILV_L}; g.GLOWS = {w + b + "Glow" for w in ALL for b in LIMBS}; g.PLAIN = set(g.GLOWS); data = g.finish() if g.pieces else {}; axe = None
+        if "Zealot" in want: his, axe = more.zealot(); data.update({"Zealot" + n: [([p + V((SPOT["Zealot"], 0, 0)) for p in f[0]], *f[1:]) for f in fs] for n, fs in his.items()})
         msg = "tris %d\n%s" % (sum(map(len, data.values())), {w: sum(len(f) for n, f in data.items() if n.startswith(w)) for w in want})
-        if "--out" in opt: src = opt["--out"]; msg += "\n" + write(data, os.path.join(src, "server", "ClassMeshData"), os.path.join(src, "shared", "Config", "ClassBodyConfig.luau"))
+        if "--out" in opt: src = opt["--out"]; msg += "\n" + write(data, os.path.join(src, "server", "ClassMeshData"), os.path.join(src, "shared", "Config", "ClassBodyConfig.luau"), opt.get("--keep", "").split(",") if "--keep" in opt else ()) + "\n" + write_axe(axe, os.path.join(src, "server", "GunMeshData", "SunAxe"))
         if "--render" in opt: pose = opt.get("--pose", "stand"); picture(posed(data, lambda w: {"stand": STAND[w], "run": RUN, "rest": {}}[pose]), opt["--render"], len(want))
     except Exception: msg = traceback.format_exc()
     if log: open(log, "w").write(msg)
     print(msg)
 
 
-if __name__ == "__main__": main()
+if __name__ == "__main__": sys.modules["blender_classes"] = sys.modules["__main__"]; main()                               # so the other file gets this one, not a second copy

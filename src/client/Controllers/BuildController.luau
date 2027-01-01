@@ -54,7 +54,7 @@ end
 --[[ What a gun you own is on its way to. ]]
 local function pathOf(gun: any, loadout: any): string
 	local evolution = EvolutionConfig.For(gun.Id)
-	if not evolution or not EvolutionConfig.CanReach(gun.Mark, loadout) then
+	if not evolution or ClassConfig.Rule(loadout, "Cursed") or not EvolutionConfig.CanReach(gun.Mark, loadout) then
 		return ""
 	end
 	local needed = EvolutionConfig.MarkFor(loadout)
@@ -102,7 +102,10 @@ local function draw()
 	if class then
 		skip(8)
 		add(class.Status(client.Stats, loadout), 26, LOOK.Bone)
-		add(class.Passive, 21, LOOK.Dim, 3)
+		add(class.Passive, 21, LOOK.Dim, 4)
+		for _, bond in ipairs(ClassConfig.Bonds(loadout)) do
+			add(bond.Says, 21, if bond.On then bond.Color else LOOK.Metal, if #bond.Says > 44 then 2 else 1)
+		end
 		skip(8)
 		add(class.Ability.Name, 26, LOOK.Bone)
 		add(class.Ability.Blurb, 21, LOOK.Dim, 3)
@@ -126,7 +129,8 @@ local function draw()
 
 	-- Middle: what you fight with.
 	add, skip = column(490, 500)
-	add("Guns", 34, LOOK.Bright)
+	local first = GunConfig.Get(class and class.Gun)
+	add(if first and first.Book then "Books" elseif first and first.Melee then "Weapon" else "Guns", 34, LOOK.Bright)
 	for _, owned in ipairs(loadout.Guns) do
 		add(GunConfig.NameOf(owned.Id, owned.Element), 27, LOOK.Bone, nil, "Mark " .. owned.Mark)
 		local path = pathOf(owned, loadout)
@@ -150,7 +154,8 @@ local function draw()
 	for _, upgrade in ipairs(UpgradeConfig.List) do
 		local count = loadout.Upgrades[upgrade.Id] or 0
 		if count > 0 then
-			table.insert(held, { Name = upgrade.Name, Count = string.format("%d of %d", count, upgrade.Max) })
+			local most = ClassConfig.MaxOf(loadout, upgrade)
+			table.insert(held, { Name = upgrade.Name, Count = if most < math.huge then string.format("%d of %d", count, most) else tostring(count) })
 		end
 	end
 	add, skip = column(1060, 440)

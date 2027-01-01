@@ -39,6 +39,7 @@ local ATMOSPHERE_NAME = "RNGA_Atmosphere"
 local client: any = nil
 local atmosphere: Atmosphere? = nil
 local started = false
+local clear = false -- seen from high up
 
 -- Current on-screen values, eased toward the target each step.
 local current: { [string]: any } = {}
@@ -84,7 +85,7 @@ local function targetFor(z: number): { [string]: any }
 	local wilds = AtmosphereConfig.Profiles.Wilds
 	local t = AtmosphereConfig.GetBlend(z)
 
-	local densityScale = if reducedEffects() then AtmosphereConfig.ReducedEffectsScale else 1
+	local densityScale = if clear then AtmosphereConfig.HighScale elseif reducedEffects() then AtmosphereConfig.ReducedEffectsScale else 1
 
 	return {
 		FogColor = village.FogColor:Lerp(wilds.FogColor, t),
@@ -226,6 +227,16 @@ function AtmosphereController.SnapTo(z: number)
 	atmosphere = ensureAtmosphere()
 	applySky(z)
 	applyImmediate(targetFor(z))
+end
+
+--[[ Thins the air at once, to see the whole map from the sky. Given false, it thickens again. ]]
+function AtmosphereController.Clear(on: boolean)
+	clear = on
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if on and root then
+		applyImmediate(targetFor(root.Position.Z))
+	end
 end
 
 function AtmosphereController.Start(clientState: any)

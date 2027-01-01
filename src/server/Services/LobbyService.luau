@@ -20,6 +20,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local ServerScriptService = game:GetService("ServerScriptService")
 local Workspace = game:GetService("Workspace")
 
 local DifficultyConfig = require(ReplicatedStorage:WaitForChild("Config").DifficultyConfig)
@@ -28,6 +29,7 @@ local WaveConfig = require(ReplicatedStorage:WaitForChild("Config").WaveConfig)
 local Logger = require(ReplicatedStorage:WaitForChild("Modules").Logger)
 local RunPhase = require(ReplicatedStorage:WaitForChild("Modules").RunPhase)
 
+local ClassCourt = require(ServerScriptService:WaitForChild("ClassCourt"))
 local LoadoutService = require(script.Parent.LoadoutService)
 local NetGuard = require(script.Parent.NetGuard)
 
@@ -255,6 +257,9 @@ function LobbyService.Start()
 		log:Warn("Workspace.LobbyIsland is missing, so runs start by themselves in the town")
 		setOpen(false)
 		return
+	end
+	if not ClassCourt.Raise(island) then
+		log:Warn("ServerStorage.ClassCourt is missing. Run ClassPublisher to get the podiums")
 	end
 	setOpen(true)
 	task.spawn(function()

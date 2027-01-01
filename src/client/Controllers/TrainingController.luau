@@ -35,6 +35,12 @@ local function levelsOf(class: string): any
 	return client.Profile and client.Profile.Training[class] or {}
 end
 
+--[[ The pass this class comes with, if they have not got it. ]]
+local function sold(class: string): string?
+	local pass = (ClassConfig.Get(class) :: ClassConfig.Class).Pass
+	return if pass and not Kit.Has(pass) then pass else nil
+end
+
 local function draw()
 	local levels, purse = levelsOf(shown), Kit.Purse()
 	for id, page in pairs(pages) do
@@ -53,7 +59,7 @@ local function draw()
 		one.Card.Set({
 			Title = skill.Name, Note = "LEVEL " .. level, NoteColor = if price then Theme.Color.Text else Kit.Gold,
 			Blurb = if level == 0 then "Next: " .. skill.Says(1) elseif price then skill.Says(level) .. "\nNext: " .. skill.Says(level + 1) else skill.Says(level),
-			Button = if price then Kit.Comma(price) .. " coins" else "FULLY TRAINED", Dull = not price or purse < price,
+			Button = if sold(shown) then "GET " .. (ClassConfig.Get(shown) :: ClassConfig.Class).Name:upper() elseif price then Kit.Comma(price) .. " coins" else "FULLY TRAINED", Dull = not sold(shown) and (not price or purse < price),
 		})
 	end
 	window.Title.Text = "TRAINING"
@@ -74,8 +80,8 @@ local function build()
 	for index, id in ipairs(ClassConfig.Order) do
 		local tab = Create.new("TextButton", {
 			Name = id, Size = UDim2.fromOffset(TAB, 42), Position = UDim2.fromOffset(EDGE + (index - 1) * (TAB + GAP), TABS), BorderSizePixel = 0,
-			Font = Theme.Font.Display, TextSize = 17, Text = "", Parent = window.Body,
-		}, { Create.Corner(UDim.new(0, 10)) }) :: TextButton
+			Font = Theme.Font.Display, TextScaled = true, Text = "", Parent = window.Body,
+		}, { Create.Corner(UDim.new(0, 10)), Create.Padding(0, { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6) }), Create.new("UITextSizeConstraint", { MaxTextSize = 17 }) }) :: TextButton
 		tab.Activated:Connect(function()
 			shown = id
 			Kit.Sound("Pick", 1.2, 0.6)
@@ -95,7 +101,9 @@ local function build()
 			}, function()
 				local levels = levelsOf(id)
 				local price = TrainingConfig.Price(levels, skill.Id)
-				if not price then
+				if sold(id) then
+					Kit.Offer(sold(id))
+				elseif not price then
 					Kit.Toast(skill.Name .. " is as good as it gets", Theme.Color.Warning)
 				elseif Kit.Purse() < price then
 					Kit.Toast("You need " .. Kit.Comma(price - Kit.Purse()) .. " more coins", Theme.Color.Warning)

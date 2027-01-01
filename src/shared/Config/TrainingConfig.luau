@@ -66,6 +66,15 @@ local own: { [string]: Skill } = {
 	Warlock = { Id = "Own", Name = "Dark Studies", Charm = "Recharge", Color = Color3.fromRGB(205, 120, 255),
 		Says = percent(5, "spell recharge speed"),
 		Apply = function(s, n) s.Recharge += 0.05 * n end },
+	BloodKnight = { Id = "Own", Name = "Old Blood", Charm = "HealOnKill", Color = Color3.fromRGB(226, 44, 58),
+		Says = function(level) return string.format("Shots cost %d%% less health", 4 * level) end,
+		Apply = function(s, n) s.Thrift *= 1 - 0.04 * n end },
+	Jester = { Id = "Own", Name = "Better Tricks", Charm = "Echo", Color = Color3.fromRGB(84, 236, 200),
+		Says = percent(1.5, "chance of an evolved gun"),
+		Apply = function(s, n) s.Crooked += 1.5 * n end },
+	Zealot = { Id = "Own", Name = "Devout", Charm = "Kindling", Color = Color3.fromRGB(255, 150, 46),
+		Says = percent(6, "heat from kills"),
+		Apply = function(s, n) s.Fervour += 0.06 * n end },
 }
 
 --[[ What a class can be trained in, in order. ]]

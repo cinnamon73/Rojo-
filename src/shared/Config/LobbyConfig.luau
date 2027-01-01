@@ -8,6 +8,8 @@
 	draws, RangeController runs the targets.
 ]]
 
+local ClassConfig = require(script.Parent.ClassConfig)
+
 local LobbyConfig = {}
 
 LobbyConfig.Origin = Vector3.new(0, 500, 5000)
@@ -34,13 +36,32 @@ LobbyConfig.Countdown = 5
 LobbyConfig.Patience = 30
 LobbyConfig.JoinSeconds = 3
 
--- The class shrines, in ClassConfig.Order.
+-- The class court, west of the plaza: a podium for every class round an open floor. It is
+-- drawn by tools/blender_court.py, which has the same middle, reaches and angles in it.
+LobbyConfig.CourtMiddle = at(-61, 0.35, 14) -- the top of the floor
+LobbyConfig.CourtReach = Vector3.new(41.4, 0, 34.3) -- half of it, each way
+local PODIUMS = Vector3.new(35, 0, 29)
+local TURNS = { Scout = -118, Sheriff = -77, Gunner = -38, Zealot = 0, Warlock = 38, BloodKnight = 77, Jester = 118 }
+
+-- Where each class stands, in ClassConfig.Order.
 LobbyConfig.Stands = {} :: { Vector3 }
-for i = 0, 3 do
-	local angle = math.rad(33 - 22 * i)
-	LobbyConfig.Stands[i + 1] = at(-48 * math.cos(angle), 1.35, 14 + 48 * math.sin(angle))
+for index, id in ipairs(ClassConfig.Order) do
+	local turn = math.rad(TURNS[id])
+	LobbyConfig.Stands[index] = at(-61 - math.cos(turn) * PODIUMS.X, 1.35, 14 - math.sin(turn) * PODIUMS.Z)
 end
-LobbyConfig.StandReach = 6.5
+-- How high each podium is, from the floor, and who is drawn bigger than the rest.
+LobbyConfig.PodiumTops = { Scout = 4.6, Sheriff = 2.3, Gunner = 2.5, Warlock = 3.3, BloodKnight = 2.7, Jester = 2.55, Zealot = 4.4 } :: { [string]: number }
+LobbyConfig.Bigger = { Zealot = 1.32 } :: { [string]: number }
+-- They all look in at this.
+LobbyConfig.Court = at(-54, 1.35, 14)
+LobbyConfig.StandReach = 10
+
+-- The four shrines the island was built with. They go when the court goes up; until it has
+-- been uploaded they stand in for the podiums.
+function LobbyConfig.OldShrine(index: number): CFrame
+	local angle = math.rad(33 - 22 * (index - 1))
+	return CFrame.lookAt(at(-48 * math.cos(angle), 1.35, 14 + 48 * math.sin(angle)), at(0, 1.35, 14))
+end
 
 -- Seconds the screen takes to go, and to come back, when you travel.
 LobbyConfig.Fade = 0.45
@@ -89,12 +110,23 @@ function LobbyConfig.InCircle(position: Vector3): boolean
 	return away.X * away.X + away.Z * away.Z <= LobbyConfig.Radius * LobbyConfig.Radius and math.abs(away.Y) < 14
 end
 
+--[[ Is a point over the class court, give or take? 1 is the edge of the floor. ]]
+function LobbyConfig.OverCourt(position: Vector3): number
+	local away = position - LobbyConfig.CourtMiddle
+	return math.sqrt((away.X / LobbyConfig.CourtReach.X) ^ 2 + (away.Z / LobbyConfig.CourtReach.Z) ^ 2)
+end
+
+--[[ A class's place, facing the middle of the court. ]]
+function LobbyConfig.StandFrame(index: number): CFrame
+	return CFrame.lookAt(LobbyConfig.Stands[index], LobbyConfig.Court)
+end
+
 function LobbyConfig.OnIsland(position: Vector3): boolean
 	local away = position - LobbyConfig.Origin
 	return away.X * away.X + away.Z * away.Z <= LobbyConfig.Reach * LobbyConfig.Reach
 end
 
---[[ Which shrine someone is at, or nil. ]]
+--[[ Which class someone is at, or nil. ]]
 function LobbyConfig.StandAt(position: Vector3): number?
 	local best: number?, bestDistance = nil, LobbyConfig.StandReach
 	for index, stand in ipairs(LobbyConfig.Stands) do

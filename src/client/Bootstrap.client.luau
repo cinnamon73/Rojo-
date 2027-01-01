@@ -47,6 +47,7 @@ Client.Loadout = {
 	Picks = 0,
 	Offer = nil,
 	Kills = 0,
+	Bounties = 0,
 	Relics = {},
 } :: any
 -- Is the class's F ability running? AbilityController says.
@@ -103,7 +104,10 @@ local function main()
 	require(Controllers.CameraController).Start()
 	require(Controllers.ViewModelController).Start()
 	require(Controllers.MovementController).Start(Client)
+	require(Controllers.MeleeController).Start()
 	require(Controllers.GunController).Start(Client)
+	require(Controllers.UltController).Start()
+	require(Controllers.SunfallController).Start()
 	require(Controllers.AbilityController).Start(Client)
 	require(Controllers.RigController).Start()
 	require(Controllers.FXController).Start()
@@ -130,6 +134,8 @@ local function main()
 	require(Controllers.HatcheryController).Start(Client)
 	require(Controllers.PetMenuController).Start(Client)
 	require(Controllers.BuildController).Start(Client)
+	require(Controllers.PerkController).Start(Client)
+	require(Controllers.ClassShowController).Start(Client)
 	require(Controllers.RunHudController).Start(Client)
 	require(Controllers.PotionController).Start()
 	require(Controllers.PetHudController).Start()

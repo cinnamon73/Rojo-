@@ -33,6 +33,37 @@ local PLACE = AtmosphereConfig.Moon -- the same places to see it from
 local SunController = {}
 local started = false
 
+-- Sunfall: where it is held, how much it is held there, and the lurch when it throws someone.
+local pin: Vector3? = nil
+local held = 0
+local flare = 0
+local middleNow: Vector3? = nil
+
+--[[ The way to the sun from somewhere. ]]
+function SunController.Way(from: Vector3): Vector3
+	local home = if from.Z > AtmosphereConfig.IslandZ then PLACE.IslandHome else PLACE.Home
+	return (home + SUN.Far - from).Unit
+end
+
+--[[ Holds the sun at a place in the world, huge behind whoever is in front of it. Nil lets go. ]]
+function SunController.Pin(at: Vector3?)
+	pin = at or pin
+	held = if at then 1 else math.min(held, 0.999)
+end
+
+--[[ It lunges at you and settles back. ]]
+function SunController.Flare()
+	flare = 1
+end
+
+--[[ The front of its face, where a comet comes out. ]]
+function SunController.Mouth(): Vector3
+	local camera = Workspace.CurrentCamera
+	local eye = if camera then camera.CFrame.Position else PLACE.Home
+	local middle = middleNow or eye + SunController.Way(eye) * SUN.Distance
+	return middle + (eye - middle).Unit * SUN.Radius * 0.9
+end
+
 --[[ Waits until every piece has been fetched. Half a face in the sky is worse than none. ]]
 local function whole(model: Model)
 	while true do
@@ -81,7 +112,15 @@ local function run(template: Model)
 		local now = os.clock()
 		local eye = camera.CFrame.Position
 		local home = if eye.Z > AtmosphereConfig.IslandZ then PLACE.IslandHome else PLACE.Home
-		local middle = eye + (home + SUN.Far - eye).Unit * SUN.Distance
+		flare *= math.exp(-dt * 3.5)
+		if held < 1 then
+			held = math.max(held - dt, 0)
+		end
+		local middle = eye + SunController.Way(eye) * SUN.Distance * (1 - 0.2 * flare)
+		if pin and held > 0 and (pin - eye).Magnitude < 2000 then -- further, and you are on the island
+			middle = middle:Lerp(pin, held * held * (3 - 2 * held))
+		end
+		middleNow = middle
 		local at = CFrame.lookAt(middle, eye)
 			* CFrame.new(0, math.sin(now * 0.35) * SUN.Bob, 0)
 			* CFrame.Angles(0, 0, math.sin(now * 0.23) * SUN.Sway)

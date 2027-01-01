@@ -39,6 +39,7 @@ export type Gun = {
 	Element: string?, -- always has this element; ordinary guns roll for one
 	Look: string?, -- "Flame", "Bolt" or "Seeker" instead of a streak; see VFX.Shot
 	Seek: number?, -- finds an enemy within this many degrees of the crosshair
+	Melee: Melee?, -- swung, not fired: see MeleeController
 
 	-- Evolved guns only; see EvolutionConfig.
 	Base: string?, -- the gun it was, whose body and moves it still uses
@@ -52,6 +53,14 @@ export type Gun = {
 	Chill: number?, -- slows by this much instead
 	Scorch: number?, -- leaves burning ground this wide
 	Chain: { Count: number, Radius: number, Share: number }?, -- more blasts around the first
+}
+
+-- Its swings go in turn: a wide cleave, then an overhead slam. Range is how far both carry.
+export type Melee = {
+	Arc: number, -- how wide the cleave is, in degrees
+	Lunge: number, -- a swing leaps at an enemy this near to where you aim
+	Slam: number, SlamRadius: number, -- the slam's damage next to the cleave's, and how wide it lands
+	Strike: number, -- seconds from the click to the blow
 }
 
 local ElementConfig = require(script.Parent.ElementConfig)
@@ -71,7 +80,7 @@ GunConfig.ElementFromWave = 2
 local guns: { [string]: Gun } = {
 	Pistol = {
 		Id = "Pistol", Pistol = true, Name = "Sidearm", Blurb = "Accurate and quick to reload.",
-		Damage = 22, FireRate = 6.5, Magazine = 12, ReloadTime = 0.9, Range = 240,
+		Damage = 16, FireRate = 6.5, Magazine = 12, ReloadTime = 0.9, Range = 240,
 		Pellets = 1, Spread = 0.4, Bloom = 0.35, Pierce = 0, Kick = 0.5, BlastRadius = 0,
 		TwoHanded = false, Color = Color3.fromRGB(255, 214, 120), Size = 0.8, Sound = { 2.6, 0.22 }, FromWave = 0,
 	},
@@ -95,13 +104,13 @@ local guns: { [string]: Gun } = {
 	},
 	Revolver = {
 		Id = "Revolver", Pistol = true, Name = "Hangman", Blurb = "Six heavy rounds that punch through two enemies.",
-		Damage = 78, FireRate = 2.8, Magazine = 6, ReloadTime = 1.4, Range = 280,
+		Damage = 54, FireRate = 2.8, Magazine = 6, ReloadTime = 1.4, Range = 280,
 		Pellets = 1, Spread = 0.3, Bloom = 1.0, Pierce = 2, Kick = 2.2, BlastRadius = 0,
 		TwoHanded = false, Color = Color3.fromRGB(255, 110, 110), Size = 0.8, Sound = { 1.8, 0.4 }, FromWave = 2,
 	},
 	Marksman = {
 		Id = "Marksman", Name = "Longbow .50", Blurb = "One shot down the whole road.",
-		Damage = 190, FireRate = 1.2, Magazine = 5, ReloadTime = 2.0, Range = 500,
+		Damage = 170, FireRate = 1.2, Magazine = 5, ReloadTime = 2.0, Range = 500,
 		Pellets = 1, Spread = 0.05, Bloom = 0, Pierce = 4, Kick = 3.2, BlastRadius = 0,
 		TwoHanded = true, Color = Color3.fromRGB(200, 160, 255), Size = 0.64, Sound = { 1.25, 0.45 }, FromWave = 4,
 	},
@@ -140,6 +149,15 @@ local guns: { [string]: Gun } = {
 		Pellets = 1, Spread = 0, Bloom = 0, Pierce = 0, Kick = 0.12, BlastRadius = 0,
 		TwoHanded = false, Color = Color3.fromRGB(205, 120, 255), Size = 0.8, Sound = { 4.6, 0.12 }, FromWave = 2,
 		Book = true, Look = "Seeker", Seek = 14,
+	},
+
+	-- Only the Zealot's, and never on a card.
+	SunAxe = {
+		Id = "SunAxe", Name = "Sun Axe", Blurb = "A wide cleave, then a slam.",
+		Damage = 88, FireRate = 2, Magazine = 1, ReloadTime = 1, Range = 15,
+		Pellets = 1, Spread = 0, Bloom = 0, Pierce = 0, Kick = 0, BlastRadius = 0,
+		TwoHanded = true, Color = Color3.fromRGB(255, 118, 24), Size = 1, Sound = { 0.7, 0.35 }, FromWave = 0,
+		Endless = true, Melee = { Arc = 150, Lunge = 36, Slam = 1.5, SlamRadius = 11, Strike = 0.15 },
 	},
 }
 
@@ -191,14 +209,18 @@ end
 	rate on screen cannot drift from what the server enforces.
 ]]
 function GunConfig.Resolve(gun: Gun, mark: number, stats: any)
+	-- The Warlock's darts. See ClassConfig.
+	local dart = gun.Look == "Seeker"
+	local darts, through = if dart then stats.Darts or 0 else 0, if dart then stats.DartPierce or 0 else 0
 	return {
 		Damage = gun.Damage * (1 + (mark - 1) * GunConfig.DamagePerMark) * stats.Damage * (stats.GunDamage or 1),
 		Interval = 1 / (gun.FireRate * stats.FireRate),
 		Magazine = math.max(1, math.floor(gun.Magazine * stats.Magazine + 0.5)),
 		ReloadTime = gun.ReloadTime / stats.ReloadSpeed,
-		Pierce = gun.Pierce + stats.Pierce,
+		Pierce = gun.Pierce + stats.Pierce + through,
 		Range = gun.Range,
-		Pellets = gun.Pellets,
+		Pellets = gun.Pellets + darts,
+		Fan = gun.Fan or darts > 0,
 		BlastRadius = gun.BlastRadius * stats.Area,
 	}
 end

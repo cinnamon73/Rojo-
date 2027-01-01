@@ -53,12 +53,12 @@ local list: { Pact } = {
 		Apply = function(s) s.Damage *= 2; s.MaxHealth *= 0.5 end,
 	},
 	{
-		Id = "BloodPrice", Name = "Blood Price", Color = Color3.fromRGB(200, 50, 70), Hides = "HealOnKill",
+		Id = "BloodPrice", Name = "Blood Price", Color = Color3.fromRGB(200, 50, 70), Hides = "HealOnKill", Clash = "Blood",
 		Blurb = "Critical hits explode, and +10% critical chance. A fifth less health, and kills never heal you.",
 		Apply = function(s) s.CritBlast = true; s.CritChance += 10; s.HealOnKill = 0; s.MaxHealth *= 0.8 end,
 	},
 	{
-		Id = "Featherweight", Name = "Featherweight", Color = Color3.fromRGB(96, 190, 255),
+		Id = "Featherweight", Name = "Featherweight", Color = Color3.fromRGB(96, 190, 255), Clash = "Magazines",
 		Blurb = "40% faster, with two more jumps in the air. Magazines are half the size.",
 		Apply = function(s) s.MoveSpeed += 0.4; s.AirJumps += 2; s.Magazine *= 0.5 end,
 	},
@@ -132,8 +132,9 @@ function PactConfig.DueBy(wave: number): number
 end
 
 --[[ Up to three to choose from, no two of them the same sort. `books` is the
-     elements of the spell books already carried: no pact goes against one. ]]
-function PactConfig.Offer(held: { string }, books: { string }, random: Random): { Pact }
+     elements of the spell books already carried: no pact goes against one. `barred` are
+     the Clash names that make no sense for a class. ]]
+function PactConfig.Offer(held: { string }, books: { string }, random: Random, barred: { string }?): { Pact }
 	local pool, clashes = {}, {}
 	for _, id in ipairs(held) do
 		local pact = byId[id]
@@ -144,6 +145,7 @@ function PactConfig.Offer(held: { string }, books: { string }, random: Random): 
 	for _, pact in ipairs(list) do
 		local element = pact.Rules and pact.Rules.Element
 		if not table.find(held, pact.Id) and not (pact.FirstOnly and #held > 0)
+			and not (barred and pact.Clash and table.find(barred, pact.Clash))
 		then
 			local against = false
 			for _, book in ipairs(books) do

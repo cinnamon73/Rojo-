@@ -40,6 +40,24 @@ local downs: { [Player]: Down } = {}
 -- Just picked up, so not to be knocked straight down again.
 local safeUntil: { [Player]: number } = {}
 
+-- The share of a blow someone shrugs off. PerkService says.
+local armour: (Player) -> number = function()
+	return 0
+end
+
+function HurtService.SetArmour(ask: (Player) -> number)
+	armour = ask
+end
+
+-- Someone who cannot die just now: a blow stops at their last point of health.
+local undying: (Player) -> boolean = function()
+	return false
+end
+
+function HurtService.SetUndying(ask: (Player) -> boolean)
+	undying = ask
+end
+
 local savers: { { Ask: (Player) -> boolean, Health: number, Safe: number } } = {}
 
 --[[ Asked when a blow would kill, one after another. True means they live, with this share
@@ -113,23 +131,40 @@ local function finish(player: Player)
 	end
 end
 
+--[[ The blow that would kill, as far as anything else is concerned: saved, put down or dead. ]]
+local function fell(player: Player, humanoid: Humanoid)
+	local lives, safe = saved(player)
+	if lives then
+		humanoid.Health = humanoid.MaxHealth * lives
+		safeUntil[player] = os.clock() + safe
+	elseif friendStanding(player) then
+		putDown(player, humanoid)
+	else
+		humanoid.Health = 0
+	end
+end
+
+--[[ Ends someone's luck with no enemy to blame. See Blood Rush. ]]
+function HurtService.Fell(player: Player)
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if humanoid and humanoid.Health > 0 and not HurtService.IsDown(player) then
+		fell(player, humanoid)
+	end
+end
+
 --[[ `from` is where the blow came from, for the marker on the player's screen. ]]
 function HurtService.Hurt(prey: Prey, amount: number, from: Vector3)
 	local player, humanoid = prey.Player, prey.Humanoid
 	if humanoid.Health <= 0 or HurtService.IsDown(player) or os.clock() < (safeUntil[player] or 0) then
 		return
 	end
-	amount *= WaveConfig.Difficulty.Hurt
+	amount *= WaveConfig.Difficulty.Hurt * (1 - math.clamp(armour(player), 0, 0.8))
 	local share = amount / math.max(humanoid.MaxHealth, 1)
-	local lives: number?, safe = nil, 0
-	if amount >= humanoid.Health then
-		lives, safe = saved(player)
-	end
-	if lives then
-		humanoid.Health = humanoid.MaxHealth * lives
-		safeUntil[player] = os.clock() + safe
-	elseif amount >= humanoid.Health and friendStanding(player) then
-		putDown(player, humanoid)
+	if amount >= humanoid.Health and undying(player) then
+		humanoid.Health = math.min(humanoid.Health, 1)
+	elseif amount >= humanoid.Health then
+		fell(player, humanoid)
 	else
 		humanoid:TakeDamage(amount)
 	end

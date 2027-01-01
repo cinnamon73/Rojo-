@@ -146,7 +146,11 @@ never saved.
 | Coin shop, bag, presents, wheel, login streak, quests, potions | `ShopConfig`, `QuestConfig`; `ShopService`, `QuestService`, `BoostService`. Windows and the pictures at the sides of the island are built with `StoreKit`, and `StoreKit.IconSpot` is where each picture goes |
 | What costs Robux, and who owns a pass | `MonetizationConfig`, `PassService`, `TreasuryController`, which also has the starter bundle card |
 | Boons that fall from enemies | `BoonConfig`, `BoonService`, `BoonController` |
-| Scout, Sheriff, Gunner, Warlock; **every final player stat** | `ClassConfig` (`ClassConfig.Stats`, called by both sides) |
+| Scout, Sheriff, Gunner, Warlock, Blood Knight, Jester, Zealot; **every final player stat** | `ClassConfig` (`ClassConfig.Stats`, called by both sides). Each class's `Rules` say which guns and powers its cards can be, how many it carries, and whether its Marks and upgrades have a limit: ask `CanCarry`, `CanCast`, `MaxGuns`, `MaxMark` and `MaxOf`, never `GunConfig.MaxGuns` or `upgrade.Max`. What matching books give a Warlock is the `tiers` table |
+| What only one class does to enemies: overkill, ricochets, bounties, Barrage, Blizzard, Tempest, ice bursts | `PerkService`, from numbers in the stats; it never asks which class. `PerkController` draws the Wanted sign and the words beside F |
+| The moment when F is used | `UltController`: the colour drains, your class's eyes cut across the screen in a band, the Jester is dealt their old guns as cards, and a hit of the class's own shakes the view. `UltFX` is what bursts out of someone, for everyone to see. Faces are in `UltConfig`. Every class sounds different: all of them are in one file from `tools/ult_sounds.py`, uploaded by hand under the group that owns the game (as .wav: the site refused the .ogg); its id is `AssetConfig.Sounds.Ult`. `UltConfig.Sounds` says which slice is whose, and which stock sounds stand in if it does not load. The Jester's cards have grins on them and never suits, numbers or bets: Roblox restricts gambling content |
+| Telling players what a class does | `ClassShowController`: who you are when you pick one and as a run begins, F's name, effect and time left while it runs, a glow round the screen, and flames on others using theirs (the `Using` attribute, set by `LoadoutService`). The words are `Plays`, `Ability.Short` and `Ability.During` in `ClassConfig`; the podium signs use them too |
+| A card for one class only | `Class` on it in `UpgradeConfig`. `Ceiling` is where it stops for the Scout, who has no other limit. Until it has a trinket of its own, name the one it borrows in `CharmConfig.Shared` |
 | Fire, frost, shock numbers | `ElementConfig` |
 | Burning and freezing enemies, burning ground | `ElementService`. Shock and team combos are in `CombatService` |
 | **Counting what players do**, results, leaderboards | `StatsService.Count` for a run and for good, `LeaderboardService` for the global lists, `StatsController` draws all of it, `StatsConfig` lists the rows and boards. Studio uses its own `_Studio` lists |
@@ -168,7 +172,8 @@ never saved.
 | The charms on your guns, one per upgrade | `CharmConfig` for the places and sizes, `CharmRack` decides which gun, `ViewModelController` draws and swings them. Models: `tools/blender_trinkets.py`, in the guns' own materials, then `GunPublisher`. (Relics: `tools/blender_charms.py`.) A new upgrade needs a `T_<Id>` function there |
 | **Pacts** | `PactConfig` (what each gives and costs), offered by `LoadoutService`. `Apply` changes numbers through `ClassConfig.Stats`, so both sides agree; `Rules` change what cards do, read with `PactConfig.Rule`. It must never require `GunConfig`: that is a loop |
 | **How far beta players get** | `InsightService`, to Roblox analytics. Never renumber its funnel steps |
-| **The lobby island** | `LobbyConfig` (where), `LobbyService` holds the run back and moves everyone between island and town, `LobbyController` draws the shrines, portal, dais and travel screen |
+| **The lobby island** | `LobbyConfig` (where), `LobbyService` holds the run back and moves everyone between island and town, `LobbyController` draws the classes, portal, dais and travel screen |
+| The class court | A floor and a podium for each class, west of the plaza. Modelled and baked by `tools/blender_court.py` into `CourtMeshData`, uploaded by `ClassPublisher` (the same line as the bodies) into `ServerStorage.ClassCourt`, and built by that line into the island in the place itself, so it is there while you edit. `src/server/ClassCourt.luau` does the building: it clears the trees, levels the ground and takes the old shrines away, and keeps all of it in `ServerStorage.BeforeClassCourt`, which `ClassPublisher.TakeDown()` puts back. In a place without it, `LobbyService` has it put up as the game runs, and until it has been uploaded copies of the old shrine stand in. You walk on plain unseen parts, listed as `SOLIDS` in the tool; heights are `LobbyConfig.PodiumTops` |
 | Its shooting range, its shopkeeper | `RangeController`, `MerchantController`. Both are client only, and nothing in them is kept |
 | **Pets and eggs** | `PetConfig` (every number), `PetService` hatches, saves and fights, `PetController` draws everyone's, `PetMenuController` is the hatchery and its window. Who has which out is the `Pets` attribute on the Player. Models: `tools/blender_pets.py`; there is no uploader in the repo, they were uploaded by a one-off script |
 | An enemy frozen solid | `ElementService.Freeze`, `enemy.SolidUntil`. Never bosses, their hands or catapults |
@@ -184,7 +189,10 @@ never saved.
 | Slime balls and the pools they leave; homing skulls, on the client | `GooController`; `SkullController` |
 | How the bosses fight; what they leave in the world | `BossBrain` (the king, and hands the rest on by `Boss.Style`), `BoneLordBrain`, `AlphaBrain`, `MegaSlimeBrain`, and `BossKit`, which they share; `BossController` |
 | The three staged bosses' bodies | Modelled by `tools/blender_bonelord.py`, `blender_alpha.py`, `blender_megaslime.py`, packed by `tools/pack_bosses.py` into `BossMeshData`, uploaded by `BossPublisher`: `require(game.ServerScriptService.BossPublisher:Clone()).Run()` in the command bar, game stopped |
-| The bodies of the four classes | Realistic low poly with painted pixel textures. `ClassBody` puts one over the hidden avatar (`LoadoutService.showGun` asks), `ClassBodyController` bends it, `LobbyController` stands them on the shrines. Modelled by `tools/classes/` (`export.py` in Blender, then `pack.py`) into `ClassMeshData` and `ClassBodyConfig`, uploaded by `ClassPublisher`: `require(game.ServerScriptService.ClassPublisher:Clone()).Run()` in the command bar, game stopped. Until then everything looks as before |
+| The bodies of the classes | Realistic low poly with painted colours. `ClassBody` puts one over the hidden avatar (`LoadoutService.showGun` asks), `ClassBodyController` bends it, slides a Zealot's pupils so they watch you and beats a Blood Knight's heart, `LobbyController` stands them on the podiums. Modelled by `tools/blender_classes.py` (the newest three in `blender_new_classes.py`, which it runs) into `ClassMeshData` and `ClassBodyConfig`, uploaded by `ClassPublisher`: `require(game.ServerScriptService.ClassPublisher:Clone()).Run()` in the command bar, game stopped. Pass `--keep` the names of the bodies you did not change, or all of them must be uploaded again. Someone who bends in other places than the rest has a table in `LimbsOf` |
+| **The Zealot's axe** | `MeleeService` decides what a swing, a parry, heat and Sunfall do; `MeleeController` swings on your screen; `MovementController.Lunge` moves you. Sunfall is flown by `SunfallController` (through `MovementController.Carry`), drawn by `SunfallFX`, and its numbers and where one may land are in `SunfallConfig`; you go up and then fall where you look, which the client sends as `Steer` and `MeleeService` checks; `AxeMoves` is how the axe moves in your hands. The axe is a gun in `GunConfig` with a `Melee` table. Its mesh comes from `blender_new_classes.py` and goes up with `GunPublisher` |
+| The Blood Knight's health for ammo, the Jester's changing gun, Last Laugh | `LoadoutService` (`bleed`, `conjure`, `curse`). Blood Rush is in `PerkService`. Numbers are in `ClassConfig`. **Never give the Jester anything a player bets, spins or draws for**: Roblox bans playable gambling and limits games that show it |
+| Classes that cost Robux | `Pass` on the class in `ClassConfig`, and the pass of that name in `MonetizationConfig`. The server refuses a class without it (`LoadoutService`), and so does `ShopService` for its training |
 | The Bone Warlock's raising and teleporting; his magic circles | `SpellBrain`; `CircleController` |
 | Damage numbers | `DamageNumbers` |
 
@@ -603,12 +611,12 @@ src/
 │   ├── Config/      Designer-tunable values. No magic numbers in services.
 │   └── Modules/     Shared utilities, types, the remote manifest
 ├── server/          → ServerScriptService
-│   └── Services/    32: AlphaBrain, BoneLordBrain, Boon, Boost, BossBrain, BossKit, CatapultBrain, Character, Combat, Crystal, Data, Element, Enemy, Event,
-│                       Hurt, Insight, Lair, Leaderboard, Loadout, Lobby, Map, MegaSlimeBrain, NetGuard, Pass, Pet, Power, Quest,
+│   └── Services/    34: AlphaBrain, BoneLordBrain, Boon, Boost, BossBrain, BossKit, CatapultBrain, Character, Combat, Crystal, Data, Element, Enemy, Event,
+│                       Hurt, Insight, Lair, Leaderboard, Loadout, Lobby, Map, MegaSlimeBrain, Melee, NetGuard, Pass, Perk, Pet, Power, Quest,
 │                       Replication, Shop, SpellBrain, Stats, Wave
 └── client/          → StarterPlayerScripts
-    └── Controllers/ 49: Ability, Atmosphere, Bag, Board, Boon, Boss, Build, Camera, CharmRack, Circle, ClassBody, CoinShop, Cosmetic, DamageNumbers, Difficulty, Down, EnemyAnimation,
-                        Event, FX, Gifts, Goo, Gun, HatchCard, Hatchery, Horde, Hurt, Lair, Lobby, Login, Merchant, Minimap, Moon, Movement, Pet, PetHud, PetMenu, Potion, Power, Quest, Sun,
+    └── Controllers/ 54: Ability, Atmosphere, Bag, Board, Boon, Boss, Build, Camera, CharmRack, Circle, ClassBody, ClassShow, CoinShop, Cosmetic, DamageNumbers, Difficulty, Down, EnemyAnimation,
+                        Event, FX, Gifts, Goo, Gun, HatchCard, Hatchery, Horde, Hurt, Lair, Lobby, Login, Melee, Merchant, Minimap, Moon, Movement, Perk, Pet, PetHud, PetMenu, Potion, Power, Quest, Sun,
                         Range, Rig, RunHud, Skull, Stats, StoreKit, Training, Treasury, UI, ViewModel, Wheel
 ```
 
@@ -636,7 +644,13 @@ Rojo suffix conventions: `.server.luau` → `Script`, `.client.luau` →
 
 - **Both zone gates are decorative.** The village gate and the Zone 2 gate carry
   `RequiresPower = 1200`; nothing reads it, so players walk through.
-- **Difficulties have only been balanced by a bot playing alone as Scout.** Teams, voting with
+- **The classes were rebuilt, and the Blood Knight, Jester and Zealot added, on 1 January 2027, balanced only by a
+  bot playing alone on Normal**, which got each of them to about wave 22 to 27. The Scout depends most on how well
+  you aim. The bot cannot judge how leaping at enemies with the axe feels.
+- **The Zealot's pass has no id yet** (`MonetizationConfig`, `Zealot`, `Id = 0`), so nobody can buy it. In Studio
+  the other passes' rules apply.
+  The cards that belong to one class or to Hex borrow other upgrades' trinkets.
+- **Difficulties have only been balanced by a bot playing alone as the old Scout.** Teams, voting with
   several players and the other classes' training have not been tried.
 - **The boss arena is unused.** Bosses march down the road instead.
 - **Audio is only stock Roblox gun, hook and card sounds.** Every uploaded id in

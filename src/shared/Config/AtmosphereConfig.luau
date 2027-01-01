@@ -185,6 +185,9 @@ AtmosphereConfig.Motes = {
 	Colors = { Color3.fromRGB(110, 220, 255), Color3.fromRGB(190, 130, 255), Color3.fromRGB(255, 90, 90) },
 }
 
+-- What is left of the haze when you look down on the map from the sun.
+AtmosphereConfig.HighScale = 0.25
+
 --[[ How often the controller re-evaluates, in seconds. ]]
 AtmosphereConfig.UpdateInterval = 0.2
 

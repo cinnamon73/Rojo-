@@ -68,11 +68,13 @@ local PERCHES: { [string]: Perch } = {
 local LEFT_HAND = CFrame.new(-1.24, 0.1, -1.4) * CFrame.Angles(math.pi / 2, 0, 0)
 local PACK = Vector3.new(0, -0.22, 1.2)
 -- The right strap of the pack, from the back over the shoulder to the belt. Capes, coats
--- and armour are all differently thick, so each class wears it its own way.
+-- and armour are all differently thick, so each class wears it its own way. The Jester and
+-- the Zealot never carry enough to need one.
 local STRAPS: { [string]: { Vector3 } } = {
 	Scout = { Vector3.new(0.6, 0.3, 1.02), Vector3.new(0.6, 0.42, 0), Vector3.new(0.6, 0.28, -1.0), Vector3.new(0.6, -0.12, -1.1), Vector3.new(0.66, -0.88, -0.76) },
 	Sheriff = { Vector3.new(0.88, 0.25, 0.86), Vector3.new(0.88, 0.38, 0), Vector3.new(0.86, 0.2, -0.54), Vector3.new(0.8, -0.4, -0.84), Vector3.new(0.8, -0.95, -0.76) },
 	Gunner = { Vector3.new(0.42, 0.3, 0.8), Vector3.new(0.42, 0.46, 0), Vector3.new(0.42, 0.38, -0.64), Vector3.new(0.5, 0, -0.88), Vector3.new(0.5, -0.86, -0.84) },
+	BloodKnight = { Vector3.new(0.42, 0.28, 1), Vector3.new(0.42, 0.36, 0), Vector3.new(0.42, 0.22, -0.98), Vector3.new(0.44, -0.2, -0.8), Vector3.new(0.48, -0.5, -0.9), Vector3.new(0.5, -0.86, -0.74) },
 	Warlock = { Vector3.new(0.6, 0.3, 1.02), Vector3.new(0.6, 0.42, 0), Vector3.new(0.6, 0.26, -1.0), Vector3.new(0.6, -0.12, -1.13), Vector3.new(0.66, -0.88, -0.76) },
 }
 -- Charms are too small to see from further than this.

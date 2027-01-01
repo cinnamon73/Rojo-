@@ -4,7 +4,8 @@
 
 	The Scout's F is the grapple, run by MovementController. The others press it
 	once for a burst: magazines filled and better numbers for a few seconds, from
-	ClassConfig. It starts here the moment you press, and the server starts its
+	ClassConfig. The Zealot's is flown by SunfallController, and UltController makes a moment
+	of each. It starts here the moment you press, and the server starts its
 	own from the same press; the server's is the one that counts.
 ]]
 
@@ -12,7 +13,9 @@ local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local ClassConfig = require(ReplicatedStorage:WaitForChild("Config").ClassConfig)
+local Config = ReplicatedStorage:WaitForChild("Config")
+local ClassConfig = require(Config.ClassConfig)
+local SunfallConfig = require(Config.SunfallConfig)
 local Modules = ReplicatedStorage:WaitForChild("Modules")
 local Remotes = require(Modules.Remotes)
 local VFX = require(Modules.VFX)
@@ -20,6 +23,8 @@ local VFX = require(Modules.VFX)
 local DownController = require(script.Parent.DownController)
 local GunController = require(script.Parent.GunController)
 local MovementController = require(script.Parent.MovementController)
+local SunfallController = require(script.Parent.SunfallController)
+local UltController = require(script.Parent.UltController)
 
 local player = Players.LocalPlayer
 
@@ -43,6 +48,12 @@ function AbilityController.Charge(): number
 		return 1 - MovementController.GrappleCooldown()
 	end
 	return math.clamp(1 - (readyAt - os.clock()) / cooldown, 0, 1)
+end
+
+--[[ Seconds until F is back. 0 when it is, and for the grapple, which is never long. ]]
+function AbilityController.Wait(): number
+	local current = class()
+	return if current and current.Ability.Id ~= "Grapple" then math.max(readyAt - os.clock(), 0) else 0
 end
 
 --[[ How much of the burst is left, 0 to 1. 0 when it is not running. ]]
@@ -72,13 +83,16 @@ local function use(ability: ClassConfig.Ability)
 	GunController.Flush()
 	local remote = Remotes.Get("AbilityRequest") :: RemoteEvent
 	remote:FireServer()
-	client.SetBoosted(true)
+	client.SetBoosted(ability.Seconds > 0)
 	GunController.Refill()
 	if ability.Id == "QuickDraw" then
 		MovementController.Dash()
+	elseif ability.Id == "Sunfall" then
+		SunfallController.Use(root, SunfallConfig.Radius * client.Stats.Reach)
 	end
 	local current = class() :: ClassConfig.Class
-	VFX.GroundRing(root.Position - Vector3.new(0, 2.8, 0), current.Color, 9, 0.4)
+	UltController.Cast(current, root, client.Loadout.Past)
+	VFX.GroundRing(root.Position - Vector3.new(0, 2.8, 0), current.Color, 16, 0.5)
 	VFX.Sound("Ability", root)
 
 	task.delay(ability.Seconds, function()
@@ -100,6 +114,7 @@ local function onLoadout()
 	if client.Boosted then
 		client.SetBoosted(false)
 	end
+	UltController.Stop()
 	if current then
 		ContextActionService:SetTitle("RNGA_Ability", current.Ability.Name)
 	end

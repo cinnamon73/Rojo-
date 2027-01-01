@@ -6,11 +6,11 @@
 castle, getting stronger every wave until it falls.**
 
 Asked for on 22 December 2026. It replaces the eight melee classes completely; the
-four classes below are new and much smaller.
+classes below are new and much smaller.
 
 ## The loop
 
-1. **The lobby island.** Everyone starts on an island in the sky. Walk up to a shrine to be
+1. **The lobby island.** Everyone starts on an island in the sky. Walk up to a podium to be
    that class, which decides your first gun, a passive and what F does, and change as often
    as you like. Once everyone stands on the dais in front of the portal, a 5 second count
    starts; one step off stops it. Then you are in the town, and 6 seconds later, wave 1.
@@ -105,15 +105,18 @@ Special waves (night raids, treasure goblins and so on) were built and taken out
 
 ## Classes
 
-| Class | Starts with | Passive | F |
+| Class | Weapons | Passive | F |
 |---|---|---|---|
-| Scout | Sidearm | 15% faster and one more air jump. Every 1% of extra speed is 1% more damage | **Grapple** |
-| Sheriff | Hangman (revolver) | Every pistol carried makes all guns fire 15% faster | **Quick Draw**, 6 s: dash, refill every magazine, every shot is a critical hit for 2 s |
-| Gunner | Hornet SMG | 30% bigger magazines. Every 4 rounds held, over all guns, is 1% more damage | **Overdrive**, 16 s: refill every magazine, then 50% faster and no ammo used for 5 s |
-| Warlock | Tome of Seekers | Every spell book and every power carried is 10% more damage | **All-Seeing**, 14 s: refill every magazine, then every shot from every gun finds an enemy for 5 s |
+| Scout | One sniper rifle, for good | No limit on its Marks or upgrades. Damage a kill did not need hits the next enemy. 50% harder from the air | **Grapple** |
+| Sheriff | Up to six pistols | Each makes all fire 15% faster. A magazine's last round always crits. Killing the Wanted is worth damage | **Quick Draw**, 6 s: dash, reload everything, every shot a critical hit for 2 s |
+| Gunner | Big guns and machines | 30% bigger magazines. Holding the trigger fills Barrage: 50% more damage, 25% less hurt | **Overdrive**, 16 s: Barrage and magazines full, 50% faster and no ammo for 5 s |
+| Warlock | Up to four spell books | Books of one element make each other stronger, and so does one of each | **All-Seeing**, 14 s: reload, then every shot finds an enemy for 5 s |
+| Blood Knight | Up to three guns | Never reloads. Shots cost health, never the last point, and kills give it back. The less health, the harder they hit | **Blood Rush**, 18 s: cannot die for 4 s and fires free, but goes down without enough kills |
+| Jester | One cursed gun | Each reload turns it into another, sometimes an evolved one. Its Mark and the upgrades stay. Each old gun waiting adds 8% damage | **Last Laugh**, 14 s: every gun waiting fires along for 4 s, and then they are gone |
+| Zealot (Robux) | A two-handed sun axe, no guns | A wide cleave, then a slam. Swings leap at what you aim at, even in the air, stop a third of the harm, and knock skulls and slime back. Kills heat you up: at full heat you reach further and burn what you hit until it has burned away | **Sunfall**, 15 s: shoot up to the big sun with every enemy marked below, and fall wherever you look, slowly at first and crushingly fast at the end. Nothing to press: a blast 46 studs wide each way and a crater that burns. Nothing can hurt you until just after you land |
 
-Any class can carry any gun. A class only makes some cards turn up more often
-(`Favours` in `ClassConfig`), as do guns and elements you already carry.
+What a class can carry is in its `Rules` in `ClassConfig`. Cards for one class only are in
+`UpgradeConfig`. A bot playing alone on Normal gets each class to about wave 20 to 27.
 
 ## Elements and spell books
 
@@ -193,7 +196,10 @@ optional, and the horde falters while you help. Numbers are in `EventConfig`.
 
 ## The lobby island
 
-Besides the shrines and the dais: boards for highest wave, most kills and your own stats; a
+The class court is west of the plaza: Scout's lookout, Sheriff's jail, Gunner's sandbags, the Zealot's sun altar
+at the far end, Warlock's books, Blood Knight's crypt and Jester's puppet theatre. What a class does is
+written over it once you are close.
+Besides the court and the dais: boards for highest wave, most kills and your own stats; a
 shooting range with a 30 second challenge, for fun only; stepping stones to a lookout; the
 lucky wheel; and the coin shop, where Fergus Pennywhistle (E to talk) sells potions, perks,
 trails and auras. What he says is `Merchant` in `LobbyConfig`.

@@ -54,14 +54,22 @@ type Body = {
 	WantedJumpAt: number, -- a press waiting for the ground
 	Velocity: Vector3, -- horizontal, as last asked for
 	BlockedFor: number,
+	LungeUntil: number?, -- then back to a run, or a leap at someone would fly past them
 }
 
+-- Something else has the say over where you are: see Carry.
+type Carried = { Where: () -> Vector3?, Stop: () -> (), Last: Vector3? }
 type Hook = { Position: Vector3, Rope: number, StartedAt: number, Line: any }
 
 local client: any = nil
 local body: Body? = nil
 local hook: Hook? = nil
 local nextGrappleAt = 0
+local carried: Carried? = nil
+
+local LUNGE_SPEED, LUNGE_LEAST = 170, 45
+-- Further than this from where you were carried to, and the server has put you elsewhere.
+local CARRY_LOST = 120
 
 local DRIVEN_STATES = {
 	[Enum.HumanoidStateType.Running] = true,
@@ -182,7 +190,7 @@ end
 --[[ Throws the hook at whatever is under the crosshair. ]]
 function MovementController.Hook()
 	local b = body
-	if not b or hook or os.clock() < nextGrappleAt or b.Humanoid.Health <= 0 or DownController.IsDown(b.Character) then
+	if not b or hook or carried or os.clock() < nextGrappleAt or b.Humanoid.Health <= 0 or DownController.IsDown(b.Character) then
 		return
 	end
 	local position = MovementController.FindHook()
@@ -236,6 +244,91 @@ function MovementController.Dash()
 		+ Vector3.new(0, math.max(b.Root.AssemblyLinearVelocity.Y, ClassConfig.DashLift), 0)
 end
 
+--[[ Straight at a point, to end up `short` of it in `seconds`. ]]
+function MovementController.Lunge(at: Vector3, short: number, seconds: number)
+	local b = body
+	if not b or hook or carried then
+		return
+	end
+	local away = at - b.Root.Position
+	local gap = away.Magnitude - short
+	if gap < 1.5 then
+		return
+	end
+	local speed = math.clamp(gap / seconds, LUNGE_LEAST, LUNGE_SPEED)
+	local way = away.Unit
+	local rise = way.Y * speed
+	b.Velocity = flat(way) * speed
+	b.JumpedAt = os.clock()
+	b.WasGrounded = false
+	b.BlockedFor = 0
+	b.LungeUntil = os.clock() + math.min(gap / speed, seconds)
+	b.Humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
+	b.Root.AssemblyLinearVelocity = b.Velocity
+		-- Someone on the same ground is only a hop away.
+		+ Vector3.new(0, if math.abs(way.Y * gap) < 5 then math.max(b.Root.AssemblyLinearVelocity.Y, 10) else rise + Workspace.Gravity * seconds / 2, 0)
+end
+
+--[[
+	Carried along a path instead of moving: `where` is asked for your place every step, until
+	it says nil. `stop` is called if something else ends it first, like a respawn.
+]]
+function MovementController.Carry(where: () -> Vector3?, stop: () -> ()): boolean
+	local b = body
+	if not b or carried or b.Humanoid.Health <= 0 or DownController.IsDown(b.Character) then
+		return false
+	end
+	release(false)
+	b.LungeUntil = nil
+	b.Humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
+	carried = { Where = where, Stop = stop, Last = nil }
+	return true
+end
+
+function MovementController.IsCarried(): boolean
+	return carried ~= nil
+end
+
+local function drop()
+	local current = carried
+	carried = nil
+	if current then
+		current.Stop()
+	end
+end
+
+--[[ True while you are being carried. ]]
+local function carry(b: Body, now: number): boolean
+	local current = carried
+	if not current then
+		return false
+	end
+	if current.Last and (b.Root.Position - current.Last).Magnitude > CARRY_LOST then
+		b.Lift.Enabled = false
+		drop()
+		return false
+	end
+	local at = current.Where()
+	b.Velocity = Vector3.zero
+	b.Root.AssemblyLinearVelocity = Vector3.zero
+	b.JumpedAt = now
+	b.WasGrounded = false
+	b.AirJumpsUsed = 0
+	if not at then
+		carried = nil
+		b.Lift.Enabled = false
+		return false
+	end
+	current.Last = at
+	-- Both hold you still between steps, or you would sag.
+	b.Lift.LineVelocity = 0
+	b.Lift.Enabled = true
+	b.Drive.PlaneVelocity = Vector2.zero
+	b.Drive.Enabled = true
+	b.Root.CFrame = CFrame.new(at) * b.Root.CFrame.Rotation
+	return true
+end
+
 --========================================================================
 -- Per-frame
 --========================================================================
@@ -280,12 +373,17 @@ local function step(dt: number)
 	local state = humanoid:GetState()
 	if humanoid.Health <= 0 or not DRIVEN_STATES[state] then
 		release(false)
+		drop()
+		b.Lift.Enabled = false
 		b.Drive.Enabled = false
 		b.Velocity = flat(root.AssemblyLinearVelocity)
 		return
 	end
 
 	local now = os.clock()
+	if carry(b, now) then
+		return
+	end
 	local velocity = root.AssemblyLinearVelocity
 	local wish = flat(humanoid.MoveDirection)
 	if wish.Magnitude > 1 then
@@ -347,6 +445,13 @@ local function step(dt: number)
 	end
 
 	local top = topSpeed()
+	if b.LungeUntil and now >= b.LungeUntil then
+		b.LungeUntil = nil
+		if asked.Magnitude > top then
+			asked = asked.Unit * top
+		end
+		root.AssemblyLinearVelocity = Vector3.new(asked.X, math.min(velocity.Y, 12), asked.Z)
+	end
 	local moved = MoveMath.Steer(asked, wish, top, grounded, now - b.LandedAt < move.LandingGrace, dt, move)
 	-- Speed above a run normally lasts. In slime it does not, or a sprinter would
 	-- hardly notice. In the air it mostly does, so a dash or a hook still escapes.
@@ -368,7 +473,7 @@ end
 
 local function airJump()
 	local b = body
-	if not b or b.Humanoid.Health <= 0 or DownController.IsDown(b.Character) then
+	if not b or carried or b.Humanoid.Health <= 0 or DownController.IsDown(b.Character) then
 		return
 	end
 	if hook then
@@ -399,6 +504,7 @@ end
 
 local function setupCharacter(character: Model)
 	release(false)
+	drop()
 	body = nil
 
 	local root = character:WaitForChild("HumanoidRootPart", 10) :: BasePart?

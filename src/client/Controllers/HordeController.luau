@@ -914,6 +914,27 @@ function HordeController.Near(origin: Vector3, look: Vector3, range: number, deg
 	return list
 end
 
+--[[ Every enemy within `reach` of a point, counted to its side, and within `degrees` of
+     the way `look` points along the ground. As { Id, Pos }. ]]
+function HordeController.Within(origin: Vector3, look: Vector3, reach: number, degrees: number): { any }
+	local widest = math.cos(math.rad(degrees))
+	local found = {}
+	for id, body in pairs(bodies) do
+		local size = body.Hitbox.Size
+		local half = math.max(size.X, size.Z) / 2
+		local centre = body.Position + Vector3.new(0, size.Y / 2, 0)
+		local away = centre - origin
+		local level = Vector3.new(away.X, 0, away.Z)
+		if level.Magnitude <= reach + half and math.abs(away.Y) <= reach * 0.7 + size.Y / 2
+			-- Someone this close is never beside the swing.
+			and (level.Magnitude < half + 2 or level:Dot(look) / level.Magnitude >= widest)
+		then
+			table.insert(found, { Id = id, Pos = centre })
+		end
+	end
+	return found
+end
+
 --[[ The middle of a living enemy, or nil. ]]
 function HordeController.CentreOf(id: number): Vector3?
 	local body = bodies[id]

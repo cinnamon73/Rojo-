@@ -247,6 +247,10 @@ asks.Train = function(player, which)
 	elseif not onIsland(player) then
 		return no("You train on the island.")
 	end
+	local pass = (ClassConfig.Get(class) :: ClassConfig.Class).Pass
+	if pass and not PassService.Has(player, pass) then
+		return no("That class is not yours yet.")
+	end
 	local levels = profile.Training[class] or {}
 	local price = TrainingConfig.Price(levels, skill.Id)
 	if not price then

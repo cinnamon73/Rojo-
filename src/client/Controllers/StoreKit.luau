@@ -22,6 +22,7 @@ local Modules = ReplicatedStorage:WaitForChild("Modules")
 local RunPhase = require(Modules.RunPhase)
 local Config = ReplicatedStorage:WaitForChild("Config")
 local UIModules = Modules:WaitForChild("UI")
+local ClassBody = require(Modules.ClassBody)
 local Create = require(UIModules.Create)
 local LobbyConfig = require(Config.LobbyConfig)
 local MonetizationConfig = require(Config.MonetizationConfig)
@@ -179,9 +180,9 @@ function StoreKit.Picture(id: string, parent: Instance, size: UDim2, position: U
 	}) :: ViewportFrame
 	local model = PetController.Copy(id, 1)
 	if not model then
-		-- Not a pet or a thing from the shop, so it may be an enemy.
+		-- Not a pet or a thing from the shop, so it may be an enemy, or a class.
 		local bodies = ReplicatedStorage:FindFirstChild("EnemyBodies")
-		local body = bodies and bodies:FindFirstChild(id)
+		local body = bodies and bodies:FindFirstChild(id) or ClassBody.Find(ReplicatedStorage, id)
 		model = if body then body:Clone() :: Model else nil
 	end
 	if model then

@@ -25,8 +25,19 @@ CharmConfig.Chain = "CharmChain"
 -- How far under the hook a charm's top is.
 CharmConfig.Drop = 0.27
 
+-- Upgrades with no trinket of their own yet, and the one they share.
+CharmConfig.Shared = {
+	Headhunter = "CritDamage", LongShot = "CritChance", Ricochet = "Pierce",
+	LastRound = "Reload", Bounty = "Magnet", MostWanted = "Ability",
+	Barrage = "Magazine", Meltdown = "Explode", Armour = "Health",
+	Hex = "Echo", Devotion = "Recharge", Confluence = "Area",
+	Feast = "HealOnKill", LastBreath = "CritDamage", ThickBlood = "Health",
+	CrookedSmile = "CritChance", Encore = "Echo", CurtainCall = "Ability",
+	Fervour = "Kindling", LongReach = "Area", Sunplate = "Health",
+} :: { [string]: string }
+
 function CharmConfig.MeshOf(upgradeId: string): string
-	return "Charm" .. upgradeId
+	return "Charm" .. (CharmConfig.Shared[upgradeId] or upgradeId)
 end
 
 --[[ Which of a gun's places is the one on top. ]]
@@ -48,6 +59,13 @@ end
 -- nothing hangs nearer the crosshair than about where the gun is; an evolved gun uses
 -- the places of the gun it came from.
 CharmConfig.Spots = {
+	SunAxe = {
+		{ Kind = "In", At = Vector3.new(0.07, 0.42, 0.12) },
+		{ Kind = "Top", At = Vector3.new(0.00, 3.08, 0.12) },
+		{ Kind = "Out", At = Vector3.new(0.07, 0.42, 0.12) },
+		{ Kind = "In", At = Vector3.new(0.07, 0.10, 0.12) },
+		{ Kind = "Out", At = Vector3.new(0.07, 0.10, 0.12) },
+	},
 	Pistol = {
 		{ Kind = "In", At = Vector3.new(0.41, 0.69, 0.00) },
 		{ Kind = "Top", At = Vector3.new(0.00, 0.74, -0.75) },

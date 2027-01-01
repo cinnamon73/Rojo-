@@ -18,6 +18,7 @@ local CharmConfig = require(Config.CharmConfig)
 local PowerConfig = require(Config.PowerConfig)
 local UpgradeConfig = require(Config.UpgradeConfig)
 local Signal = require(script.Parent.Signal)
+local Create = require(script.Parent.UI.Create)
 
 local GunMeshes = {}
 
@@ -55,7 +56,9 @@ for _, id in ipairs(PowerConfig.Order) do
 	glow[power.Thrown] = power.Color
 end
 for _, upgrade in ipairs(UpgradeConfig.List) do
-	glow[CharmConfig.MeshOf(upgrade.Id)] = upgrade.Color
+	if not CharmConfig.Shared[upgrade.Id] then
+		glow[CharmConfig.MeshOf(upgrade.Id)] = upgrade.Color
+	end
 end
 
 --[[ "Slide_Steel" is the steel of the slide; plain "Steel" is the body's. ]]
@@ -182,6 +185,31 @@ function GunMeshes.Dress(tool: Tool)
 		weld.Parent = part
 		part.Parent = tool
 	end
+end
+
+--[[ A little picture of a mesh, side on, for a card. ]]
+function GunMeshes.Picture(mesh: string, parent: Instance, tint: Color3?, size: UDim2?, position: UDim2?)
+	local viewport = Create.new("ViewportFrame", {
+		Size = size or UDim2.fromOffset(104, 76), Position = position or UDim2.fromOffset(6, 10), BackgroundTransparency = 1,
+		Ambient = Color3.fromRGB(170, 170, 180), LightColor = Color3.new(1, 1, 1),
+		LightDirection = Vector3.new(-1, -1, -0.5), Parent = parent,
+	}) :: ViewportFrame
+	local model = Instance.new("Model")
+	for _, part in ipairs(GunMeshes.Copy(mesh, 1, CFrame.identity, tint)) do
+		part.Anchored = true
+		part.Parent = model
+	end
+	model.Parent = viewport
+
+	local centre, extents = model:GetBoundingBox()
+	local camera = Instance.new("Camera")
+	camera.FieldOfView = 30
+	-- Side on, from slightly above, far enough back to fit the longest gun.
+	local away = math.max(extents.Z, extents.Y * 1.4) * 1.5 + 0.6
+	local from = Vector3.new(away, away * 0.18, -away * 0.25)
+	camera.CFrame = CFrame.lookAt(centre.Position + from, centre.Position)
+	camera.Parent = viewport
+	viewport.CurrentCamera = camera
 end
 
 return GunMeshes

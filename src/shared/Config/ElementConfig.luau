@@ -69,6 +69,14 @@ local elements: { [string]: Element } = {
 
 ElementConfig.Order = { "Fire", "Frost", "Shock" }
 
+-- What the Warlock calls a book with none of them. No gun rolls it, so it is not in Order.
+ElementConfig.Arcane = {
+	Id = "Arcane", Name = "ARCANE", Prefix = "Arcane", Color = Color3.fromRGB(205, 120, 255), Blurb = "Finds its own way.",
+} :: Element
+
+-- How long being shocked or struck by a dart counts for, towards Prism and Hex.
+ElementConfig.TraceSeconds = 3
+
 function ElementConfig.Get(id: any): Element?
 	return if type(id) == "string" then elements[id] else nil
 end

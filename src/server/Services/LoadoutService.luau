@@ -31,20 +31,27 @@ local UpgradeConfig = require(Config.UpgradeConfig)
 local WaveConfig = require(Config.WaveConfig)
 local Logger = require(Modules.Logger)
 local Remotes = require(Modules.Remotes)
+local Signal = require(Modules.Signal)
 
 local CharacterService = require(script.Parent.CharacterService)
 local DataService = require(script.Parent.DataService)
 local HurtService = require(script.Parent.HurtService)
 local NetGuard = require(script.Parent.NetGuard)
+local PassService = require(script.Parent.PassService)
 
 local log = Logger.new("LoadoutService")
 local random = Random.new()
 
 local LoadoutService = {}
 
+--[[ Fires (player, ability id, stage, where): "Use" when one begins, and "Land" when a leap is
+     over. PerkService does what numbers cannot. ]]
+LoadoutService.Ability = Signal.new()
+
 --[[
 	Kind "Gun"      one more gun, Id says which
 	Kind "Mark"     raises the gun in Slot, whose Id is included for the picture
+	Kind "Swap"     turns the book in Slot into another, and keeps its Mark
 	Kind "Evolve"   turns the gun in Slot into Id; see EvolutionConfig
 	Kind "Power"    a new power, or the next Mark of one you have
 	Kind "Upgrade"  one more stack
@@ -76,7 +83,12 @@ type State = {
 	Picks: number,
 	Offer: { Card }?,
 	Kills: number,
+	Bounties: number, -- see PerkService
 	Rerolls: number, -- offers swapped this run
+	-- The Jester's: guns since the last Last Laugh, and those firing in this one. Their
+	-- slots come after the gun in Guns.
+	Past: { { Id: string, Element: string? } },
+	Laugh: { Gun },
 }
 
 local states: { [Player]: State } = {}
@@ -101,6 +113,12 @@ local BOOST_SLACK = 0.25
 -- Guns and elements you already carry turn up more, so a build can come together.
 local OWNED_GUN = 1.6
 local OWNED_ELEMENT = 3
+-- Once a Warlock has all their books, the share of gun cards that are a trade.
+local TRADE_SHARE = 0.35
+-- And until those books are all alike or all different, how often there is one on top of that.
+local UNFINISHED_TRADE = 0.85
+-- Kills between working out a Headhunter's damage again.
+local HEADS = 5
 
 -- In the lobby, where a class can be changed as often as you like.
 local classesOpen = false
@@ -138,6 +156,10 @@ local function push(player: Player)
 	for slot, gun in ipairs(state.Guns) do
 		guns[slot] = { Id = gun.Id, Mark = gun.Mark, Element = gun.Element }
 	end
+	local laugh = {}
+	for index, gun in ipairs(state.Laugh) do
+		laugh[index] = { Id = gun.Id, Mark = gun.Mark, Element = gun.Element }
+	end
 	local remote = Remotes.Get("LoadoutUpdated") :: RemoteEvent
 	remote:FireClient(player, {
 		Run = state.Run,
@@ -150,7 +172,10 @@ local function push(player: Player)
 		Picks = state.Picks,
 		Offer = state.Offer,
 		Kills = state.Kills,
+		Bounties = state.Bounties,
 		Relics = relics,
+		Past = state.Past,
+		Laugh = laugh,
 	})
 
 	-- What other players see on this one. See RigController.
@@ -158,8 +183,10 @@ local function push(player: Player)
 	for index, power in ipairs(state.Powers) do
 		powers[index] = power.Id
 	end
+	local seen = table.clone(guns)
+	table.move(laugh, 1, #laugh, #seen + 1, seen)
 	player:SetAttribute("Rig", HttpService:JSONEncode({
-		Run = state.Run, Guns = guns, Powers = powers, Upgrades = state.Upgrades, Relics = relics,
+		Run = state.Run, Guns = seen, Powers = powers, Upgrades = state.Upgrades, Relics = relics,
 	}))
 end
 
@@ -179,7 +206,10 @@ local function fresh(): State
 		Picks = 0,
 		Offer = nil,
 		Kills = 0,
+		Bounties = 0,
 		Rerolls = 0,
+		Past = {},
+		Laugh = {},
 	}
 end
 
@@ -221,6 +251,20 @@ function LoadoutService.GetClass(player: Player): string?
 	return state and state.Class
 end
 
+function LoadoutService.GetWave(): number
+	return waveReached
+end
+
+--[[ The numbers of the gun in a slot as it is now, and its element. ]]
+function LoadoutService.Numbers(player: Player, slot: number): (any, string?)
+	local state = states[player]
+	local gun = state and state.Guns[slot]
+	if not state or not gun then
+		return nil, nil
+	end
+	return numbersOf(state, gun), gun.Element
+end
+
 function LoadoutService.GetKills(player: Player): number
 	local state = states[player]
 	return if state then state.Kills else 0
@@ -237,11 +281,6 @@ local function powerOf(state: State, id: string): any
 		end
 	end
 	return nil
-end
-
---[[ The most guns this player may carry. ]]
-local function maxGuns(state: State): number
-	return PactConfig.Rule(state, "MaxGuns") or GunConfig.MaxGuns
 end
 
 --[[ One of `list`, each as likely as `weigh` says. ]]
@@ -278,6 +317,19 @@ local function useful(state: State, needs: string?): boolean
 	elseif needs == "Grapple" or needs == "Ability" then
 		local class = ClassConfig.Get(state.Class)
 		return class ~= nil and (class.Ability.Id == "Grapple") == (needs == "Grapple")
+	elseif needs == "Arcane" and not ClassConfig.Rule(state, "Cursed") then
+		for _, gun in ipairs(state.Guns) do
+			if (GunConfig.Get(gun.Id) :: GunConfig.Gun).Book and not gun.Element then
+				return true
+			end
+		end
+		return false
+	end
+	local only = PactConfig.Rule(state, "Element")
+	if ClassConfig.Rule(state, "Cursed") then
+		return needs == only -- any other comes and goes with the gun
+	elseif ClassConfig.Rule(state, "Element") then
+		return needs == (only or ClassConfig.Rule(state, "Element"))
 	end
 	return carries(state, "Element", needs)
 end
@@ -285,7 +337,7 @@ end
 --[[
 	Three different cards. The first offer of a run always holds a gun, and
 	there is always a power on offer until you own one, so bad luck never hides
-	half of the game. `old` are cards not to deal again if it can be helped.
+	half of the game. A class that has only the one gun, or no powers, goes without. `old` are cards not to deal again if it can be helped.
 ]]
 local function rollOffer(state: State, old: { Card }?): { Card }
 	local class = ClassConfig.Get(state.Class) :: ClassConfig.Class
@@ -297,12 +349,18 @@ local function rollOffer(state: State, old: { Card }?): { Card }
 
 	--[[ How much more a card is wanted for being half of an evolution. ]]
 	local function partner(id: string): number
+		if class.Rules.Cursed then
+			return 1
+		end
 		local gun = EvolutionConfig.WaitingFor(id, state)
 		local from = math.min(EvolutionConfig.PartnerFromMark, EvolutionConfig.MarkFor(state) - 1)
 		return if gun and gun.Mark >= from then EvolutionConfig.PartnerWeight else 1
 	end
 
 	local function evolution(): Card?
+		if class.Rules.Cursed then
+			return nil
+		end
 		local list: { Card } = {}
 		for slot, gun in ipairs(state.Guns) do
 			if EvolutionConfig.IsReady(gun, state) then
@@ -314,7 +372,7 @@ local function rollOffer(state: State, old: { Card }?): { Card }
 	end
 
 	local function newGun(): Card?
-		if #state.Guns >= maxGuns(state) then
+		if #state.Guns >= ClassConfig.MaxGuns(state) then
 			return nil
 		end
 		local only = PactConfig.Rule(state, "Element")
@@ -322,17 +380,23 @@ local function rollOffer(state: State, old: { Card }?): { Card }
 		for _, id in ipairs(GunConfig.Order) do
 			-- Another of one you already have is allowed, and so is a second
 			-- starter, but not as the very first card of a run.
-			local dull = id == class.Gun and #state.Guns == 1
+			local dull = id == class.Gun and #state.Guns == 1 and not class.Rules.Fill
 			local element = (GunConfig.Get(id) :: GunConfig.Gun).Element
 			if only and element and element ~= only then
 				continue -- a book of something else
 			end
-			if waveReached >= (GunConfig.Get(id) :: GunConfig.Gun).FromWave and not dull and not used["Gun" .. id] then
+			if not ClassConfig.CanCarry(state, id) then
+				continue
+			end
+			if (class.Rules.Early or waveReached >= (GunConfig.Get(id) :: GunConfig.Gun).FromWave) and not dull and not used["Gun" .. id] then
 				table.insert(list, { Kind = "Gun", Id = id, Mark = 1 })
 			end
 		end
 		local card = pickOne(list, function(card)
 			local element = (GunConfig.Get(card.Id) :: GunConfig.Gun).Element
+			if class.Rules.Fill then
+				return 1 -- these are the choice that makes the build, so it is an even one
+			end
 			return (class.Favours[card.Id] or 1)
 				* (if carries(state, "Id", card.Id) then OWNED_GUN else 1)
 				* (if element and carries(state, "Element", element) then OWNED_GUN else 1)
@@ -357,7 +421,7 @@ local function rollOffer(state: State, old: { Card }?): { Card }
 		end
 		local list: { Card } = {}
 		for slot, gun in ipairs(state.Guns) do
-			if gun.Mark < GunConfig.MaxMark and not used["Mark" .. gun.Id] then
+			if gun.Mark < ClassConfig.MaxMark(state) and not used["Mark" .. gun.Id] then
 				table.insert(list, { Kind = "Mark", Id = gun.Id, Mark = gun.Mark + 1, Slot = slot, Element = gun.Element })
 			end
 		end
@@ -368,7 +432,53 @@ local function rollOffer(state: State, old: { Card }?): { Card }
 		end)
 	end
 
+	-- With four books there is no room for a fifth, only for changing your mind: towards
+	-- the element you have most of, or the one missing from a full set.
+	local function trade(): Card?
+		if not class.Rules.Trades or #state.Guns < ClassConfig.MaxGuns(state) then
+			return nil
+		end
+		local only = PactConfig.Rule(state, "Element")
+		local count, _, kinds = ClassConfig.Kin(state.Guns)
+		local list: { Card } = {}
+		for _, id in ipairs(class.Rules.Guns) do
+			local element = (GunConfig.Get(id) :: GunConfig.Gun).Element
+			if only and element and element ~= only or used["Swap" .. id] then
+				continue
+			end
+			local into = element or only or "Arcane"
+			local have = count[into] or 0
+			-- The book it costs is the one doing least, and an evolved one only if it must be.
+			local worst, least = nil, math.huge
+			for slot, gun in ipairs(state.Guns) do
+				local of = count[ClassConfig.ElementOf(gun)]
+				local score = of * 10 + gun.Mark + (if (GunConfig.Get(gun.Id) :: GunConfig.Gun).Base then 15 else 0)
+				if ClassConfig.ElementOf(gun) ~= into
+					and (of <= have or have == 0 and of >= 2 and kinds == #ClassConfig.Elements - 1) and score < least
+				then
+					worst, least = slot, score
+				end
+			end
+			if worst then
+				table.insert(list, { Kind = "Swap", Id = id, Slot = worst, Mark = state.Guns[worst].Mark, Element = element or only })
+			end
+		end
+		return pickOne(list, function(card)
+			return 1 + (count[card.Element or "Arcane"] or 0) ^ 2
+		end)
+	end
+
+	--[[ Has a Warlock all their books, but neither four alike nor one of each? ]]
+	local function unfinished(): boolean
+		local _, most, kinds = ClassConfig.Kin(state.Guns)
+		local all = ClassConfig.MaxGuns(state)
+		return class.Rules.Trades == true and #state.Guns >= all and most < all and kinds < all
+	end
+
 	local function gunCard(): Card?
+		if #state.Guns >= ClassConfig.MaxGuns(state) and random:NextNumber() < TRADE_SHARE then
+			return trade() or mark()
+		end
 		if random:NextNumber() < UpgradeConfig.NewGunShare then
 			return newGun() or mark()
 		end
@@ -379,7 +489,7 @@ local function rollOffer(state: State, old: { Card }?): { Card }
 		local list: { Card } = {}
 		for _, id in ipairs(PowerConfig.Order) do
 			local owned = powerOf(state, id)
-			if not used["Power" .. id] and (not owned or owned.Mark < PowerConfig.MaxMark) then
+			if ClassConfig.CanCast(state, id) and not used["Power" .. id] and (not owned or owned.Mark < PowerConfig.MaxMark) then
 				table.insert(list, { Kind = "Power", Id = id, Mark = if owned then owned.Mark + 1 else 1 })
 			end
 		end
@@ -391,7 +501,7 @@ local function rollOffer(state: State, old: { Card }?): { Card }
 	local function upgradeCard(): Card?
 		local list: { UpgradeConfig.Upgrade } = {}
 		for _, upgrade in ipairs(UpgradeConfig.List) do
-			if (state.Upgrades[upgrade.Id] or 0) < upgrade.Max
+			if (state.Upgrades[upgrade.Id] or 0) < ClassConfig.MaxOf(state, upgrade)
 				and not used["Upgrade" .. upgrade.Id]
 				and useful(state, upgrade.Needs)
 				and not PactConfig.Hidden(state, upgrade.Id)
@@ -410,9 +520,16 @@ local function rollOffer(state: State, old: { Card }?): { Card }
 		local evolved = slot == 1 and evolution()
 		if evolved then
 			card = evolved
-		elseif slot == 1 and #state.Guns == 1 then
+		elseif class.Rules.Fill and slot <= 2 and #state.Guns < ClassConfig.MaxGuns(state) then
 			card = newGun()
-		elseif slot == 2 and #state.Powers == 0 and #state.Guns > 1 then
+		elseif class.Rules.Fill and #state.Guns < ClassConfig.MaxGuns(state) then
+			-- Two new guns are enough to choose from.
+			card = if random:NextNumber() < UpgradeConfig.GunCardChance then mark() else upgradeCard()
+		elseif slot == 2 and unfinished() and random:NextNumber() < UNFINISHED_TRADE then
+			card = trade()
+		elseif slot == 1 and #state.Guns == 1 and ClassConfig.MaxGuns(state) > 1 then
+			card = newGun()
+		elseif slot == 2 and #state.Powers == 0 and #state.Guns > 1 and #class.Rules.Powers > 0 then
 			card = powerCard()
 		else
 			local roll = random:NextNumber()
@@ -439,12 +556,12 @@ local function refreshOffer(state: State)
 		local books = {}
 		for _, gun in ipairs(state.Guns) do
 			local element = (GunConfig.Get(gun.Id) :: GunConfig.Gun).Element
-			if element then
+			if element and not ClassConfig.Rule(state, "Cursed") then
 				table.insert(books, element)
 			end
 		end
 		local offer = {}
-		for _, pact in ipairs(PactConfig.Offer(state.Pacts, books, random)) do
+		for _, pact in ipairs(PactConfig.Offer(state.Pacts, books, random, (ClassConfig.Get(state.Class) :: ClassConfig.Class).Rules.Barred)) do
 			table.insert(offer, { Kind = "Pact", Id = pact.Id })
 		end
 		state.Offer = offer
@@ -484,7 +601,7 @@ end
 --[[ Holds a player to a pact from now on. ]]
 local function agree(player: Player, state: State, id: string)
 	table.insert(state.Pacts, id)
-	local most = maxGuns(state)
+	local most = ClassConfig.MaxGuns(state)
 	if #state.Guns > most then
 		-- The best ones stay, in the order they were taken.
 		local ranked = table.clone(state.Guns)
@@ -509,6 +626,9 @@ local function agree(player: Player, state: State, id: string)
 		if element and not (GunConfig.Get(gun.Id) :: GunConfig.Gun).Element then
 			gun.Element = element
 		end
+	end
+	for _, gun in ipairs(state.Past) do
+		gun.Element = element or gun.Element
 	end
 	recompute(state)
 	for _, gun in ipairs(state.Guns) do
@@ -538,16 +658,20 @@ function LoadoutService.Pick(player: Player, index: any)
 	if card.Kind == "Pact" then
 		agree(player, state, card.Id)
 	elseif card.Kind == "Gun" then
-		for _ = 1, math.min(if PactConfig.Rule(state, "DoubleGuns") then 2 else 1, maxGuns(state) - #state.Guns) do
+		for _ = 1, math.min(if PactConfig.Rule(state, "DoubleGuns") then 2 else 1, ClassConfig.MaxGuns(state) - #state.Guns) do
 			addGun(state, card.Id, card.Element)
 			showGun(player, state)
 		end
 	elseif card.Kind == "Mark" then
 		state.Guns[card.Slot :: number].Mark += 1
-	elseif card.Kind == "Evolve" then
+		recompute(state) -- the Warlock's storms count Marks
+	elseif card.Kind == "Evolve" or card.Kind == "Swap" then
 		local gun = state.Guns[card.Slot :: number]
 		gun.Id = card.Id
-		recompute(state) -- the Gunner counts rounds
+		if card.Kind == "Swap" then
+			gun.Element = card.Element
+		end
+		recompute(state) -- the Warlock counts elements
 		gun.Ammo = numbersOf(state, gun).Magazine
 		gun.ReloadEndsAt = nil
 		showGun(player, state)
@@ -580,6 +704,62 @@ local function startReload(gun: Gun, shot: any, now: number)
 	gun.ReloadEndsAt = now + math.max(shot.ReloadTime * 0.88 - 0.08, 0)
 end
 
+--[[ What the Jester's gun turns into: anything but what it is, and now and then an
+     evolved one. ]]
+local function conjure(state: State, from: string): (string, string?)
+	local only = PactConfig.Rule(state, "Element")
+	local list = {}
+	for _, id in ipairs(GunConfig.Order) do
+		local element = (GunConfig.Get(id) :: GunConfig.Gun).Element
+		if id ~= GunConfig.BodyOf(from) and not (only and element and element ~= only) then
+			table.insert(list, id)
+		end
+	end
+	local id: string = pickOne(list)
+	if random:NextNumber() * 100 < state.Stats.Crooked then
+		id = (EvolutionConfig.For(id) :: EvolutionConfig.Evolution).Id
+	end
+	local gun = GunConfig.Get(id) :: GunConfig.Gun
+	local element = gun.Element or only
+	if not element and not gun.Book and waveReached >= GunConfig.ElementFromWave and random:NextNumber() < GunConfig.ElementChance then
+		element = pickOne(ElementConfig.Order)
+	end
+	return id, element
+end
+
+--[[ At the end of a reload the Jester's gun becomes another. Nothing else ends it: their
+     screen waits to be told what it is. ]]
+local function curse(player: Player, state: State, gun: Gun)
+	local due = gun.ReloadEndsAt
+	if not due or not ClassConfig.Rule(state, "Cursed") then
+		return
+	end
+	task.delay(math.max(due - os.clock(), 0), function()
+		if states[player] ~= state or state.Guns[1] ~= gun or gun.ReloadEndsAt ~= due then
+			return -- filled some other way since
+		end
+		table.insert(state.Past, { Id = gun.Id, Element = gun.Element })
+		if #state.Past > ClassConfig.Troupe then
+			table.remove(state.Past, 1)
+		end
+		gun.Id, gun.Element = conjure(state, gun.Id)
+		recompute(state) -- Encore counts them
+		gun.Ammo = numbersOf(state, gun).Magazine
+		gun.ReloadEndsAt = nil
+		CharacterService.EquipGun(player, gun.Id, gun.Element, true)
+		push(player)
+	end)
+end
+
+--[[ A Blood Knight's shot. It never takes their last point of health. ]]
+local function bleed(player: Player, cost: number)
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if humanoid and humanoid.Health > 1 then
+		humanoid.Health = math.max(humanoid.Health - cost, 1)
+	end
+end
+
 --[[
 	Spends one round of the gun in `slot`, or returns nil if this shot is not
 	allowed. Returns the gun's id, its resolved numbers, the player's stats and
@@ -587,7 +767,7 @@ end
 ]]
 function LoadoutService.TryShoot(player: Player, slot: any): (string?, any, UpgradeConfig.Stats?, string?)
 	local state = states[player]
-	local gun = state and type(slot) == "number" and state.Guns[slot]
+	local gun = state and type(slot) == "number" and (state.Guns[slot] or state.Laugh[slot - #state.Guns])
 	if not state or not gun then
 		return nil, nil, nil
 	end
@@ -596,7 +776,7 @@ function LoadoutService.TryShoot(player: Player, slot: any): (string?, any, Upgr
 	local now = os.clock()
 
 	if gun.ReloadEndsAt then
-		if now < gun.ReloadEndsAt then
+		if now < gun.ReloadEndsAt or ClassConfig.Rule(state, "Cursed") then
 			return nil, nil, nil
 		end
 		gun.Ammo = shot.Magazine
@@ -608,10 +788,18 @@ function LoadoutService.TryShoot(player: Player, slot: any): (string?, any, Upgr
 	end
 
 	gun.NextShotAt = math.max(gun.NextShotAt, now) + shot.Interval * 0.97
-	if not state.Stats.FreeAmmo and not BoonConfig.On("EndlessPowder", BoonConfig.Slack) and not (GunConfig.Get(gun.Id) :: GunConfig.Gun).Endless then
+	local free = state.Stats.FreeAmmo or BoonConfig.On("EndlessPowder", BoonConfig.Slack)
+	if state.Stats.BloodCost > 0 then
+		if not free then
+			bleed(player, state.Stats.BloodCost / shot.Magazine)
+		end
+	elseif not free and (ClassConfig.Rule(state, "Cursed") or not (GunConfig.Get(gun.Id) :: GunConfig.Gun).Endless) then
+		-- A Jester's always runs out, or it could never turn into another.
 		gun.Ammo -= 1
 		if gun.Ammo <= 0 then
+			shot.Last = true -- see the Sheriff
 			startReload(gun, shot, now)
+			curse(player, state, gun)
 		end
 	end
 	return gun.Id, shot, state.Stats, gun.Element
@@ -628,6 +816,7 @@ local function reload(player: Player)
 		local shot = numbersOf(state, gun)
 		if not gun.ReloadEndsAt and gun.Ammo < shot.Magazine then
 			startReload(gun, shot, now)
+			curse(player, state, gun)
 		end
 	end
 end
@@ -684,8 +873,11 @@ function LoadoutService.PickClass(player: Player, id: any)
 	local class = ClassConfig.Get(id)
 	if not state or not class or state.Class and (not (classesOpen or player:GetAttribute("Waiting")) or state.Class == class.Id) then
 		return
+	elseif class.Pass and not PassService.Has(player, class.Pass) then
+		return
 	end
 	state.Guns = {} -- whatever another class had, if this is the lobby
+	state.Past, state.Laugh = {}, {}
 	state.Offer = nil -- its cards may be for those guns
 	state.Class = class.Id
 	state.Training = trainingOf(player, class.Id)
@@ -730,14 +922,19 @@ end
 
 --[[
 	The F ability: fill every magazine, then different numbers for a while. The
-	dash that goes with some of them is the client's, like all movement.
+	dash that goes with some of them is the client's, like all movement, and so is the
+	Zealot's Sunfall, which says where it is coming down, and when it has.
 ]]
-local function useAbility(player: Player)
+local function useAbility(player: Player, stage: any, at: any)
 	local state = states[player]
 	local class = state and ClassConfig.Get(state.Class)
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	if not state or not class or not class.Ability.Boost or not humanoid or humanoid.Health <= 0 or HurtService.IsDown(player) then
+	if not state or not class or class.Ability.Cooldown <= 0 or not humanoid or humanoid.Health <= 0 or HurtService.IsDown(player) then
+		return
+	end
+	if stage == "Dive" or stage == "Steer" or stage == "Land" then
+		LoadoutService.Ability:Fire(player, class.Ability.Id, stage, at)
 		return
 	end
 	local now = os.clock()
@@ -748,7 +945,25 @@ local function useAbility(player: Player)
 	state.BoostUntil = now + class.Ability.Seconds + BOOST_SLACK
 	recompute(state)
 	fillMagazines(state)
+	if class.Ability.Id == "LastLaugh" then
+		for _, past in ipairs(state.Past) do
+			local gun: Gun = { Id = past.Id, Element = past.Element, Mark = state.Guns[1].Mark, Ammo = 1, NextShotAt = 0, ReloadEndsAt = nil }
+			table.insert(state.Laugh, gun)
+		end
+		push(player)
+	end
+	LoadoutService.Ability:Fire(player, class.Ability.Id, "Use")
+	if class.Ability.Seconds > 0 then
+		player:SetAttribute("Using", class.Ability.Id) -- so everyone else can see it
+	end
 	task.delay(class.Ability.Seconds + BOOST_SLACK + 0.02, function()
+		if os.clock() >= state.BoostUntil then
+			player:SetAttribute("Using", nil)
+		end
+		if #state.Laugh > 0 and states[player] == state then
+			state.Laugh, state.Past = {}, {}
+			push(player)
+		end
 		recompute(state)
 	end)
 end
@@ -760,13 +975,16 @@ function LoadoutService.OnKill(player: Player, elite: boolean?)
 		return
 	end
 	state.Kills += 1
+	if state.Stats.Headhunter > 0 and state.Kills % HEADS == 0 then
+		recompute(state)
+	end
 
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	if not humanoid or humanoid.Health <= 0 or HurtService.IsDown(player) then
 		return
 	end
-	local heal = 0
+	local heal = state.Stats.Drink
 	if state.Stats.HealOnKill > 0 and math.random() < UpgradeConfig.HealChance then
 		heal += state.Stats.HealOnKill
 	end
@@ -776,6 +994,22 @@ function LoadoutService.OnKill(player: Player, elite: boolean?)
 	if heal > 0 then
 		humanoid.Health = math.min(humanoid.Health + heal, humanoid.MaxHealth)
 	end
+end
+
+--[[ A Sheriff got the one they were after. `heal` is a share of their health. ]]
+function LoadoutService.AddBounty(player: Player, heal: number)
+	local state = states[player]
+	if not state then
+		return
+	end
+	state.Bounties += 1
+	recompute(state)
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if humanoid and humanoid.Health > 0 and not HurtService.IsDown(player) and not PactConfig.Hidden(state, "HealOnKill") then
+		humanoid.Health = math.min(humanoid.Health + humanoid.MaxHealth * heal, humanoid.MaxHealth)
+	end
+	push(player)
 end
 
 --========================================================================

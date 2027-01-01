@@ -31,7 +31,9 @@ local ElementService = require(script.Parent.ElementService)
 local EnemyService = require(script.Parent.EnemyService)
 local HurtService = require(script.Parent.HurtService)
 local LoadoutService = require(script.Parent.LoadoutService)
+local MeleeService = require(script.Parent.MeleeService)
 local QuestService = require(script.Parent.QuestService)
+local PerkService = require(script.Parent.PerkService)
 local StatsService = require(script.Parent.StatsService)
 local NetGuard = require(script.Parent.NetGuard)
 local ReplicationService = require(script.Parent.ReplicationService)
@@ -47,7 +49,7 @@ local RANGE_MARGIN = 25
 local HIT_MARGIN = 9
 local VOLATILE_RADIUS = 9
 local VOLATILE_SHARE = 0.5
--- Lightning drawn per send. The rest still hurts, it just is not seen.
+-- Lightning and bouncing bullets drawn per send, of each. The rest still hurts, it just is not seen.
 local MAX_ZAPS = 4
 -- Most explosions one shot of a Volatile gun can set off.
 local MAX_VOLATILE = 4
@@ -113,8 +115,8 @@ end
 -- Team combos since the last send. Both players see them.
 local combos: { [Player]: { any } } = {}
 
-local function combo(word: string, element: string, position: Vector3, one: Player, other: Player)
-	for _, player in ipairs({ one, other }) do
+local function combo(word: string, element: string, position: Vector3, one: Player, other: Player?)
+	for _, player in ipairs({ one, other :: Player }) do
 		local list = combos[player] or {}
 		combos[player] = list
 		if #list < MAX_COMBOS then
@@ -133,14 +135,23 @@ local function sendCombos()
 	end
 end
 
--- Shocks since the last send, each a list of points.
-local zaps: { { Vector3 } } = {}
+-- What has jumped from enemy to enemy since the last send, by what it looks like: "Shock",
+-- "Bullet", "Arcane" or "Ember". Each is a list of points.
+local zaps: { [string]: { { Vector3 } } } = {}
+
+local function zap(look: string, points: { Vector3 })
+	local list = zaps[look] or {}
+	zaps[look] = list
+	if #list < MAX_ZAPS then
+		table.insert(list, points)
+	end
+end
 
 local function sendZaps()
-	if #zaps > 0 then
+	for look, paths in pairs(zaps) do
+		zaps[look] = nil
 		local fx = Remotes.Get("FXEvent") :: RemoteEvent
-		fx:FireAllClients({ Kind = "Zaps", Paths = zaps })
-		zaps = {}
+		fx:FireAllClients({ Kind = "Zaps", Look = look, Paths = paths })
 	end
 end
 
@@ -160,19 +171,26 @@ local function comboBlast(player: Player, position: Vector3, radius: number, dam
 end
 
 --[[ One hit from any source. PowerService and ElementService use it too.
-     `alone` is a hit that must not start a team combo. ]]
-function CombatService.Hurt(player: Player, enemy: any, damage: number, crit: boolean, alone: boolean?)
+     `alone` is a hit that must not start a team combo. Returns what it dealt. ]]
+function CombatService.Hurt(player: Player, enemy: any, damage: number, crit: boolean, alone: boolean?): number
 	local position = EnemyService.Centre(enemy)
 	local stats = LoadoutService.GetStats(player)
 	local iceFriend = if alone then nil else frozenBy(enemy, player)
 	if stats and stats.Shatter > 0 and os.clock() < enemy.FrostUntil then
 		damage *= 1 + stats.Shatter
 	end
+	if stats then
+		damage *= PerkService.Weigh(stats, enemy)
+	end
 	local amount = EnemyService.Damage(enemy, math.floor(damage + 0.5), player)
 	if amount > 0 then
 		dealt(player, enemy, position, amount, crit, enemy.Health <= 0)
 		if enemy.Health <= 0 then
 			ElementService.Died(enemy)
+			if stats then
+				PerkService.Died(player, stats, enemy)
+				MeleeService.Died(player, stats)
+			end
 			if iceFriend then
 				combo("SHATTER", "Frost", position, player, iceFriend)
 				comboBlast(player, position, ElementConfig.ShatterRadius, enemy.MaxHealth * ElementConfig.ShatterShare, "Frost")
@@ -186,6 +204,15 @@ function CombatService.Hurt(player: Player, enemy: any, damage: number, crit: bo
 				comboBlast(player, position, ElementConfig.DetonateRadius, left * ElementConfig.DetonateScale, "Fire")
 			end
 		end
+	end
+	return amount
+end
+
+--[[ Lightning has touched it. For a Warlock that counts for something by itself. ]]
+function CombatService.Shocked(enemy: any, stats: any)
+	enemy.ShockedUntil = os.clock() + ElementConfig.TraceSeconds
+	if stats.Stun > 0 then
+		ElementService.Stun(enemy, stats.Stun)
 	end
 end
 
@@ -218,20 +245,23 @@ local function shock(player: Player, enemy: any, damage: number, certain: boolea
 	for i = 1, math.min(#near, jumps) do
 		table.insert(path, EnemyService.Centre(near[i].Enemy))
 		CombatService.Hurt(player, near[i].Enemy, damage * share, false)
+		CombatService.Shocked(near[i].Enemy, stats)
 	end
-	if #zaps < MAX_ZAPS then
-		table.insert(zaps, path)
-	end
+	zap("Shock", path)
 end
 
 function CombatService.Explode(player: Player, position: Vector3, radius: number, damage: number, crit: boolean, element: string?)
 	local closest, closestDistance = nil, math.huge
+	local stats = LoadoutService.GetStats(player)
 	for _, enemy in ipairs(EnemyService.InRadius(position, radius)) do
 		local distance = (EnemyService.Centre(enemy) - position).Magnitude
 		local amount = damage * (1 - 0.5 * math.clamp(distance / radius, 0, 1))
 		CombatService.Hurt(player, enemy, amount, crit)
 		EnemyService.KnockDown(enemy)
 		ElementService.Apply(player, enemy, element, amount)
+		if element == "Shock" and stats then
+			CombatService.Shocked(enemy, stats)
+		end
 		if distance < closestDistance then
 			closest, closestDistance = enemy, distance
 		end
@@ -273,8 +303,10 @@ function CombatService.RollCrit(stats: any, bonus: number?): (boolean, number)
 	return crit, if crit then 1 + stats.CritDamage else 1
 end
 
---[[ One shot of one gun. Returns where its bullets went, for other players. ]]
-local function fireOne(player: Player, origin: Vector3, slot: any, hits: any, ends: any): any
+--[[ One shot of one gun. Returns where its bullets went, for other players. `slam` is
+     only for an axe: see MeleeService. ]]
+local function fireOne(player: Player, root: BasePart, slot: any, hits: any, ends: any, slam: any): any
+	local origin = root.Position
 	if type(hits) ~= "table" or type(ends) ~= "table" then
 		return nil
 	end
@@ -294,6 +326,11 @@ local function fireOne(player: Player, origin: Vector3, slot: any, hits: any, en
 	local seen = { Gun = gunId, Element = element, Ends = paths }
 
 	local crit, critScale = CombatService.RollCrit(stats, gun.CritBonus)
+	if shot.Last and stats.DeadMan then
+		crit, critScale = true, (1 + stats.CritDamage) * (1 + stats.LastRound)
+	end
+	local force, meltdown = PerkService.Shot(player, stats)
+	shot.Damage *= force
 	if shot.BlastRadius > 0 then
 		if paths[1] then
 			CombatService.Explode(player, paths[1], shot.BlastRadius, shot.Damage * critScale, crit, element)
@@ -309,7 +346,22 @@ local function fireOne(player: Player, origin: Vector3, slot: any, hits: any, en
 
 	-- Pellets are totalled per enemy, so a shotgun shows one big number.
 	local counts: { [any]: number } = {}
-	for i = 1, math.min(#hits, shot.Pellets * (1 + shot.Pierce)) do
+	if gun.Melee then
+		local swing = MeleeService.Swing(player, root, gun, shot, stats, element, hits, ends, slam)
+		seen.Element, seen.Ends = swing.Element, {}
+		;(seen :: any).Swing = if swing.Slam then 2 else 1
+		if swing.At then
+			CombatService.Explode(player, swing.At, swing.Radius, shot.Damage * gun.Melee.Slam * critScale, crit, swing.Element)
+			for _, enemy in ipairs(EnemyService.InRadius(swing.At, swing.Radius)) do
+				EnemyService.Provoke(enemy, player)
+			end
+		end
+		element = swing.Element
+		for _, enemy in ipairs(swing.Hit) do
+			counts[enemy] = 1
+		end
+	end
+	for i = 1, if gun.Melee then 0 else math.min(#hits, shot.Pellets * (1 + shot.Pierce)) do
 		local hit = hits[i]
 		local enemy = type(hit) == "table" and EnemyService.Get(hit.Id)
 		local position = type(hit) == "table" and hit.Pos
@@ -329,10 +381,13 @@ local function fireOne(player: Player, origin: Vector3, slot: any, hits: any, en
 	end
 
 	local blasts = 0
+	local spare: { [any]: number } = {} -- damage each did not need; see PerkService.Struck
 	for enemy, count in pairs(counts) do
 		local position = EnemyService.Centre(enemy)
 		local damage = shot.Damage * count * critScale * random:NextNumber(0.95, 1.05)
-		CombatService.Hurt(player, enemy, damage, crit)
+			* (1 + stats.LongShot * (position - origin).Magnitude / 50)
+		local health = enemy.Health
+		spare[enemy] = CombatService.Hurt(player, enemy, damage, crit) - health
 		EnemyService.Provoke(enemy, player)
 		EnemyService.KnockDown(enemy)
 		if gun.Execute and not enemy.Boss and enemy.Health > 0 and enemy.Health < enemy.MaxHealth * gun.Execute then
@@ -341,6 +396,9 @@ local function fireOne(player: Player, origin: Vector3, slot: any, hits: any, en
 			enemy.Health = 1
 			enemy.DamageBy[player] = (enemy.DamageBy[player] or 0) + left
 			CombatService.Hurt(player, enemy, 1, true)
+		end
+		if element == "Shock" then
+			CombatService.Shocked(enemy, stats)
 		end
 		if element == "Shock" or gun.CritShock and crit then
 			shock(player, enemy, damage, gun.CritShock and crit)
@@ -353,15 +411,18 @@ local function fireOne(player: Player, origin: Vector3, slot: any, hits: any, en
 		end
 		if gun.Volatile and blasts < MAX_VOLATILE
 			or stats.CritBlast and crit and blasts < 1 -- see PactConfig
-			or random:NextNumber() * 100 < stats.ExplodeChance then
+			or random:NextNumber() * 100 < stats.ExplodeChance + meltdown then
 			blasts += 1
 			CombatService.Explode(player, position, VOLATILE_RADIUS * stats.Area, shot.Damage * count * VOLATILE_SHARE, false)
 		end
 	end
+	if next(spare) then
+		PerkService.Struck(player, stats, gun, element, shot.Damage * critScale, spare)
+	end
 	return seen
 end
 
---[[ `shots` is a list of { gun slot, hits, ends }. ]]
+--[[ `shots` is a list of { gun slot, hits, ends, slam }. ]]
 function CombatService.Fire(player: Player, shots: any)
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -374,7 +435,7 @@ function CombatService.Fire(player: Player, shots: any)
 	for i = 1, math.min(#shots, MAX_SHOTS) do
 		local shot = shots[i]
 		if type(shot) == "table" then
-			local path = fireOne(player, root.Position, shot[1], shot[2], shot[3])
+			local path = fireOne(player, root, shot[1], shot[2], shot[3], shot[4])
 			if path then
 				table.insert(seen, path)
 			end
@@ -420,6 +481,16 @@ function CombatService.Start()
 	started = true
 
 	ElementService.Start(CombatService.Hurt)
+	local tools = {
+		Hurt = CombatService.Hurt,
+		Explode = CombatService.Explode,
+		Path = zap,
+		Say = function(player: Player, word: string, element: string, position: Vector3)
+			combo(word, element, position, player)
+		end,
+	}
+	PerkService.Start(tools)
+	MeleeService.Start(tools, ElementService.Scorch)
 	NetGuard.OnEvent("FireRequest", CombatService.Fire)
 
 	-- Cosmetic: other players see the rope.

@@ -17,6 +17,7 @@ local AssetConfig = {}
 
 --[[ Sound ids by logical name. ]]
 AssetConfig.Sounds = {
+	Ult = 97158416870072, -- every class's F, in one file from tools/ult_sounds.py: see UltConfig.Sounds
 	ButtonClick = 0,
 	ButtonHover = 0,
 
@@ -64,6 +65,8 @@ AssetConfig.Builtin = {
 	Thud = { "rbxasset://sounds/action_jump_land.mp3", 0.6, 0.7 },
 	Launch = { "rbxasset://sounds/impact_explosion_03.mp3", 1.7, 0.5 },
 	Slam = { "rbxasset://sounds/impact_explosion_03.mp3", 0.6, 1 },
+	Swing = { "rbxasset://sounds/action_swim.mp3", 2.1, 0.7 },
+	Wind = { "rbxasset://sounds/action_falling.ogg", 0.8, 0 },
 	Step = { "rbxasset://sounds/action_jump_land.mp3", 0.4, 0.7 },
 	Roar = { "rbxasset://sounds/uuhhh.mp3", 0.32, 1.4 },
 	Grapple = { "rbxasset://sounds/action_jump.mp3", 1.7, 0.45 },

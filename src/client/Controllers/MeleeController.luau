@@ -1,0 +1,162 @@
+--!strict
+--[[
+	MeleeController — the Zealot's axe, on your own screen.
+
+	GunController pulls the trigger and keeps the time; this is what a swing does. They go
+	in turn: a cleave through everything in front, then a slam that lands like a blast. If
+	an enemy is near where you aim, the swing leaps at it, off the ground if it must. The
+	blow falls a moment after the click, where you are by then, and is sent like a shot.
+	MeleeService decides what it was worth.
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local Config = ReplicatedStorage:WaitForChild("Config")
+local ClassConfig = require(Config.ClassConfig)
+local ElementConfig = require(Config.ElementConfig)
+local GunConfig = require(Config.GunConfig)
+local VFX = require(ReplicatedStorage:WaitForChild("Modules").VFX)
+
+local CameraController = require(script.Parent.CameraController)
+local DownController = require(script.Parent.DownController)
+local HordeController = require(script.Parent.HordeController)
+local MovementController = require(script.Parent.MovementController)
+local ViewModelController = require(script.Parent.ViewModelController)
+
+local player = Players.LocalPlayer
+
+local MeleeController = {}
+
+-- How near the crosshair an enemy has to be for a swing to leap at it, in degrees.
+local AIM = 16
+-- A leap ends this much of the axe's reach short of whoever it is at.
+local STOP = 0.45
+
+local slammed = true -- was the last one a slam?
+local swungAt = 0
+
+function MeleeController.Ablaze(): boolean
+	return player:GetAttribute("Ablaze") == true
+end
+
+--[[ How far a swing carries right now. ]]
+local function reachOf(shot: any, stats: any): number
+	return shot.Range * stats.Reach * (if MeleeController.Ablaze() then ClassConfig.Heat.Reach else 1)
+end
+
+local function flat(v: Vector3): Vector3
+	local level = Vector3.new(v.X, 0, v.Z)
+	return if level.Magnitude > 0.01 then level.Unit else Vector3.zAxis
+end
+
+--[[
+	One swing. `walls` is what stops a leap and a slam. `land` is called with the blow:
+	who it hit, where a slam came down, and whether it was one.
+]]
+function MeleeController.Swing(slot: number, gun: GunConfig.Gun, shot: any, stats: any, element: string?, walls: RaycastParams, land: ({ any }, { Vector3 }, boolean) -> ())
+	local melee = gun.Melee :: GunConfig.Melee
+	local camera = Workspace.CurrentCamera
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not camera or not root or MovementController.IsCarried() then
+		return
+	end
+	local now = os.clock()
+	local slam = not slammed and now - swungAt < ClassConfig.Heat.Combo
+	slammed, swungAt = slam, now
+
+	local eye = camera.CFrame.Position
+	local reach = reachOf(shot, stats)
+	local target = HordeController.Near(eye, camera.CFrame.LookVector, math.max(melee.Lunge, reach), AIM, 1)[1]
+	if target and Workspace:Raycast(eye, target - eye, walls) then
+		target = nil
+	end
+	if target then
+		MovementController.Lunge(target, reach * STOP, melee.Strike)
+	end
+	ViewModelController.Fire(slot, shot.Interval, slam)
+	VFX.Sound("Swing", camera, { if slam then 1.6 else 2.1, 0.7 })
+	-- Roblox's own animations swing the arm, and everyone else sees that.
+	local tool = (character :: Model):FindFirstChildOfClass("Tool")
+	if tool then
+		local anim = Instance.new("StringValue")
+		anim.Name, anim.Value = "toolanim", if slam then "Lunge" else "Slash"
+		anim.Parent = tool
+	end
+
+	task.delay(melee.Strike, function()
+		local body = player.Character
+		local humanoid = body and body:FindFirstChildOfClass("Humanoid")
+		if body ~= character or not root.Parent or not humanoid or humanoid.Health <= 0 or DownController.IsDown(body) then
+			return
+		end
+		local from, look = camera.CFrame.Position, camera.CFrame.LookVector
+		local color = GunConfig.ColorOf(gun.Id, element or (if MeleeController.Ablaze() then "Fire" else nil))
+		reach = reachOf(shot, stats)
+		if slam then
+			-- On whoever it leapt at, or the ground ahead.
+			local at = target
+			if not at or (at - root.Position).Magnitude > reach then
+				local ahead = from + look * reach * 0.6
+				local wall = Workspace:Raycast(from, ahead - from, walls)
+				ahead = if wall then wall.Position else ahead
+				local ground = Workspace:Raycast(ahead + Vector3.new(0, 1, 0), Vector3.new(0, -14, 0), walls)
+				at = if ground then ground.Position else ahead
+			end
+			VFX.Slash(CFrame.lookAt(from - Vector3.new(0, 1, 0), from - Vector3.new(0, 1, 0) + look) * CFrame.Angles(0, 0, math.rad(90)), reach * 0.55, 130, color)
+			VFX.GroundRing((at :: Vector3) + Vector3.new(0, 0.2, 0), color, melee.SlamRadius * stats.Reach, 0.3)
+			VFX.Sound("Slam", camera, { 1.1, 0.5 })
+			CameraController.Kick(-1.6)
+			land({}, { at :: Vector3 }, true)
+		else
+			VFX.Slash(CFrame.lookAt(from - Vector3.new(0, 1.2, 0), from - Vector3.new(0, 1.2, 0) + look) * CFrame.Angles(0, 0, math.rad(-12)), reach * 0.6, melee.Arc, color)
+			land(HordeController.Within(root.Position, flat(look), reach, melee.Arc / 2), {}, false)
+		end
+	end)
+end
+
+--[[ Flames on the axes of everyone else who is ablaze. Our own is on our own screen. ]]
+local function burn()
+	for _, other in ipairs(Players:GetPlayers()) do
+		local tool = other ~= player and other.Character and other.Character:FindFirstChildOfClass("Tool")
+		local handle = tool and tool:FindFirstChild("Handle")
+		local head = handle and handle:FindFirstChild("Muzzle")
+		if head then
+			local flames = head:FindFirstChild("Flames") :: ParticleEmitter?
+			local ablaze = other:GetAttribute("Ablaze") == true
+			if ablaze or flames then
+				(flames or VFX.Flames(head, 1.1)).Enabled = ablaze
+			end
+		end
+	end
+end
+
+local started = false
+
+function MeleeController.Start()
+	if started then
+		return
+	end
+	started = true
+	task.spawn(function()
+		while true do
+			task.wait(0.3)
+			burn()
+		end
+	end)
+end
+
+--[[ How someone else's swing looks. ]]
+function MeleeController.Seen(character: Model, slam: boolean, element: string?)
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if root then
+		local gun = GunConfig.Get("SunAxe") :: GunConfig.Gun
+		local kind = ElementConfig.Get(element)
+		VFX.Slash(root.CFrame * CFrame.Angles(0, 0, math.rad(if slam then 90 else -12)), gun.Range * 0.6, if slam then 130 else 150, if kind then kind.Color else gun.Color)
+		VFX.Sound("Swing", root, { if slam then 1.6 else 2.1, 0.7 })
+	end
+end
+
+return MeleeController

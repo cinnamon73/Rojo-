@@ -87,6 +87,29 @@ function Worn.Bar(name: string, parent: Instance, width: number, height: number,
 	return holder, fill
 end
 
+--[[
+	A glow round the edge of the screen, thickest at the very edge, `deep` of the way in.
+	Glow says how strong it is, 0 to 1.
+]]
+function Worn.Edges(gui: Instance, color: Color3, deep: number): { Frame }
+	local edges = {}
+	for i, side in ipairs({
+		{ UDim2.fromScale(deep, 1), UDim2.fromScale(0, 0), 0 }, { UDim2.fromScale(deep, 1), UDim2.fromScale(1 - deep, 0), 180 },
+		{ UDim2.fromScale(1, deep), UDim2.fromScale(0, 0), 90 }, { UDim2.fromScale(1, deep), UDim2.fromScale(0, 1 - deep), 270 },
+	}) do
+		edges[i] = Create.new("Frame", {
+			Name = "Edge", Size = side[1], Position = side[2], BackgroundColor3 = color, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 3, Parent = gui,
+		}, { Create.new("UIGradient", { Rotation = side[3], Transparency = NumberSequence.new(0.15, 1) }) }) :: Frame
+	end
+	return edges
+end
+
+function Worn.Glow(edges: { Frame }, strength: number)
+	for _, edge in ipairs(edges) do
+		edge.BackgroundTransparency = 1 - strength
+	end
+end
+
 --[[ "THE CAMP IS OPEN" as "The Camp Is Open". This lettering is hard to read in capitals. ]]
 function Worn.Calm(message: string): string
 	if string.find(message, "%l") then
