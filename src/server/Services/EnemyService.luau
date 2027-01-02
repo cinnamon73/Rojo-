@@ -2174,9 +2174,25 @@ local function shareBodies()
 					part.Massless = true
 				end
 			end
+			-- Every piece that casts a shadow is drawn twice, and there may be 150 of these.
+			if not definition.Boss then
+				local casting: { BasePart } = {}
+				for _, part in ipairs(body:GetDescendants()) do
+					if part:IsA("BasePart") and part.CastShadow and part ~= body.PrimaryPart then
+						table.insert(casting, part)
+					end
+				end
+				table.sort(casting, function(a, b)
+					return a.Size.X * a.Size.Y * a.Size.Z > b.Size.X * b.Size.Y * b.Size.Z
+				end)
+				for i = WaveConfig.ShadowPieces + 1, #casting do
+					casting[i].CastShadow = false
+				end
+			end
 			local root = body.PrimaryPart :: BasePart
 			root.Anchored = true
 			root.Transparency = 1
+			root.CastShadow = false
 
 			-- The one part bullets can hit; the sculpted parts are too fiddly.
 			local hitbox = Instance.new("Part")
@@ -2186,6 +2202,7 @@ local function shareBodies()
 			hitbox.CanCollide = false
 			hitbox.CanTouch = false
 			hitbox.CanQuery = true
+			hitbox.CastShadow = false
 			hitbox.Massless = true
 			local weld = Instance.new("Weld")
 			weld.C0 = CFrame.new(definition.Appearance.HitboxOffset or Vector3.zero)
@@ -2193,6 +2210,7 @@ local function shareBodies()
 			weld.Part1 = hitbox
 			weld.Parent = hitbox
 			hitbox.Parent = body
+			body:SetAttribute("Whole", #body:GetDescendants()) -- so a player can tell it has all arrived
 			body.Parent = folder
 		else
 			log:Warn("ServerStorage.EnemyModels.%s is missing; it will be invisible", kind)

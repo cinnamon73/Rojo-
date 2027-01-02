@@ -5,7 +5,9 @@
 
 	The fight screen is kept bare on purpose; the user asked for it to be as limited
 	as an old console game. Before adding to it, ask whether it belongs on the page
-	you hold Tab for instead (BuildController). Its look is Worn and Theme.Worn.
+	you hold Tab for instead (BuildController). Each class has a screen of its own, Skin,
+	with the same few things on it. Until its pictures have loaded, or without a class, it is
+	the plain one built here, whose look is Worn and Theme.Worn.
 
 	In the lobby LobbyController does the talking. Joining a run already under way
 	opens with the classes side by side: a number key picks one.
@@ -27,6 +29,7 @@ local UIModules = Modules:WaitForChild("UI")
 
 local Create = require(UIModules.Create)
 local Theme = require(UIModules.Theme)
+local Skin = require(UIModules.Skin)
 local Worn = require(UIModules.Worn)
 local CharmConfig = require(Config.CharmConfig)
 local ClassConfig = require(Config.ClassConfig)
@@ -35,6 +38,7 @@ local ElementConfig = require(Config.ElementConfig)
 local EnemyConfig = require(Config.EnemyConfig)
 local EventConfig = require(Config.EventConfig)
 local EvolutionConfig = require(Config.EvolutionConfig)
+local HudConfig = require(Config.HudConfig)
 local LairConfig = require(Config.LairConfig)
 local PactConfig = require(Config.PactConfig)
 local RelicConfig = require(Config.RelicConfig)
@@ -49,8 +53,10 @@ local AbilityController = require(script.Parent.AbilityController)
 local BuildController = require(script.Parent.BuildController)
 local CameraController = require(script.Parent.CameraController)
 local GunController = require(script.Parent.GunController)
+local HitController = require(script.Parent.HitController)
 local DifficultyController = require(script.Parent.DifficultyController)
 local LairController = require(script.Parent.LairController)
+local MinimapController = require(script.Parent.MinimapController)
 local MovementController = require(script.Parent.MovementController)
 local StoreKit = require(script.Parent.StoreKit)
 local PerkController = require(script.Parent.PerkController)
@@ -98,6 +104,8 @@ local CHOICE_WIDTH, CHOICE_GAP, PICTURE = 300, 14, 104
 -- pictures are smaller to stay clear of the crosshair.
 local NARROW, NARROW_PICTURE = 1800, 54
 local LOW, ABOVE_HEALTH = 28, 90
+-- The line of help during the first wave, above the health bar, and above a class's own.
+local HELP_UP, HELP_UP_SKIN = 160, 226
 
 --========================================================================
 -- Pieces
@@ -198,22 +206,25 @@ local function build()
 		Name = "Vitals", Size = UDim2.fromOffset(390, 44), Position = UDim2.new(0, 56, 1, -90), BackgroundTransparency = 1, Parent = sheet,
 	})
 	ui.vitals = vitals
+	-- All of it goes away when the class has a screen of its own.
+	local plain = Create.new("Frame", { Name = "Plain", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = vitals })
+	ui.plain = plain
 	local _
-	_, ui.healthFill = Worn.Bar("Health", vitals, 300, 17, UDim2.fromOffset(0, 5), LOOK.Health)
-	_, ui.levelFill = Worn.Bar("Level", vitals, 300, 4, UDim2.fromOffset(0, 33), LOOK.Experience)
+	_, ui.healthFill = Worn.Bar("Health", plain, 300, 17, UDim2.fromOffset(0, 5), LOOK.Health)
+	_, ui.levelFill = Worn.Bar("Level", plain, 300, 4, UDim2.fromOffset(0, 33), LOOK.Experience)
 	-- A square on its corner that fills from the bottom as F comes back.
 	ui.ability = Create.new("Frame", {
 		Name = "Ability", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(354, 22), Size = UDim2.fromOffset(31, 31),
-		Rotation = 45, BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Parent = vitals,
+		Rotation = 45, BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Parent = plain,
 	})
 	ui.abilityFill = Create.new("UIGradient", { Rotation = 45, Parent = ui.ability })
 	ui.abilityStroke = Create.Stroke(LOOK.Bone, 2)
 	ui.abilityStroke.Parent = ui.ability
-	ui.abilityKey = Worn.Line("Key", vitals, UDim2.fromOffset(44, 44), UDim2.fromOffset(332, 0), 26, { TextXAlignment = CENTRE, ZIndex = 2 })
+	ui.abilityKey = Worn.Line("Key", plain, UDim2.fromOffset(44, 44), UDim2.fromOffset(332, 0), 26, { TextXAlignment = CENTRE, ZIndex = 2 })
 	-- Beside it, what F is and how long until it is back. Under that a few words, for a class
 	-- with something to keep an eye on.
-	ui.abilityName = Worn.Line("AbilityName", vitals, UDim2.fromOffset(260, 28), UDim2.fromOffset(392, -6), 24)
-	ui.perk = Worn.Line("Perk", vitals, UDim2.fromOffset(240, 28), UDim2.fromOffset(392, 22), 22)
+	ui.abilityName = Worn.Line("AbilityName", plain, UDim2.fromOffset(260, 28), UDim2.fromOffset(392, -6), 24)
+	ui.perk = Worn.Line("Perk", plain, UDim2.fromOffset(240, 28), UDim2.fromOffset(392, 22), 22)
 
 	-- Ammo is written on the guns themselves; see drawTags.
 	ui.tags = Create.new("Frame", {
@@ -249,17 +260,9 @@ local function build()
 	}, { Create.Corner(Theme.Radius.Pill) })
 	ui.hookStroke = Create.Stroke(Color3.fromRGB(150, 215, 255), 2, 1)
 	ui.hookStroke.Parent = ui.hookRing
-	ui.hit = {}
-	for i = 1, 4 do
-		local angle = math.rad(45 + 90 * (i - 1))
-		ui.hit[i] = Create.new("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(11, 2), BorderSizePixel = 0,
-			Position = UDim2.fromOffset(math.cos(angle) * 14, math.sin(angle) * 14),
-			Rotation = 45 + 90 * (i - 1), BackgroundTransparency = 1, Parent = cross,
-		})
-	end
+	HitController.Mount(cross)
 
-	ui.prompt = Worn.Line("Prompt", sheet, UDim2.new(1, 0, 0, 30), UDim2.new(0, 0, 1, -160), 24, { TextXAlignment = CENTRE, TextColor3 = LOOK.Dim })
+	ui.prompt = Worn.Line("Prompt", sheet, UDim2.new(1, 0, 0, 30), UDim2.new(0, 0, 1, -HELP_UP), 24, { TextXAlignment = CENTRE, TextColor3 = LOOK.Dim })
 	ui.banner = Worn.Line("Banner", sheet, UDim2.new(1, 0, 0, 130), UDim2.new(0, 0, 0.2, 0), 58,
 		{ TextXAlignment = CENTRE, TextTransparency = 1, TextStrokeTransparency = 1 })
 
@@ -586,7 +589,66 @@ end
 local wasInside = false
 local toldStage: { number } = {} -- how far on each boss was when last looked at
 
-local function drawRun()
+-- What the castle's picture is coloured when it is nearly down.
+local HURT_CASTLE = Color3.fromRGB(255, 96, 78)
+local drawRun: () -> ()
+
+local skin: any = nil
+local skinned: string? = nil -- whose screen it is
+local wanted: string? = nil -- whose it is going to be
+local skinSize = 0
+
+--[[ How big the class's corner should be: smaller while cards need the room. ]]
+local function fitSkin(seconds: number)
+	local touch = device() == "Touch"
+	local rest = if touch then HudConfig.Touch else HudConfig.Scale
+	Skin.Rest(rest)
+	local tucked = if ui.narrow then HudConfig.TuckedNarrow else HudConfig.Tucked
+	local size = if ui.cards.Visible then math.min(rest, tucked) else rest
+	if size ~= skinSize then
+		skinSize = size
+		skin:Resize(size, seconds)
+	end
+end
+
+local function undress()
+	if skin then
+		skin:Destroy()
+		skin, skinned, skinSize = nil, nil, 0
+	end
+	ui.plain.Visible, ui.castleBar.Visible = true, true
+	ui.prompt.Position = UDim2.new(0, 0, 1, -HELP_UP)
+	MinimapController.Wear(nil)
+end
+
+--[[ Puts on the screen of the class you are, once its pictures are here. ]]
+local function dress()
+	local class = client.Loadout.Class
+	if class == wanted then
+		return
+	end
+	wanted = class
+	task.spawn(function()
+		local good = Skin.Load(class)
+		if wanted ~= class then
+			return -- changed again meanwhile
+		end
+		undress()
+		if not good then
+			return
+		end
+		-- Its place is from the vitals' corner, which is 56 in and 46 up.
+		skin = Skin.new(class, ui.vitals, UDim2.new(0, -24, 1, 19), ui.top, ui.wave, ui.cross)
+		skinned = class
+		ui.plain.Visible, ui.castleBar.Visible = false, false
+		ui.prompt.Position = UDim2.new(0, 0, 1, -HELP_UP_SKIN)
+		fitSkin(0)
+		MinimapController.Wear(class)
+		drawRun()
+	end)
+end
+
+function drawRun()
 	local phase = RunPhase.Of(player)
 	local wave = runState:GetAttribute("Wave") or 1
 	local health = runState:GetAttribute("CastleHealth") or 0
@@ -598,7 +660,11 @@ local function drawRun()
 	ui.castleFill.Size = UDim2.fromScale(math.clamp(health / max, 0, 1), 1)
 	ui.castleFill.BackgroundColor3 = LOOK.Health:Lerp(LOOK.Castle, math.clamp(health / max * 2, 0, 1))
 	local id = runState:GetAttribute("Difficulty") or DifficultyConfig.Default
-	ui.wave.Text = "Wave " .. wave .. (if id ~= DifficultyConfig.Default then ", " .. DifficultyConfig.Get(id).Name else "")
+	local words = "Wave " .. wave .. (if id ~= DifficultyConfig.Default then ", " .. DifficultyConfig.Get(id).Name else "")
+	ui.wave.Text = if skinned then Skin.Words(skinned, words) else words
+	if skin then
+		skin:Castle(math.clamp(health / max, 0, 1), HURT_CASTLE:Lerp(Color3.new(1, 1, 1), math.clamp(health / max * 2, 0, 1)))
+	end
 
 	local bars = readBars("BossBars")
 	-- In a lair, its boss is the one that matters.
@@ -745,12 +811,54 @@ local function drawAbility()
 	end
 end
 
+local NOTHING_LIT = {}
+local lit: { [string]: boolean } = NOTHING_LIT
+local litFor: any = nil
+
+--[[ Which elements a Warlock has books of. Worked out again only when the guns change. ]]
+local function elements(): { [string]: boolean }
+	local guns = client.Loadout.Guns
+	if guns ~= litFor then
+		litFor, lit = guns, {}
+		for _, gun in ipairs(guns) do
+			local kind = GunConfig.Get(gun.Id)
+			if kind and kind.Book then
+				lit[gun.Element or kind.Element or "Arcane"] = true
+			end
+		end
+	end
+	return lit
+end
+
+local function drawSkin(health: number, dt: number)
+	local class = ClassConfig.Get(client.Loadout.Class)
+	if not class then
+		return
+	end
+	local experience = runState:GetAttribute("Experience") or 0
+	local needed = math.max(runState:GetAttribute("ExperienceNeeded") or 1, 1)
+	local wait = AbilityController.Wait()
+	local active = AbilityController.Active()
+	local big, small, good, share = PerkController.Reading()
+	if skinned == "Jester" then
+		big, small = "", "" -- the cards say it
+	end
+	fitSkin(0.2)
+	skin:Step({
+		Health = health, Level = experience / needed, Charge = AbilityController.Charge(), Left = active, Key = ABILITY_KEYS[device()],
+		Name = if active <= 0 and wait >= 1 then string.format("%s  %d", class.Ability.Name, math.ceil(wait)) else class.Ability.Name,
+		Big = big, Small = small, Good = good, Share = share,
+		Count = if skinned == "Jester" then #(client.Loadout.Past or {}) else #client.Loadout.Guns,
+		Lit = if skinned == "Warlock" then elements() else NOTHING_LIT,
+	}, dt)
+end
+
 local autoWas = false
 local autoUntil = 0
 
 local hookCheckAt = 0
 
-local function step()
+local function step(dt: number)
 	local now = os.clock()
 
 	-- The countdown needs a clock, not just attribute changes.
@@ -762,7 +870,9 @@ local function step()
 		elseif (runState:GetAttribute("Relief") or 0) > 0 then "The horde falters"
 		elseif left > 0 and left <= WARN_SECONDS then string.format("Next wave in %d", left)
 		else ""
-	drawAbility()
+	if not skin then
+		drawAbility()
+	end
 	-- The page is written over this corner.
 	ui.top.Visible = ui.vitals.Visible and not BuildController.IsOpen()
 	if LairController.Inside() ~= wasInside then
@@ -776,6 +886,9 @@ local function step()
 		health, max = humanoid.Health, math.max(humanoid.MaxHealth, 1)
 	end
 	ui.healthFill.Size = UDim2.fromScale(math.clamp(health / max, 0, 1), 1)
+	if skin then
+		drawSkin(math.clamp(health / max, 0, 1), dt)
+	end
 
 	drawTags(phase == "Ended" or health <= 0 or BuildController.IsOpen())
 	local auto = GunController.IsAutomatic()
@@ -784,13 +897,17 @@ local function step()
 	end
 	ui.auto.Text = if now >= autoUntil then "" elseif auto then "Automatic fire" else "Automatic fire off"
 
-	ui.cross.Visible = phase ~= "Ended" and not choosing
+	ui.cross.Visible = phase ~= "Ended" and not choosing and health > 0
 	local aiming = CameraController.IsAiming()
 	ui.dot.Visible = aiming
 	for _, arm in ipairs(ui.arms) do
-		arm.Visible = not aiming
+		arm.Visible = not aiming and not skin
 	end
-	local open = 6 + GunController.GetSpread() * 5
+	local spread = GunController.GetSpread() * 5
+	if skin then
+		skin:Aim(spread, HitController.Showing(), aiming)
+	end
+	local open = 6 + spread
 	ui.arms[1].Position = UDim2.fromOffset(0, -open)
 	ui.arms[2].Position = UDim2.fromOffset(0, open)
 	ui.arms[3].Position = UDim2.fromOffset(-open, 0)
@@ -815,23 +932,6 @@ local function step()
 	local class = ClassConfig.Get(client.Loadout.Class)
 	local help = class and runState:GetAttribute("Wave") == 1 and phase ~= "Ended" and not ui.cards.Visible and not DifficultyController.Choosing()
 	ui.prompt.Text = if class and help then string.format(CONTROLS[device()], if device() == "Touch" then class.Ability.Name else string.lower(class.Ability.Name)) else ""
-end
-
-local hitToken = 0
-local function showHit(killed: boolean)
-	hitToken += 1
-	local token = hitToken
-	for _, arm in ipairs(ui.hit) do
-		arm.BackgroundColor3 = if killed then Theme.Color.Negative else Color3.new(1, 1, 1)
-		arm.BackgroundTransparency = 0
-	end
-	task.delay(if killed then 0.22 else 0.09, function()
-		if token == hitToken then
-			for _, arm in ipairs(ui.hit) do
-				arm.BackgroundTransparency = 1
-			end
-		end
-	end)
 end
 
 local bannerToken = 0
@@ -1031,6 +1131,8 @@ function RunHudController.Start(clientState: any)
 			end)
 		end
 	end
+	client.LoadoutChanged:Connect(dress)
+	dress()
 	client.LoadoutChanged:Connect(noticeEvolved)
 	client.LoadoutChanged:Connect(noticeRelic)
 	client.LoadoutChanged:Connect(noticePact)
@@ -1063,8 +1165,6 @@ function RunHudController.Start(clientState: any)
 			end
 		end
 	end)
-
-	GunController.HitConfirmed:Connect(showHit)
 
 	local function rescale()
 		ui.classBox.Fit.Scale = math.clamp(math.min(gui.AbsoluteSize.X / 1320, gui.AbsoluteSize.Y / 840), 0.4, 1.25)

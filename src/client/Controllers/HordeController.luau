@@ -9,6 +9,7 @@
 	Everything here is local. Nothing it does can hurt or save an enemy.
 ]]
 
+local ContentProvider = game:GetService("ContentProvider")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -20,8 +21,10 @@ local Config = ReplicatedStorage:WaitForChild("Config")
 local EnemyAnimation = require(Modules.EnemyAnimation)
 local ElementConfig = require(Config.ElementConfig)
 local EnemyConfig = require(Config.EnemyConfig)
+local KillConfig = require(Config.KillConfig)
 local EnemyNet = require(Modules.EnemyNet)
 local GunMeshes = require(Modules.GunMeshes)
+local Quality = require(Modules.Quality)
 local Remotes = require(Modules.Remotes)
 local VFX = require(Modules.VFX)
 local WaveConfig = require(Config.WaveConfig)
@@ -30,6 +33,7 @@ local Animation = require(script.Parent.EnemyAnimationController)
 local Boss = require(script.Parent.BossController)
 local Circles = require(script.Parent.CircleController)
 local Goo = require(script.Parent.GooController)
+local Shards = require(script.Parent.ShardController)
 local Skulls = require(script.Parent.SkullController)
 
 local HordeController = {}
@@ -38,12 +42,11 @@ local INTERVAL = 1 / EnemyNet.Rate
 local CORPSE_SECONDS = 0.7
 -- For enemies with a death of their own: how long they lie there, then sink.
 local LIE_SECONDS, SINK_SECONDS = 0.7, 0.5
--- Past this many bodies on the ground, the oldest are cleared early.
-local MAX_CORPSES = 24
 -- Deaths further off than this are not animated.
 local DEATH_DISTANCE = 200
 local SHOT_COLOR = Color3.fromRGB(255, 84, 28)
 local STORAGE = CFrame.new(0, -400, 0)
+local STOCK_TIME = 0.002 -- seconds of a frame that may go on building bodies ahead of time
 
 type Body = {
 	Model: Model,
@@ -57,6 +60,7 @@ type Body = {
 	At: number, -- when To arrived
 	Position: Vector3,
 	Fling: Vector3?, -- set once dead
+	Thrown: Vector3?, -- set once dead if it plays its own death: where the blow sends it
 	Lying: number?, -- set once dead if it plays its own death: seconds until gone
 	BurstAt: number?, -- seconds after death at which it still has to burst
 	Shape: string, -- which body: its kind, or that and the number of a later stage
@@ -74,6 +78,8 @@ type Body = {
 	Steady: number,
 	Fire: ParticleEmitter?, Frost: ParticleEmitter?, -- made the first time it burns or freezes
 	Aura: ParticleEmitter?, Glow: Highlight?, -- made the first time it is an elite
+	Shades: { BasePart }, -- the pieces that cast a shadow
+	Shaded: boolean, -- and whether they do just now
 }
 
 local BLUE = Color3.fromRGB(90, 190, 255)
@@ -110,8 +116,16 @@ local function makeBody(kind: string, shape: string): Body?
 	end
 	local model = template:Clone() :: Model
 	local root = model.PrimaryPart :: BasePart
+	local shades: { BasePart } = {}
+	for _, part in ipairs(model:GetDescendants()) do
+		if part:IsA("BasePart") and part.CastShadow then
+			table.insert(shades, part)
+		end
+	end
 	return {
 		Model = model,
+		Shades = shades,
+		Shaded = true,
 		Root = root,
 		Hitbox = model:FindFirstChild("Hitbox") :: BasePart,
 		Rigged = Animation.Rig(model),
@@ -132,6 +146,18 @@ end
 local function takeBody(kind: string, shape: string): Body?
 	local pool = spare[shape]
 	return if pool and #pool > 0 then table.remove(pool) else makeBody(kind, shape)
+end
+
+--[[ A shadow far off is paid for and hardly seen. ]]
+local function shade(body: Body, distance: number)
+	-- A little further to lose it than to gain it, so it does not flicker at the edge.
+	local shaded = distance < Quality.Now.Shadows + (if body.Shaded then 8 else 0) and Quality.Now.Shadows > 0
+	if shaded ~= body.Shaded then
+		body.Shaded = shaded
+		for _, part in ipairs(body.Shades) do
+			part.CastShadow = shaded
+		end
+	end
 end
 
 --[[ Puts one away for the next of its shape. ]]
@@ -155,6 +181,7 @@ local function spawn(id: number, typeNumber: number, position: Vector3)
 	body.FromYaw, body.ToYaw = 0, 0
 	body.At = os.clock()
 	body.Fling = nil
+	body.Thrown = nil
 	body.Lying = nil
 	body.BurstAt = nil
 	body.Leaping = false
@@ -322,6 +349,23 @@ local function groundUnder(position: Vector3): number?
 	return if hit then hit.Position.Y else nil
 end
 
+--[[ How far the blow that killed something throws it: less if it is big, and not through a
+     wall or off a ledge. ]]
+local function thrownBy(body: Body, way: Vector3): Vector3
+	local far = KillConfig.Thrown / math.max(body.Hitbox.Size.Y / 5, 1)
+	local chest = body.Position + Vector3.new(0, 2.5, 0)
+	local ground = groundUnder(body.Position + way * far) -- which also sets up belowParams
+	local wall = Workspace:Raycast(chest, way * (far + 1.5), belowParams)
+	if wall then
+		far = math.max((wall.Position - chest).Magnitude - 1.5, 0)
+		ground = body.Position.Y
+	end
+	if not ground or math.abs(ground - body.Position.Y) > 3 then
+		return Vector3.zero
+	end
+	return way * far + Vector3.new(0, ground - body.Position.Y, 0)
+end
+
 local function kickDust(body: Body, amount: number)
 	local dust = body.Dust
 	if not dust then
@@ -395,12 +439,22 @@ local function leap(body: Body, phase: number, seconds: number)
 	end
 end
 
+--[[ Turns one white for a moment. ]]
+local function light(body: Body, seconds: number)
+	local highlight = flashes[nextFlash]
+	nextFlash = nextFlash % #flashes + 1
+	highlight.Adornee = body.Model
+	highlight.Enabled = true
+	highlight:SetAttribute("Until", os.clock() + seconds)
+end
+
 local function die(id: number)
 	local body = bodies[id]
 	if not body then
 		return
 	end
 	bodies[id] = nil
+	local elite = body.Glow ~= nil and body.Glow.Enabled
 	showStatus(body, 0)
 	if body.Boss then
 		Boss.SetAngry(body.Hitbox, false)
@@ -421,11 +475,22 @@ local function die(id: number)
 	away = Vector3.new(away.X, 0, away.Z)
 	body.DiedAt = os.clock()
 	table.insert(corpses, body)
+
+	-- The same for all of them, whatever they do after it. See KillConfig.
+	local way = if away.Magnitude > 1 then away.Unit else Vector3.zAxis
+	local air = body.Leaping or body.Rigged.Set.Flies
+	if air then
+		body.Ground = groundUnder(body.Position)
+	end
+	local config = EnemyConfig.Get(body.Kind)
+	if config and away.Magnitude < KillConfig.Far then
+		light(body, KillConfig.Lit)
+		local tall = body.Hitbox.Size.Y
+		Shards.Burst(body.Position + Vector3.new(0, tall * 0.55, 0), body.Ground or body.Position.Y, way, math.clamp(tall / 5, 0.8, 2.6),
+			elite or body.Boss ~= nil or body.Rigged.Set.Heavy == true, config.Appearance.BodyColor, config.Appearance.AccentColor)
+	end
 	if (body.Boss or away.Magnitude < DEATH_DISTANCE) and Animation.Die(body.Rigged) then
 		body.FallAfter = body.Rigged.Set.FallAfter or 0
-		if body.Leaping or body.Rigged.Set.Flies then
-			body.Ground = groundUnder(body.Position)
-		end
 		body.Lying = (body.Rigged.Set.DeathDuration or 1) + LIE_SECONDS + SINK_SECONDS
 		local burst = body.Rigged.Set.BurstPhase
 		body.BurstAt = if burst then burst * (body.Rigged.Set.DeathDuration or 1) else nil
@@ -434,10 +499,13 @@ local function die(id: number)
 		-- Too big to spin on the spot.
 		if away.Magnitude > 1 and not body.Boss and not body.Rigged.Set.Heavy then
 			body.ToYaw = math.atan2(away.X, away.Z)
+			if not air and away.Magnitude < KillConfig.Near then
+				body.Thrown = thrownBy(body, way)
+			end
 		end
 		return
 	end
-	body.Fling = (if away.Magnitude > 1 then away.Unit else Vector3.zAxis) * (14 + math.random() * 12)
+	body.Fling = way * (14 + math.random() * 12)
 		+ Vector3.new(0, 20 + math.random() * 12, 0)
 	body.Spin = (math.random() - 0.5) * 8
 end
@@ -630,11 +698,7 @@ local function flash(body: Body)
 		end
 		body.Quiet = now + 0.22
 	end
-	local highlight = flashes[nextFlash]
-	nextFlash = nextFlash % #flashes + 1
-	highlight.Adornee = body.Model
-	highlight.Enabled = true
-	highlight:SetAttribute("Until", os.clock() + 0.07)
+	light(body, 0.07)
 end
 
 local function moved(id: number, x: number, y: number, z: number, yaw: number)
@@ -748,6 +812,7 @@ local function step(dt: number)
 		local turn = (body.ToYaw - body.FromYaw + math.pi) % (2 * math.pi) - math.pi
 		local yaw = body.FromYaw + turn * math.min(t, 1)
 		local distance = (body.Position - eye).Magnitude
+		shade(body, if body.Boss then distance * 0.5 else distance)
 		-- Far away, every other frame is plenty.
 		if distance < 130 or (body.Rigged.Slot + frame) % 2 == 0 then
 			body.Root.CFrame = CFrame.new(body.Position + Vector3.new(0, body.Lift, 0)) * CFrame.Angles(0, yaw, 0)
@@ -765,7 +830,7 @@ local function step(dt: number)
 		local body = corpses[i]
 		local age = now - body.DiedAt
 		local lying = body.Lying
-		if lying and #corpses - i >= MAX_CORPSES and not body.Boss then
+		if lying and #corpses - i >= Quality.Now.Corpses and not body.Boss then
 			age = lying + 1
 		end
 		if age > (lying or CORPSE_SECONDS) then
@@ -785,6 +850,11 @@ local function step(dt: number)
 			local yaw = body.FromYaw + turn * math.min(age / 0.12, 1)
 			local sink = math.max(0, age - (lying - SINK_SECONDS)) / SINK_SECONDS
 			local fallen = body.Position
+			local thrown = body.Thrown
+			if thrown then
+				local t = math.min(age / KillConfig.ThrownSeconds, 1)
+				fallen += thrown * (1 - (1 - t) ^ 3) + Vector3.new(0, math.sin(t * math.pi) * KillConfig.Hop, 0)
+			end
 			if body.Ground then
 				local falling = math.max(age - body.FallAfter, 0)
 				fallen = Vector3.new(fallen.X, math.max(math.min(body.Ground, fallen.Y), fallen.Y - 40 * falling * falling), fallen.Z)
@@ -962,6 +1032,50 @@ end
 
 local started = false
 
+--[[ The server has told us that we killed this one. Word of it to everyone is a little
+     slower, and it should fall as the kill is marked, not after. ]]
+function HordeController.Fell(id: number)
+	die(id)
+end
+
+--[[ Builds bodies ahead of time, a few each frame, and has their meshes fetched. ]]
+local function stock()
+	local store = ReplicatedStorage:WaitForChild("EnemyBodies", 60)
+	if not store then
+		return
+	end
+	for _, kind in ipairs(WaveConfig.Order) do
+		local template = store:FindFirstChild(kind)
+		local many = WaveConfig.Ready[kind]
+		if not template or not many then
+			continue
+		end
+		local whole = template:GetAttribute("Whole")
+		local tries = 0
+		while #template:GetDescendants() ~= whole and tries < 40 do
+			tries += 1
+			task.wait(0.25)
+		end
+		if #template:GetDescendants() ~= whole then
+			continue -- made when they are needed, as ever
+		end
+		task.spawn(function()
+			ContentProvider:PreloadAsync({ template })
+		end)
+		local began = os.clock()
+		for _ = 1, many do
+			local body = makeBody(kind, kind)
+			if body then
+				keepBody(body)
+			end
+			if os.clock() - began > STOCK_TIME then
+				task.wait()
+				began = os.clock()
+			end
+		end
+	end
+end
+
 function HordeController.Start()
 	if started then
 		return
@@ -1073,6 +1187,7 @@ function HordeController.Start()
 
 	RunService.RenderStepped:Connect(step)
 	;(Remotes.Get("EnemySync") :: RemoteEvent):FireServer()
+	task.spawn(stock)
 end
 
 return HordeController

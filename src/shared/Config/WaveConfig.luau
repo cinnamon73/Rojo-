@@ -46,6 +46,13 @@ WaveConfig.SiegePerExtraPlayer = 0.5
 -- The most alive at once. Later arrivals queue. These are the performance dials.
 WaveConfig.MaxAlive = 150
 WaveConfig.MaxAlivePerExtraPlayer = 20
+-- How many bodies of each kind every player's game builds while there is nothing to do, so
+-- it need not in the middle of a fight.
+WaveConfig.Ready = {
+	Goblin = 45, Slime = 14, Skeleton = 16, Wolf = 14, GoblinWarrior = 14, Boneling = 10, BoneWarlock = 4, Catapult = 1,
+} :: { [string]: number }
+-- How many of an enemy's pieces cast a shadow: its biggest. A boss's all do.
+WaveConfig.ShadowPieces = 4
 
 -- Every fifth wave is goblins only, a lot more of them, and a boss.
 WaveConfig.HordeEvery = 5

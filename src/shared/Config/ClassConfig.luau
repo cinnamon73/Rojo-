@@ -124,8 +124,17 @@ ClassConfig.Troupe = 7
 
 --[[ The Zealot's heat, 0 to 1: what a kill adds, how long it lasts without one, and how
      fast it goes after that. At 1 they are ablaze for Burn seconds, and a swing carries
-     Reach times as far. Combo is how long after a cleave the next swing is still the slam. ]]
-ClassConfig.Heat = { Kill = 0.06, Hold = 4, Drain = 0.08, Burn = 9, Reach = 1.35, Combo = 1.3 }
+     Reach times as far. Combo is how long after a cleave the next swing is still the slam.
+
+     Ablaze, each cleave throws a wave of fire ahead, each slam leaves the ground burning, and
+     catching fire is a blast round them. Damage is next to one swing, and the ground's is
+     for each bite. Long Reach widens all three. ]]
+ClassConfig.Heat = {
+	Kill = 0.04, Hold = 4, Drain = 0.08, Burn = 7, Reach = 1.2, Combo = 1.3,
+	Wave = { Range = 60, Speed = 105, Wide = 8, Damage = 0.5 },
+	Ignite = { Radius = 22, Damage = 1.5 },
+	Ground = { Radius = 8, Damage = 0.08 },
+}
 
 --[[ How warm the guns are, in seconds, after a shot `gap` seconds on from the last. ]]
 function ClassConfig.Warm(heat: number, gap: number): number
@@ -431,8 +440,8 @@ local classes: { [string]: Class } = {
 
 	Zealot = {
 		Id = "Zealot", Name = "Zealot", Gun = "SunAxe", Color = Color3.fromRGB(255, 150, 46), Pass = "Zealot",
-		Passive = "No guns. An axe that leaps at what you aim at. Kills heat you up: at full heat it reaches further and burns.",
-		Plays = { "An axe, and no guns. Aim at an enemy and swing to leap at it.", "Kills heat you up. At full heat you reach further and burn them." },
+		Passive = "No guns. An axe that leaps at what you aim at. Kills heat you up: at full heat you burst into flame, and swings throw waves of fire.",
+		Plays = { "An axe, and no guns. Aim at an enemy and swing to leap at it.", "Kills heat you up. At full heat, your swings throw waves of fire." },
 		Rules = { Guns = { "SunAxe" }, Powers = {}, MaxGuns = 1, NoLimit = true, Element = "Fire",
 			Hidden = { "Reload", "Magazine", "Pierce" }, Barred = { "Guns", "Magazines" } },
 		Apply = function(stats)

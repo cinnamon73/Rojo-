@@ -220,6 +220,41 @@ function ClassBody.Stand(class: string, at: CFrame, breath: number, size: number
 	return joints, if stand.Grip then grip * CFrame.new(-stand.Grip * size) else grip
 end
 
+-- A copy of a body that is moved by hand, with no avatar inside it.
+export type Figure = {
+	Model: Model, Skin: BasePart?, Bones: { [string]: Bone }, Pieces: { { Part: BasePart, Limb: string, Offset: CFrame } },
+}
+
+function ClassBody.Figure(body: Model, size: number): Figure
+	local copy = body:Clone()
+	copy:ScaleTo(size) -- the bones too, which changing Size would leave behind
+	local figure: Figure = { Model = copy, Skin = nil, Bones = {}, Pieces = {} }
+	for _, piece in ipairs(copy:GetChildren()) do
+		if piece:IsA("BasePart") then
+			if piece.Name == "Skin" then
+				figure.Skin, figure.Bones = piece, ClassBody.Bones(piece)
+			else
+				local offset = CFrame.new((piece:GetAttribute("Offset") :: Vector3) * size)
+				table.insert(figure.Pieces, { Part = piece, Limb = piece:GetAttribute("Limb") :: string, Offset = offset })
+			end
+		end
+	end
+	return figure
+end
+
+--[[ Where each joint goes with the hips at `hips` and every limb turned by `turns`. ]]
+function ClassBody.Lay(class: string, hips: CFrame, turns: { [string]: CFrame }): { [string]: CFrame }
+	local joints: { [string]: CFrame } = {}
+	local places: { [string]: Vector3 } = {}
+	for _, entry in ipairs(limbsOf(class)) do
+		local name, parent, place = entry[1] :: string, entry[2] :: string, entry[3] :: Vector3
+		local from = joints[parent]
+		joints[name] = (if from then from * CFrame.new(place - places[parent]) else hips) * (turns[name] or CFrame.identity)
+		places[name] = place
+	end
+	return joints
+end
+
 --[[ Bends a skin so each limb's joint is where `joints` says. ]]
 function ClassBody.Bend(skin: BasePart, bones: { [string]: Bone }, joints: { [string]: CFrame })
 	local from = skin.CFrame

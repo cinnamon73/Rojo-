@@ -18,6 +18,7 @@ local AssetConfig = {}
 --[[ Sound ids by logical name. ]]
 AssetConfig.Sounds = {
 	Ult = 97158416870072, -- every class's F, in one file from tools/ult_sounds.py: see UltConfig.Sounds
+	Hits = 132916796418667, -- hitting and killing, in one file from tools/hit_sounds.py: see KillConfig.Sounds
 	ButtonClick = 0,
 	ButtonHover = 0,
 
@@ -38,6 +39,10 @@ AssetConfig.Sounds = {
 --[[
 	Image ids. Chrome only.
 
+	Hud<Class> is everything on that class's fight screen, one sheet each from
+	tools/hud/sheets, uploaded under the group that owns the game. HudAtlas says what is
+	where on them. At 0 that class keeps the plain screen.
+
 	The gear panel artwork and per-slot icons were removed with the inventory
 	UI. The uploaded panel asset still exists in the CGS Student Development
 	group if it is ever wanted for a class select or shop screen — it is not
@@ -48,6 +53,14 @@ AssetConfig.Images = {
 	GemIcon = 0,
 	LuckIcon = 0,
 	PowerIcon = 0,
+
+	HudScout = 136909125907255,
+	HudSheriff = 97414954952037,
+	HudGunner = 89461352716145,
+	HudWarlock = 107719568045919,
+	HudBloodKnight = 107510097703922,
+	HudJester = 93541205543189,
+	HudZealot = 113448780588933,
 }
 
 --[[

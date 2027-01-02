@@ -13,11 +13,14 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local EnemyAnimation = require(ReplicatedStorage:WaitForChild("Modules").EnemyAnimation)
+local Quality = require(ReplicatedStorage:WaitForChild("Modules").Quality)
 
 local EnemyAnimationController = {}
 
 -- { distance, frames between poses }
 local DETAIL = { { 55, 1 }, { 100, 2 }, { 160, 4 }, { 220, 8 } }
+-- On a device that cannot keep up they count as further off, but none of them stop sooner.
+local SLOWEST = 12
 -- Above this speed the walk cycle plays; below it, idle.
 local WALK_THRESHOLD = 0.6
 local FLINCH_SECONDS = 0.42
@@ -112,11 +115,15 @@ end
 function EnemyAnimationController.Pose(rigged: Rigged, distance: number, dt: number)
 	rigged.Owed += dt
 	local every: number? = nil
+	local seen = distance * Quality.Now.Far
 	for _, level in ipairs(DETAIL) do
-		if distance <= level[1] then
+		if seen <= level[1] then
 			every = level[2]
 			break
 		end
+	end
+	if not every and distance <= DETAIL[#DETAIL][1] then
+		every = SLOWEST
 	end
 	if not every or (frame + rigged.Slot) % every ~= 0 then
 		return

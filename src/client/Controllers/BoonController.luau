@@ -24,6 +24,7 @@ local Remotes = require(Modules.Remotes)
 local RunPhase = require(Modules.RunPhase)
 local Theme = require(UIModules.Theme)
 local VFX = require(Modules.VFX)
+local Skin = require(UIModules.Skin)
 local Worn = require(UIModules.Worn)
 
 local CameraController = require(script.Parent.CameraController)
@@ -214,7 +215,7 @@ local function stepRows()
 			if row then
 				row.Frame.Visible = left > 0
 				if left > 0 then
-					row.Frame.Position = UDim2.new(0, 56, 1, -104 - PotionController.Room() - place * 62)
+					row.Frame.Position = UDim2.new(0, 56, 1, -Skin.Room() - PotionController.Room() - place * 62)
 					row.Fill.Size = UDim2.fromScale(math.clamp(left / boon.Seconds, 0, 1), 1)
 					place += 1
 					strongest = boon.Id

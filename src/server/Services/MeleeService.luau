@@ -7,8 +7,10 @@
 	slam: the client says which, and two slams running are not believed.
 
 	Every kill heats them up. At full heat they are ablaze until it has all burned away,
-	and kills do not feed it meanwhile: see Heat in ClassConfig. The player's Heat and Ablaze attributes say so to every
-	client, which draw it and reach further by themselves.
+	and kills do not feed it meanwhile: see Heat in ClassConfig. Catching fire is a blast.
+	Ablaze, a cleave sends a wave on ahead and a slam leaves the ground burning. The player's
+	Heat and Ablaze attributes say so to every client, which draw it and reach further by
+	themselves.
 
 	CombatService starts it and hands over how damage is dealt.
 ]]
@@ -23,6 +25,7 @@ local SunfallConfig = require(Config.SunfallConfig)
 local Modules = ReplicatedStorage:WaitForChild("Modules")
 local Logger = require(Modules.Logger)
 local Remotes = require(Modules.Remotes)
+local SunPath = require(Modules.SunPath)
 
 local EnemyService = require(script.Parent.EnemyService)
 local HurtService = require(script.Parent.HurtService)
@@ -36,6 +39,7 @@ local MeleeService = {}
 type Tools = {
 	Hurt: (player: Player, enemy: any, damage: number, crit: boolean, alone: boolean?) -> number,
 	Explode: (player: Player, position: Vector3, radius: number, damage: number, crit: boolean, element: string?) -> (),
+	Strike: (player: Player, enemy: any, damage: number, crit: boolean, element: string?) -> (),
 	Path: (look: string, points: { Vector3 }) -> (),
 	Say: (player: Player, word: string, element: string, position: Vector3) -> (),
 }
@@ -71,6 +75,25 @@ local function show(player: Player, memory: Memory)
 	player:SetAttribute("Ablaze", memory.Ablaze)
 end
 
+--[[ They catch fire: everything near them is hit and set alight. ]]
+local function ignite(player: Player)
+	local memory, stats = memories[player], LoadoutService.GetStats(player)
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local shot, element = LoadoutService.Numbers(player, 1)
+	-- On the way to the sun there is nobody near, and the landing is a blast of its own.
+	if not memory or not stats or not root or not shot or memory.UpAt or HurtService.IsDown(player) then
+		return
+	end
+	local config = ClassConfig.Heat.Ignite
+	local at, radius = root.Position, config.Radius * stats.Reach
+	local fx = Remotes.Get("FXEvent") :: RemoteEvent
+	fx:FireAllClients({ Kind = "Ignite", UserId = player.UserId, Pos = at, Radius = radius })
+	for _, enemy in ipairs(EnemyService.InRadius(at, radius)) do
+		tools.Strike(player, enemy, shot.Damage * config.Damage, false, element or "Fire")
+	end
+end
+
 local function warm(player: Player, memory: Memory, by: number)
 	if memory.Ablaze then
 		return -- it has to burn out first
@@ -79,6 +102,7 @@ local function warm(player: Player, memory: Memory, by: number)
 	memory.KillAt = os.clock()
 	if memory.Heat >= 1 then
 		memory.Ablaze = true
+		task.defer(ignite, player) -- once whatever killed that one is done
 	end
 	show(player, memory)
 end
@@ -123,9 +147,12 @@ export type Swing = {
 	Element: string?,
 	Hit: { any }, -- who a cleave reached
 	At: Vector3?, Radius: number, -- where a slam lands
+	Ablaze: boolean,
+	Look: Vector3?, -- where a cleave sends a wave, if they are ablaze
 }
 
---[[ What one swing does. `slam` is what the client says it was. ]]
+--[[ What one swing does. `slam` is what the client says it was. A slam comes with where it
+     landed, and a cleave with the way they looked. ]]
 function MeleeService.Swing(player: Player, root: BasePart, gun: GunConfig.Gun, shot: any, stats: any, element: string?, hits: any, ends: any, slam: any): Swing
 	local melee = gun.Melee :: GunConfig.Melee
 	local memory = memoryOf(player)
@@ -135,15 +162,23 @@ function MeleeService.Swing(player: Player, root: BasePart, gun: GunConfig.Gun, 
 	local reach = shot.Range * stats.Reach * (if memory.Ablaze then ClassConfig.Heat.Reach else 1)
 	local swing: Swing = {
 		Slam = memory.Slammed, Element = element or (if memory.Ablaze then "Fire" else nil),
-		Hit = {}, At = nil, Radius = melee.SlamRadius * stats.Reach * (if memory.Ablaze then ClassConfig.Heat.Reach else 1),
+		Ablaze = memory.Ablaze, Hit = {}, At = nil, Radius = melee.SlamRadius * stats.Reach * (if memory.Ablaze then ClassConfig.Heat.Reach else 1),
 	}
 	parry(player, origin, root.CFrame.LookVector, reach, shot.Damage)
 	if swing.Slam then
 		local at = ends[1]
 		if typeof(at) == "Vector3" and (at - origin).Magnitude <= reach + MARGIN then -- NaN is never less
 			swing.At = at
+			if memory.Ablaze then
+				local ground = ClassConfig.Heat.Ground
+				scorch(player, SunPath.Ground(at, SunPath.Solid()) or at, ground.Radius * stats.Reach, shot.Damage * ground.Damage)
+			end
 		end
 		return swing
+	end
+	local look = ends[1]
+	if memory.Ablaze and typeof(look) == "Vector3" and math.abs(look.Magnitude - 1) < 0.1 then
+		swing.Look = look
 	end
 	local seen = {}
 	for i = 1, math.min(#hits, MOST) do
@@ -157,6 +192,31 @@ function MeleeService.Swing(player: Player, root: BasePart, gun: GunConfig.Gun, 
 		end
 	end
 	return swing
+end
+
+--[[ The wave a cleave threw, running on. It hits everyone it passes once, and not who the
+     axe itself reached. ]]
+function MeleeService.Ride(player: Player, from: Vector3, swing: Swing, stats: any, damage: number, crit: boolean)
+	local config = ClassConfig.Heat.Wave
+	local wide = config.Wide * stats.Reach
+	local struck: { [any]: boolean } = {}
+	for _, enemy in ipairs(swing.Hit) do
+		struck[enemy] = true
+	end
+	task.spawn(function()
+		for _, place in ipairs(SunPath.Run(from, swing.Look :: Vector3, config.Range, SunPath.Solid())) do
+			task.wait(SunPath.Step / config.Speed)
+			if not player.Parent then
+				return
+			end
+			for _, enemy in ipairs(EnemyService.InRadius(place.At, wide)) do
+				if not struck[enemy] then
+					struck[enemy] = true
+					tools.Strike(player, enemy, damage * config.Damage, crit, swing.Element)
+				end
+			end
+		end
+	end)
 end
 
 local function tell(player: Player, stage: string, at: Vector3, radius: number?, seconds: number?)

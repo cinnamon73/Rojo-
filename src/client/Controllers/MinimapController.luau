@@ -21,6 +21,7 @@ local RunPhase = require(Modules.RunPhase)
 local UIModules = Modules:WaitForChild("UI")
 local BuildController = require(script.Parent.BuildController)
 local Create = require(UIModules.Create)
+local Skin = require(UIModules.Skin)
 local Theme = require(UIModules.Theme)
 local Worn = require(UIModules.Worn)
 local WaveConfig = require(ReplicatedStorage:WaitForChild("Config").WaveConfig)
@@ -53,6 +54,10 @@ local sheet: Frame -- slides under it; its children are placed in world studs
 local gate: Frame
 local lairMark: Frame
 local townMark: Frame
+local paper: Frame
+local rim: Frame
+local ring: ImageLabel? = nil
+local worn: string? = nil -- the class whose ring is round it
 local pools: { [string]: { Frame } } = {}
 local used: { [string]: number } = {}
 
@@ -103,7 +108,7 @@ local function build()
 		Name = "Minimap", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 1,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	}) :: ScreenGui
-	local paper = Worn.Sheet(gui)
+	paper = Worn.Sheet(gui)
 	-- A CanvasGroup, because only that clips what is inside it to a circle.
 	face = Create.new("CanvasGroup", {
 		Name = "Face", Size = UDim2.fromOffset(SIZE, SIZE), Position = PLACE, BorderSizePixel = 0,
@@ -128,10 +133,10 @@ local function build()
 	end
 	lairMark, townMark = round("Lair"), round("Town")
 
-	Create.new("Frame", {
+	rim = Create.new("Frame", {
 		Name = "Rim", Size = UDim2.fromOffset(SIZE, SIZE), Position = PLACE,
 		BackgroundTransparency = 1, ZIndex = 2, Parent = paper,
-	}, { Create.Corner(UDim.new(0.5, 0)), Create.Stroke(Theme.Worn.Metal, 2, 0) })
+	}, { Create.Corner(UDim.new(0.5, 0)), Create.Stroke(Theme.Worn.Metal, 2, 0) }) :: Frame
 
 	local playerGui = player:WaitForChild("PlayerGui")
 	local old = playerGui:FindFirstChild("Minimap")
@@ -140,6 +145,23 @@ local function build()
 	end
 	map = gui
 	gui.Parent = playerGui
+	MinimapController.Wear(worn)
+end
+
+--[[ Puts the ring of a class round the map, or the plain rim back. Its sheet must have loaded. ]]
+function MinimapController.Wear(class: string?)
+	worn = class
+	if not paper then
+		return -- build will
+	end
+	if ring then
+		ring:Destroy()
+		ring = nil
+	end
+	rim.Visible = class == nil
+	if class then
+		ring = Skin.Ring(class, paper, PLACE + UDim2.fromOffset(SIZE / 2, SIZE / 2), SIZE / 2)
+	end
 end
 
 local function dot(kind: string, at: Vector3, centre: Vector3, size: number, color: Color3)

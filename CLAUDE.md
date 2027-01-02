@@ -149,6 +149,7 @@ never saved.
 | Boons that fall from enemies | `BoonConfig`, `BoonService`, `BoonController` |
 | Scout, Sheriff, Gunner, Warlock, Blood Knight, Jester, Zealot; **every final player stat** | `ClassConfig` (`ClassConfig.Stats`, called by both sides). Each class's `Rules` say which guns and powers its cards can be, how many it carries, and whether its Marks and upgrades have a limit: ask `CanCarry`, `CanCast`, `MaxGuns`, `MaxMark` and `MaxOf`, never `GunConfig.MaxGuns` or `upgrade.Max`. What matching books give a Warlock is the `tiers` table |
 | What only one class does to enemies: overkill, ricochets, bounties, Barrage, Blizzard, Tempest, ice bursts | `PerkService`, from numbers in the stats; it never asks which class. `PerkController` draws the Wanted sign and the words beside F |
+| **Hitting and killing** | `KillConfig` has every number. `HitController` is the mark on the crosshair, the sound and the jolt, for whoever did it; `ShardController` is the shards and embers out of the body, for everyone; `HordeController.die` lights it up and throws it back. It is the same for every enemy on purpose: a new one needs nothing but its colours in `EnemyConfig`. The sounds come from `tools/hit_sounds.py` and are one upload, `AssetConfig.Sounds.Hits`; stock ones play until that is set |
 | The moment when F is used | `UltController`: the colour drains, your class's eyes cut across the screen in a band, the Jester is dealt their old guns as cards, and a hit of the class's own shakes the view. `UltFX` is what bursts out of someone, for everyone to see. Faces are in `UltConfig`. Every class sounds different: all of them are in one file from `tools/ult_sounds.py`, uploaded by hand under the group that owns the game (as .wav: the site refused the .ogg); its id is `AssetConfig.Sounds.Ult`. `UltConfig.Sounds` says which slice is whose, and which stock sounds stand in if it does not load. The Jester's cards have grins on them and never suits, numbers or bets: Roblox restricts gambling content |
 | Telling players what a class does | `ClassShowController`: who you are when you pick one and as a run begins, F's name, effect and time left while it runs, a glow round the screen, and flames on others using theirs (the `Using` attribute, set by `LoadoutService`). The words are `Plays`, `Ability.Short` and `Ability.During` in `ClassConfig`; the podium signs use them too |
 | A card for one class only | `Class` on it in `UpgradeConfig`. `Ceiling` is where it stops for the Scout, who has no other limit. Until it has a trinket of its own, name the one it borrows in `CharmConfig.Shared` |
@@ -169,6 +170,7 @@ never saved.
 | Running, air control, grapple | `MovementController`, with the rules in `MoveMath` |
 | Mouse lock, aiming, recoil, field of view | `CameraController`, and nothing else touches the camera |
 | Run HUD, level-up choices, end screen | `RunHudController`. Kept bare on purpose; its look is `UI/Worn` and `Theme.Worn` |
+| **Each class's own fight screen** | `Skin` builds and moves it, `HudConfig` has each class's lettering, bars and crosshair, `RunHudController.dress` puts it on. The pieces are 3D models: `tools/hud/sets.py` (Blender) pictures them, `pack.py` cuts them into one sheet per class in `tools/hud/sheets` and writes `HudAtlas`. The sheets are uploaded as images under the group; their ids are `AssetConfig.Images.Hud<Class>`. Without one, or if it will not load, that class has the plain screen (`Worn`). Few things on it, each richly made: do not add more. What stands above the health bar asks `Skin.Room` how high |
 | Everything you carry, while Tab is held | `BuildController`. New run info goes here before it goes on the HUD |
 | The charms on your guns, one per upgrade | `CharmConfig` for the places and sizes, `CharmRack` decides which gun, `ViewModelController` draws and swings them. Models: `tools/blender_trinkets.py`, in the guns' own materials, then `GunPublisher`. (Relics: `tools/blender_charms.py`.) A new upgrade needs a `T_<Id>` function there |
 | **Pacts** | `PactConfig` (what each gives and costs), offered by `LoadoutService`. `Apply` changes numbers through `ClassConfig.Stats`, so both sides agree; `Rules` change what cards do, read with `PactConfig.Rule`. It must never require `GunConfig`: that is a loop |
@@ -192,6 +194,7 @@ never saved.
 | The three staged bosses' bodies | Modelled by `tools/blender_bonelord.py`, `blender_alpha.py`, `blender_megaslime.py`, packed by `tools/pack_bosses.py` into `BossMeshData`, uploaded by `BossPublisher`: `require(game.ServerScriptService.BossPublisher:Clone()).Run()` in the command bar, game stopped |
 | The bodies of the classes | Realistic low poly with painted colours. `ClassBody` puts one over the hidden avatar (`LoadoutService.showGun` asks), `ClassBodyController` bends it, slides a Zealot's pupils so they watch you and beats a Blood Knight's heart, `LobbyController` stands them on the podiums. Modelled by `tools/blender_classes.py` (the newest three in `blender_new_classes.py`, which it runs) into `ClassMeshData` and `ClassBodyConfig`, uploaded by `ClassPublisher`: `require(game.ServerScriptService.ClassPublisher:Clone()).Run()` in the command bar, game stopped. Pass `--keep` the names of the bodies you did not change, or all of them must be uploaded again. Someone who bends in other places than the rest has a table in `LimbsOf` |
 | **The Zealot's axe** | `MeleeService` decides what a swing, a parry, heat and Sunfall do; `MeleeController` swings on your screen; `MovementController.Lunge` moves you. Sunfall is flown by `SunfallController` (through `MovementController.Carry`), drawn by `SunfallFX`, and its numbers and where one may land are in `SunfallConfig`; you go up and then fall where you look, which the client sends as `Steer` and `MeleeService` checks; `AxeMoves` is how the axe moves in your hands: Cleave, Slam, Backhand, Slam. The axe is a gun in `GunConfig` with a `Melee` table. Its mesh comes from `blender_new_classes.py` and goes up with `GunPublisher` |
+| **A Zealot on fire** (the passive) | Numbers are `ClassConfig.Heat`. Kills heat them up, which shows on the axe (`ViewModelController.heatAxe`); at full heat they are ablaze: a blast as it starts (`Ignite`), a wave off every cleave (`Wave`), burning ground under every slam (`Ground`). `MeleeService` decides what each hits, `AblazeFX` draws them, and both ask `SunPath` which way a wave runs, so they agree. `ClassShowController.drawBlaze` is the name and the glow round the screen. By the bot it is as strong as the plain version it replaced, and they are ablaze about a third of the time |
 | The Blood Knight's health for ammo, the Jester's changing gun, Last Laugh | `LoadoutService` (`bleed`, `conjure`, `curse`). Blood Rush is in `PerkService`. Numbers are in `ClassConfig`. **Never give the Jester anything a player bets, spins or draws for**: Roblox bans playable gambling and limits games that show it |
 | Classes that cost Robux | `Pass` on the class in `ClassConfig`, and the pass of that name in `MonetizationConfig`. The server refuses a class without it (`LoadoutService`), and so does `ShopService` for its training |
 | The Bone Warlock's raising and teleporting; his magic circles | `SpellBrain`; `CircleController` |
@@ -214,6 +217,10 @@ never saved.
   set `WalkSpeed` anywhere else; `MovementController` keeps it in step.
 - **`CharacterService` does not know what a run is.** It fires `CharacterReady`
   and `LoadoutService` listens. The other way round is a require cycle.
+- **The one time the view leaves your eyes is when you die.** `DeathController` lays down a copy of
+  your class's body (`Fallen` has the pose) and looks at it from above through
+  `CameraController.Watch`, which places the camera after Roblox's own has run. It is never
+  `Scriptable`. Being down is still first person.
 - **The game is first person only.** `CameraController` locks it. The gun you see is
   a local copy fixed to the camera; your real Tool is hidden from you and is what
   everyone else sees (the newest gun you took). Where each of the eight guns and
@@ -284,7 +291,15 @@ the ward's position, the enemy mix, the scaling and the crystals.
 - **The road's width is measured at start** with raycasts to both sides, so the
   horde fills the street. If the streets or the castle gate move, redo
   `WaveConfig.Routes` and `WardPosition`: they are coordinates, not references.
-- `WaveConfig.MaxAlive` is the performance dial.
+- `WaveConfig.MaxAlive` is the performance dial. So are `ShadowPieces` (how many pieces of an
+  enemy cast a shadow; a boss's all do) and `Ready` (how many bodies each player's game builds
+  before they are needed).
+- **`Quality` eases off what is drawn on a device that cannot keep up**, and puts it back: shadows,
+  distant posing, shards and corpses. Looks only, never numbers. Your own level is the
+  `Quality` attribute on your Player, 1 to 4.
+- **Effect pieces come from `PartPool`**, not `Instance.new`: `Take` one, move it, `Give` it back.
+  Do not `Destroy` or `Debris` one. `VFX` and `AblazeFX` use it; `UltFX` and `SunfallFX` are rare
+  enough not to.
 
 ## Articulated enemies
 

@@ -8,7 +8,10 @@
 	Jester    how many guns Last Laugh would bring back
 	Zealot    how hot they are
 
-	RunHudController writes Line next to F. The server's own count is in PerkService.
+	Scout     how many they have killed this run
+
+	RunHudController writes it by your health, or Line next to F while the class has no
+	screen of its own. The server's own count is in PerkService.
 ]]
 
 local Players = game:GetService("Players")
@@ -44,33 +47,56 @@ local function barrage(): number
 	return math.clamp((heat - idle * config.Drain) / config.Full, 0, 1)
 end
 
---[[ A few words for beside F, and whether they are good news right now. ]]
-function PerkController.Line(): (string, boolean)
+local function percent(share: number): string
+	return string.format("%d%%", math.floor(share * 100 + 0.5))
+end
+
+--[[ What this class keeps an eye on: a number, the words after it, whether that is good news
+     right now, and how full its gauge is, 0 to 1. ]]
+function PerkController.Reading(): (string, string, boolean, number)
 	if not client then
-		return "", false
+		return "", "", false, 0
 	end
 	local stats = client.Stats
 	if stats.Barrage > 0 then
 		local share = barrage()
-		return if share > 0.01 then string.format("Barrage %d%%", math.floor(share * 100 + 0.5)) else "", share >= 1
+		if share > 0.01 then
+			return percent(share), "Barrage", share >= 1, share
+		end
 	elseif stats.Bounty > 0 then
 		local count = client.Loadout.Bounties or 0
-		return if count > 0 then string.format("%d bount%s", count, if count == 1 then "y" else "ies") else "", wanted ~= nil
+		if count > 0 then
+			return tostring(count), if count == 1 then "bounty" else "bounties", wanted ~= nil, 0
+		end
+		return "", "", wanted ~= nil, 0
 	elseif stats.BloodCost > 0 then
 		local left = player:GetAttribute("RushLeft")
-		if not left then
-			return "", false
+		if left then
+			return if left > 0 then tostring(left) else "", if left > 0 then "more to live" else "You will live", left <= 0, 0
 		end
-		return if left > 0 then string.format("%d more to live", left) else "You will live", left <= 0
 	elseif ClassConfig.Rule(client.Loadout, "Cursed") then
 		local count = #(client.Loadout.Past or {})
-		return if count > 0 then string.format("%d gun%s waiting", count, if count == 1 then "" else "s") else "", count >= ClassConfig.Troupe
+		if count > 0 then
+			return tostring(count), if count == 1 then "gun waiting" else "guns waiting", count >= ClassConfig.Troupe, count / ClassConfig.Troupe
+		end
 	elseif player:GetAttribute("Ablaze") then
-		return "Ablaze", true
+		return "", "Ablaze", true, 1
 	elseif (player:GetAttribute("Heat") or 0) > 0 then
-		return string.format("Heat %d%%", math.floor(player:GetAttribute("Heat") * 100 + 0.5)), false
+		local heated = player:GetAttribute("Heat")
+		return percent(heated), "Heat", false, heated
+	elseif client.Loadout.Class == "Scout" then
+		local kills = player:GetAttribute("RunKills") or 0
+		if kills > 0 then
+			return tostring(kills), if kills == 1 then "kill" else "kills", false, 0
+		end
 	end
-	return "", false
+	return "", "", false, 0
+end
+
+--[[ The same in one line, for beside F. ]]
+function PerkController.Line(): (string, boolean)
+	local big, small, good = PerkController.Reading()
+	return if big ~= "" then big .. " " .. small else small, good
 end
 
 local function step()

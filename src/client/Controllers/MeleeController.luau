@@ -6,7 +6,9 @@
 	in turn: a cleave through everything in front, then a slam that lands like a blast. If
 	an enemy is near where you aim, the swing leaps at it, off the ground if it must. The
 	blow falls a moment after the click, where you are by then, and is sent like a shot.
-	MeleeService decides what it was worth.
+	MeleeService decides what it was worth. At full heat a cleave also throws a wave and a
+	slam sets the ground off: AblazeFX draws them, here at once and for everyone else when
+	they hear of it.
 ]]
 
 local Players = game:GetService("Players")
@@ -17,7 +19,10 @@ local Config = ReplicatedStorage:WaitForChild("Config")
 local ClassConfig = require(Config.ClassConfig)
 local ElementConfig = require(Config.ElementConfig)
 local GunConfig = require(Config.GunConfig)
-local VFX = require(ReplicatedStorage:WaitForChild("Modules").VFX)
+local Modules = ReplicatedStorage:WaitForChild("Modules")
+local AblazeFX = require(Modules.AblazeFX)
+local SunPath = require(Modules.SunPath)
+local VFX = require(Modules.VFX)
 
 local CameraController = require(script.Parent.CameraController)
 local DownController = require(script.Parent.DownController)
@@ -56,7 +61,7 @@ end
 
 --[[
 	One swing. `walls` is what stops a leap and a slam. `land` is called with the blow:
-	who it hit, where a slam came down, and whether it was one.
+	who it hit, where a slam came down or which way a cleave went, and whether it was a slam.
 ]]
 function MeleeController.Swing(slot: number, gun: GunConfig.Gun, shot: any, stats: any, element: string?, walls: RaycastParams, land: ({ any }, { Vector3 }, boolean) -> ())
 	local melee = gun.Melee :: GunConfig.Melee
@@ -118,6 +123,10 @@ function MeleeController.Swing(slot: number, gun: GunConfig.Gun, shot: any, stat
 			CameraController.Kick(-1.6)
 			CameraController.Shake(1.4)
 			ViewModelController.Bite(slot, SLAM_BITE)
+			if MeleeController.Ablaze() then
+				AblazeFX.Erupt(at :: Vector3, melee.SlamRadius * stats.Reach)
+				CameraController.Shake(0.9)
+			end
 			land({}, { at :: Vector3 }, true)
 		else
 			VFX.Slash(CFrame.lookAt(from - Vector3.new(0, 1.2, 0), from - Vector3.new(0, 1.2, 0) + look) * CFrame.Angles(0, 0, math.rad(if across then 192 else -12)), reach * 0.6, melee.Arc, color)
@@ -127,17 +136,33 @@ function MeleeController.Swing(slot: number, gun: GunConfig.Gun, shot: any, stat
 				ViewModelController.Bite(slot, BITE)
 				CameraController.Shake(0.5)
 			end
-			land(cut, {}, false)
+			if MeleeController.Ablaze() then
+				local wave = ClassConfig.Heat.Wave
+				AblazeFX.Wave(root.Position, SunPath.Run(root.Position, look, wave.Range, SunPath.Solid()), wave.Wide * stats.Reach, wave.Speed)
+				CameraController.Shake(0.7)
+			end
+			land(cut, { look }, false)
 		end
 	end)
 end
 
---[[ Flames on the axes of everyone else who is ablaze. Our own is on our own screen. ]]
+--[[ Flames on everyone else who is ablaze, and on their axes. Our own is on our own screen. ]]
 local function burn()
 	for _, other in ipairs(Players:GetPlayers()) do
 		local tool = other ~= player and other.Character and other.Character:FindFirstChildOfClass("Tool")
 		local handle = tool and tool:FindFirstChild("Handle")
 		local head = handle and handle:FindFirstChild("Muzzle")
+		local root = other ~= player and other.Character and other.Character:FindFirstChild("HumanoidRootPart")
+		if root then
+			local glow = root:FindFirstChild("AblazeGlow")
+			if other:GetAttribute("Ablaze") == true then
+				if not glow then
+					AblazeFX.Aflame(root :: BasePart)
+				end
+			elseif glow then
+				glow:Destroy()
+			end
+		end
 		if head then
 			local flames = head:FindFirstChild("Flames") :: ParticleEmitter?
 			local ablaze = other:GetAttribute("Ablaze") == true
@@ -163,14 +188,39 @@ function MeleeController.Start()
 	end)
 end
 
---[[ How someone else's swing looks. ]]
-function MeleeController.Seen(character: Model, slam: boolean, element: string?)
+--[[ Someone has caught fire, and it may be you. ]]
+function MeleeController.Ignite(payload: any)
+	local at, radius = payload.Pos, tonumber(payload.Radius) or ClassConfig.Heat.Ignite.Radius
+	if typeof(at) ~= "Vector3" then
+		return
+	end
+	local own = payload.UserId == player.UserId
+	if own then
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		at = if root then root.Position else at
+		CameraController.Kick(-2)
+		CameraController.Shake(2.4)
+	end
+	AblazeFX.Ignite(at, radius, own)
+end
+
+--[[ How someone else's swing looks. Ablaze, `ends` is where a slam landed, or where a wave
+     began and the way it went. ]]
+function MeleeController.Seen(character: Model, slam: boolean, element: string?, ends: any)
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if root then
 		local gun = GunConfig.Get("SunAxe") :: GunConfig.Gun
 		local kind = ElementConfig.Get(element)
 		VFX.Slash(root.CFrame * CFrame.Angles(0, 0, math.rad(if slam then 90 else -12)), gun.Range * 0.6, if slam then 130 else 150, if kind then kind.Color else gun.Color)
 		VFX.Sound("Swing", root, { if slam then 1.6 else 2.1, 0.7 })
+		local first, second = ends and ends[1], ends and ends[2]
+		if slam and first then
+			AblazeFX.Erupt(first, (gun.Melee :: GunConfig.Melee).SlamRadius)
+		elseif first and second then
+			local wave = ClassConfig.Heat.Wave
+			AblazeFX.Wave(first, SunPath.Run(first, second, wave.Range, SunPath.Solid()), wave.Wide, wave.Speed)
+		end
 	end
 end
 

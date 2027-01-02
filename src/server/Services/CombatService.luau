@@ -78,7 +78,8 @@ end
 
 -- Eight guns land a hundred hits a second. Numbers are added up per enemy and
 -- sent as one list, twenty times a second.
-type Tally = { Id: number, Pos: Vector3, Amount: number, Crit: boolean, Killed: boolean }
+-- Big is an elite, a boss, a hand of one or a machine. See KillConfig.
+type Tally = { Id: number, Pos: Vector3, Amount: number, Crit: boolean, Killed: boolean, Big: boolean? }
 local tallies: { [Player]: { [any]: Tally } } = {}
 
 local function dealt(player: Player, enemy: any, position: Vector3, amount: number, crit: boolean, killed: boolean)
@@ -95,6 +96,9 @@ local function dealt(player: Player, enemy: any, position: Vector3, amount: numb
 		tally.Killed = tally.Killed or killed
 	else
 		list[enemy] = { Id = enemy.Id, Pos = position, Amount = amount, Crit = crit, Killed = killed }
+	end
+	if killed and (enemy.Elite or enemy.Boss or enemy.Master or enemy.Machine) then
+		list[enemy].Big = true
 	end
 end
 
@@ -357,6 +361,12 @@ local function fireOne(player: Player, root: BasePart, slot: any, hits: any, end
 			for _, enemy in ipairs(EnemyService.InRadius(swing.At, swing.Radius)) do
 				EnemyService.Provoke(enemy, player)
 			end
+			if swing.Ablaze then
+				seen.Ends = { swing.At }
+			end
+		elseif swing.Look then
+			seen.Ends = { origin, swing.Look }
+			MeleeService.Ride(player, origin, swing, stats, shot.Damage * critScale, crit)
 		end
 		element = swing.Element
 		for _, enemy in ipairs(swing.Hit) do
@@ -494,6 +504,16 @@ function CombatService.Start()
 	local tools = {
 		Hurt = CombatService.Hurt,
 		Explode = CombatService.Explode,
+		Strike = function(player: Player, enemy: any, damage: number, crit: boolean, element: string?)
+			if EnemyService.CanHurt(enemy, player) then
+				CombatService.Hurt(player, enemy, damage, crit)
+				EnemyService.Provoke(enemy, player)
+				if EnemyService.KnockDown(enemy) then
+					QuestService.Count(player, "Leaps", 1)
+				end
+				ElementService.Apply(player, enemy, element, damage)
+			end
+		end,
 		Path = zap,
 		Say = function(player: Player, word: string, element: string, position: Vector3)
 			combo(word, element, position, player)

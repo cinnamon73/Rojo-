@@ -25,6 +25,7 @@ local RunPhase = require(Modules.RunPhase)
 local ShopConfig = require(ReplicatedStorage:WaitForChild("Config").ShopConfig)
 local Theme = require(UIModules.Theme)
 local VFX = require(Modules.VFX)
+local Skin = require(UIModules.Skin)
 local Worn = require(UIModules.Worn)
 
 local DownController = require(script.Parent.DownController)
@@ -339,12 +340,13 @@ local function stepShelf()
 	end
 	shown = fighting and any
 	shelf.Visible = shown
+	shelf.Position = UDim2.new(0, 52, 1, -Skin.Room() - SIZE)
 end
 
 local function buildShelf()
 	local gui = Create.new("ScreenGui", { Name = "Potions", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Parent = player:WaitForChild("PlayerGui") }) :: ScreenGui
 	local sheet = Worn.Sheet(gui)
-	shelf = Create.new("Frame", { Name = "Shelf", Size = UDim2.fromOffset(4 * (SIZE + GAP), SIZE), Position = UDim2.new(0, 52, 1, -104 - SIZE), BackgroundTransparency = 1, Visible = false, Parent = sheet }) :: Frame
+	shelf = Create.new("Frame", { Name = "Shelf", Size = UDim2.fromOffset(4 * (SIZE + GAP), SIZE), Position = UDim2.new(0, 52, 1, -Skin.Room() - SIZE), BackgroundTransparency = 1, Visible = false, Parent = sheet }) :: Frame
 	for index, id in ipairs(ShopConfig.Potions) do
 		local item = ShopConfig.Items[id]
 		local glow = Create.Stroke(item.Color:Lerp(Theme.Worn.Metal, 0.35), 2) :: UIStroke

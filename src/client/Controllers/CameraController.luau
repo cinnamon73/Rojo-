@@ -48,6 +48,10 @@ local dip, dipTo = 0, 0 -- studs the view has sunk under one, and still has to
 
 local free = false -- a window is open and wants the mouse
 
+-- While something else says where the view is: see Watch.
+local view: ((number) -> (CFrame, number))? = nil
+local before: Vector3? = nil -- the way you were looking when it began
+
 local align: AlignOrientation? = nil
 
 function CameraController.SetAiming(on: boolean)
@@ -109,6 +113,23 @@ function CameraController.Face(way: Vector3)
 	end
 end
 
+--[[ Takes the view out of your eyes: `where` is asked every frame, with the seconds since
+     the last, for a place and a field of view. Nil gives it back, looking the way you were.
+     The camera is still Roblox's own, and is put there after it has run. ]]
+function CameraController.Watch(where: ((number) -> (CFrame, number))?)
+	local camera = Workspace.CurrentCamera
+	if where and not view and camera then
+		before = camera.CFrame.LookVector
+	elseif not where and view then
+		height, sunk, dip, dipTo, leaning, leanTo, shaking, rush = nil, 0, 0, 0, 0, 0, 0, 0
+		if before then
+			CameraController.Face(before)
+		end
+		before = nil
+	end
+	view = where
+end
+
 local function setupCharacter(character: Model)
 	local root = character:WaitForChild("HumanoidRootPart", 10) :: BasePart?
 	local humanoid = character:WaitForChild("Humanoid", 10) :: Humanoid?
@@ -141,6 +162,16 @@ local function step(dt: number)
 	if UserInputService.MouseEnabled then
 		UserInputService.MouseBehavior = if free then Enum.MouseBehavior.Default else Enum.MouseBehavior.LockCenter
 		UserInputService.MouseIconEnabled = free
+	end
+
+	if view then
+		local at, wide = view(dt)
+		fov += (wide - fov) * (1 - math.exp(-5 * dt))
+		camera.FieldOfView = fov
+		camera.CFrame = at
+		camera.Focus = at * CFrame.new(0, 0, -8)
+		shaken = CFrame.identity
+		return
 	end
 
 	-- The shake comes off before the next one goes on, so it never turns you.

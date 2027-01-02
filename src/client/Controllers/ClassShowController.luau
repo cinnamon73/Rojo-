@@ -158,7 +158,36 @@ local function during(ability: ClassConfig.Ability): (string, boolean)
 	return ability.During or "", true
 end
 
+-- A Zealot at full heat: the name as they catch fire, and the edges for as long as it lasts.
+local BLAZE_SECONDS, BLAZE_GLOW = 1.7, 0.3
+local blazeAt: number? = nil
+
+local function drawBlaze(class: ClassConfig.Class?, now: number): boolean
+	if not class or class.Id ~= "Zealot" or player:GetAttribute("Ablaze") ~= true or BuildController.IsOpen() then
+		if player:GetAttribute("Ablaze") ~= true then
+			blazeAt = nil
+		end
+		return false
+	end
+	local began = blazeAt or now
+	blazeAt = began
+	local since, left = now - began, player:GetAttribute("Heat") or 0
+	running.Visible = since < BLAZE_SECONDS
+	runName.Text, runName.TextColor3 = "Ablaze", class.Color:Lerp(Color3.new(1, 1, 1), 0.25)
+	runSays.Text = "Your swings throw fire"
+	runFill.Size = UDim2.fromScale(left, 1)
+	runFill.BackgroundColor3 = LOOK.Gold
+	for _, edge in ipairs(edges) do
+		edge.BackgroundColor3 = class.Color
+	end
+	Worn.Glow(edges, math.min(BLAZE_GLOW * (1 + 0.15 * math.sin(now * 5)) + 0.7 * math.exp(-since * 4), 1) * math.min(left / 0.15, 1))
+	return true
+end
+
 local function drawRunning(class: ClassConfig.Class?, now: number)
+	if drawBlaze(class, now) then
+		return
+	end
 	local share = if class and class.Ability.Id ~= "Sunfall" then AbilityController.Active() else 0
 	running.Visible = share > 0 and not BuildController.IsOpen()
 	if not class or share <= 0 then

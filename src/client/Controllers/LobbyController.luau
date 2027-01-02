@@ -131,22 +131,14 @@ local function pose(stand: Stand): boolean
 	end
 	local feet = stand.Base
 	local middle = LobbyConfig.Court -- they look in at you
-	local figure: Figure = {
-		At = CFrame.lookAt(feet, Vector3.new(middle.X, feet.Y, middle.Z)), Skin = nil, Bones = {}, Pieces = {}, Gun = {},
-	}
-	local copy = body:Clone()
+	local made = ClassBody.Figure(body, stand.Size)
+	local copy = made.Model
 	copy.Name = stand.Class .. "Figure"
-	copy:ScaleTo(stand.Size) -- the bones too, which changing Size would leave behind
-	for _, piece in ipairs(copy:GetChildren()) do
-		if piece:IsA("BasePart") then
-			local offset = CFrame.new((piece:GetAttribute("Offset") :: Vector3) * stand.Size)
-			if piece.Name == "Skin" then
-				figure.Skin, figure.Bones = piece, ClassBody.Bones(piece)
-				piece.CFrame = figure.At * offset
-			else
-				table.insert(figure.Pieces, { Part = piece, Limb = piece:GetAttribute("Limb") :: string, Offset = offset })
-			end
-		end
+	local figure: Figure = {
+		At = CFrame.lookAt(feet, Vector3.new(middle.X, feet.Y, middle.Z)), Skin = made.Skin, Bones = made.Bones, Pieces = made.Pieces, Gun = {},
+	}
+	if made.Skin then
+		made.Skin.CFrame = figure.At * CFrame.new((made.Skin:GetAttribute("Offset") :: Vector3) * stand.Size)
 	end
 	copy.Parent = folder
 	for _, piece in ipairs(GunMeshes.Copy(hold.Gun, hold.GunSize * stand.Size, CFrame.identity)) do

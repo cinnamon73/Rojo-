@@ -107,7 +107,7 @@ type Gun = {
 	Id: string, Element: string?, Mount: Mount, Scale: number, Real: boolean, Pieces: { Piece },
 	Pivots: { [string]: Vector3 }, Muzzle: Vector3, Flash: BasePart,
 	DrawnAt: number, FiredAt: number, FireLength: number, Reload: number?,
-	Axe: { Left: number, Flames: ParticleEmitter }?, Swing: string, Held: number, -- Left is how far down the handle the left hand is
+	Axe: { Left: number, Flames: ParticleEmitter, Light: PointLight, Heat: number }?, Swing: string, Held: number, -- Left is how far down the handle the left hand is
 	Base: CFrame, Label: Vector3, At: Vector3,
 }
 type Power = {
@@ -283,7 +283,10 @@ local function buildGun(want: Wanted, slot: number, rows: number, drawnAt: numbe
 	local axe = nil
 	if melee then
 		flash.Transparency, flash.Size = 1, Vector3.one * 0.3
-		axe = { Left = info.LeftGrip.Y - GunModels.HOLD.Y, Flames = VFX.Flames(flash, 0.3) }
+		local light = Instance.new("PointLight")
+		light.Color, light.Brightness = Color3.fromRGB(255, 176, 72), 0
+		light.Parent = flash
+		axe = { Left = info.LeftGrip.Y - GunModels.HOLD.Y, Flames = VFX.Flames(flash, 0.3), Light = light, Heat = 0 }
 	end
 
 	return {
@@ -636,6 +639,30 @@ local function poseCharms(gun: Gun, eye: CFrame, alive: boolean)
 	end
 end
 
+-- What the axe gives off: smouldering from a little heat on, and roaring when ablaze.
+local SMOULDER, ROAR = 0.15, 2
+
+--[[ The Zealot's heat, on the axe itself. It flares with every kill that adds to it. ]]
+local function heatAxe(axe: any, alive: boolean)
+	local heat = if player:GetAttribute("Ablaze") == true then ROAR else player:GetAttribute("Heat") or 0
+	axe.Flames.Enabled = alive and heat >= SMOULDER
+	axe.Light.Enabled = alive and heat > 0
+	if heat == axe.Heat then
+		return
+	end
+	local flare = heat > axe.Heat and alive
+	axe.Heat = heat
+	local size = if heat == ROAR then 0.5 else 0.1 + 0.2 * heat
+	axe.Flames.Size = NumberSequence.new(size, 0)
+	axe.Flames.Speed = NumberRange.new(size * 2, size * 4)
+	axe.Flames.Rate = if heat == ROAR then 80 else 12 + 30 * heat
+	axe.Light.Range = if heat == ROAR then 26 else 8 + 10 * heat
+	axe.Light.Brightness = if heat == ROAR then 4 else 2.2 * heat
+	if flare then
+		axe.Flames:Emit(if heat == ROAR then 24 else 5)
+	end
+end
+
 local function poseGun(gun: Gun, eye: CFrame, drift: Vector3, spread: number, hooked: boolean, alive: boolean, dt: number)
 	local moves = GunMoves.Get(gun.Id)
 	local mount = gun.Mount
@@ -677,7 +704,7 @@ local function poseGun(gun: Gun, eye: CFrame, drift: Vector3, spread: number, ho
 		whole = CFrame.identity
 		groups.HandRight = AxeMoves.Hand(at, ELBOWS.HandRight, 0, gun.Scale)
 		groups.HandLeft = AxeMoves.Hand(at, ELBOWS.HandLeft, axe.Left, gun.Scale)
-		axe.Flames.Enabled = alive and player:GetAttribute("Ablaze") == true
+		heatAxe(axe, alive)
 	end
 	gun.Base = eye * at * whole
 	-- Steady: written on the mount, not on the kicking gun.

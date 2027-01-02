@@ -47,7 +47,8 @@ local random = Random.new()
 
 local GunController = {}
 
---[[ Fires (killed: boolean) when one of our shots is confirmed. ]]
+--[[ Fires (what: string, kills: number) when we are known to have hit something: the best of
+     it, from KillConfig.Marks, and how many died. ]]
 GunController.HitConfirmed = Signal.new()
 
 type Gun = {
@@ -243,13 +244,13 @@ local function shoot(slot: number, gun: Gun, shot: any, aim: CFrame)
 			table.insert(hits, hit)
 			-- A haunted skull breaks here and now, and ticks like a kill.
 			if SkullController.Strike(hit.Id) then
-				GunController.HitConfirmed:Fire(true)
+				GunController.HitConfirmed:Fire("Kill", 1)
 			end
 		end
 		if wall then
 			local target, down = RangeController.Strike(wall, finish, shot.Damage)
 			if target then
-				GunController.HitConfirmed:Fire(down)
+				GunController.HitConfirmed:Fire(if down then "Kill" else "Hit", if down then 1 else 0)
 			end
 		end
 		-- Starting a little way out, or the streak fills the screen.
@@ -297,7 +298,7 @@ local function swing(slot: number, gun: Gun, shot: any)
 		if wall then
 			local target, down = RangeController.Strike(wall.Instance, wall.Position, shot.Damage)
 			if target then
-				GunController.HitConfirmed:Fire(down)
+				GunController.HitConfirmed:Fire(if down then "Kill" else "Hit", if down then 1 else 0)
 			end
 		end
 	end)
@@ -489,17 +490,21 @@ function GunController.Start(clientState: any)
 		elseif payload.Kind ~= "Damage" then
 			return
 		end
-		local killed = false
+		local what, kills = "Hit", 0
 		local settings = (client.Profile and client.Profile.Settings) or {}
 		for _, hit in ipairs(payload.Hits) do
 			if settings.DamageNumbers ~= false then
 				DamageNumbers.Show(hit.Id, hit.Pos, hit.Amount, hit.Crit, hit.Killed)
 			end
 			if hit.Killed then
-				killed = true
+				HordeController.Fell(hit.Id)
+				kills += 1
+				what = if hit.Big or what == "Big" then "Big" else "Kill"
+			elseif hit.Crit and kills == 0 then
+				what = "Crit"
 			end
 		end
-		GunController.HitConfirmed:Fire(killed)
+		GunController.HitConfirmed:Fire(what, kills)
 	end)
 
 	RunService.RenderStepped:Connect(step)

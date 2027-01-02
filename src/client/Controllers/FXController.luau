@@ -64,7 +64,7 @@ handlers.Shots = function(payload)
 	for _, shot in ipairs(payload.Shots) do
 		local gun = GunConfig.Get(shot.Gun)
 		if gun and gun.Melee then
-			MeleeController.Seen(character, shot.Swing == 2, shot.Element)
+			MeleeController.Seen(character, shot.Swing == 2, shot.Element, shot.Ends)
 		elseif gun then
 			-- Out of the gun that fired, wherever they carry it.
 			local barrel = RigController.Fire(payload.UserId, shot.Gun) or from
@@ -129,6 +129,7 @@ handlers.Strike = function(payload)
 end
 
 handlers.Sunfall = SunfallController.Seen
+handlers.Ignite = MeleeController.Ignite
 
 handlers.Scorch = function(payload)
 	if typeof(payload.Pos) == "Vector3" then

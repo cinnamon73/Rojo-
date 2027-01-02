@@ -8,12 +8,12 @@
 ]]
 
 local Debris = game:GetService("Debris")
-local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local SunfallConfig = require(script.Parent.Parent.Config.SunfallConfig)
+local SunPath = require(script.Parent.SunPath)
 local VFX = require(script.Parent.VFX)
 
 local SunfallFX = {}
@@ -42,24 +42,8 @@ local function tween(item: Instance, seconds: number, style: Enum.EasingStyle, g
 	TweenService:Create(item, TweenInfo.new(seconds, style, Enum.EasingDirection.Out), goal):Play()
 end
 
---[[ What a look from the sky should go through: people, enemies, leaves. ]]
-function SunfallFX.Solid(): RaycastParams
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.RespectCanCollide = true
-	local exclude: { Instance } = {}
-	for _, other in ipairs(Players:GetPlayers()) do
-		if other.Character then
-			table.insert(exclude, other.Character)
-		end
-	end
-	local horde = Workspace:FindFirstChild("Horde")
-	if horde then
-		table.insert(exclude, horde)
-	end
-	params.FilterDescendantsInstances = exclude
-	return params
-end
+-- What a look from the sky should go through is what the fire does.
+SunfallFX.Solid = SunPath.Solid
 
 --[[ A column of light, standing on a point, that narrows to nothing. ]]
 function SunfallFX.Pillar(at: Vector3, width: number, height: number, seconds: number)
