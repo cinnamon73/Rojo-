@@ -84,7 +84,7 @@ UpgradeConfig.PowerCardChance = 0.2
 UpgradeConfig.NewGunShare = 0.65
 -- How often a kill heals someone with Bloodthirst. Every kill made them impossible to
 -- put down: a wave is a hundred kills.
-UpgradeConfig.HealChance = 0.1
+UpgradeConfig.HealChance = 0.15
 
 function UpgradeConfig.BaseStats(): Stats
 	return {
@@ -143,7 +143,7 @@ local list: { Upgrade } = {
 		Apply = function(s, n) s.ExplodeChance += 12 * n end },
 	{ Id = "Health", Name = "Plate Armour", Blurb = "+30 max health", Max = 6, Weight = 7, Color = BODY,
 		Apply = function(s, n) s.MaxHealth += 30 * n end },
-	{ Id = "HealOnKill", Name = "Bloodthirst", Blurb = "10% chance to heal 10 on a kill", Max = 4, Weight = 6, Color = BODY,
+	{ Id = "HealOnKill", Name = "Bloodthirst", Blurb = "15% chance to heal 10 on a kill", Max = 4, Weight = 6, Color = BODY,
 		Apply = function(s, n) s.HealOnKill += 10 * n end },
 	{ Id = "Magnet", Name = "Lodestone", Blurb = "+50% crystal pickup range", Max = 4, Ceiling = 4, Weight = 6, Color = BODY,
 		Apply = function(s, n) s.PickupRange += 0.5 * n end },
@@ -177,8 +177,8 @@ local list: { Upgrade } = {
 	{ Id = "Hex", Name = "Hex", Blurb = "Enemies struck by a dart take 12% more damage from you", Max = 5, Weight = 10, Color = ARCANE, Needs = "Arcane",
 		Apply = function(s, n) s.Hex += 0.12 * n end },
 	-- One class each.
-	{ Id = "Headhunter", Name = "Headhunter", Blurb = "+1% damage for every 50 kills you make this run", Max = 5, Weight = 9, Color = SNIPER, Class = "Scout",
-		Apply = function(s, n) s.Headhunter += 0.0002 * n end },
+	{ Id = "Headhunter", Name = "Headhunter", Blurb = "+1% damage for every 40 kills you make this run", Max = 5, Weight = 9, Color = SNIPER, Class = "Scout",
+		Apply = function(s, n) s.Headhunter += 0.00025 * n end },
 	{ Id = "LongShot", Name = "Long Shot", Blurb = "+15% damage for every 50 studs to the target", Max = 5, Weight = 9, Color = SNIPER, Class = "Scout",
 		Apply = function(s, n) s.LongShot += 0.15 * n end },
 	{ Id = "Ricochet", Name = "Ricochet", Blurb = "Bullets bounce on to 1 more enemy", Max = 5, Weight = 9, Color = SNIPER, Class = "Scout",
@@ -196,12 +196,12 @@ local list: { Upgrade } = {
 	{ Id = "Armour", Name = "Iron Hide", Blurb = "A full Barrage stops 8% more of every blow", Max = 4, Weight = 7, Color = HEAVY, Class = "Gunner",
 		Apply = function(s, n) s.Armour += 0.08 * n end },
 	-- These two are counted in ClassConfig, which knows the books.
-	{ Id = "Devotion", Name = "Devotion", Blurb = "+6% damage for each book of the element you have most of", Max = 5, Weight = 8, Color = ARCANE, Class = "Warlock",
+	{ Id = "Devotion", Name = "Devotion", Blurb = "+5% damage for each book of the element you have most of", Max = 5, Weight = 8, Color = ARCANE, Class = "Warlock",
 		Apply = function() end },
-	{ Id = "Confluence", Name = "Confluence", Blurb = "+6% damage for each different element among your books", Max = 5, Weight = 8, Color = ARCANE, Class = "Warlock",
+	{ Id = "Confluence", Name = "Confluence", Blurb = "+5% damage for each different element among your books", Max = 5, Weight = 8, Color = ARCANE, Class = "Warlock",
 		Apply = function() end },
-	{ Id = "Feast", Name = "Feast", Blurb = "Every kill gives you 1 more health", Max = 4, Weight = 9, Color = BLOOD, Class = "BloodKnight",
-		Apply = function(s, n) s.Drink += n end },
+	{ Id = "Feast", Name = "Feast", Blurb = "Every kill gives you 1.5 more health", Max = 4, Weight = 9, Color = BLOOD, Class = "BloodKnight",
+		Apply = function(s, n) s.Drink += 1.5 * n end },
 	{ Id = "LastBreath", Name = "Last Breath", Blurb = "Up to 25% more damage, the closer you are to death", Max = 5, Weight = 9, Color = BLOOD, Class = "BloodKnight",
 		Apply = function(s, n) s.Wrath += 0.25 * n end },
 	{ Id = "ThickBlood", Name = "Thick Blood", Blurb = "Shots cost 12% less health", Max = 4, Weight = 7, Color = BLOOD, Class = "BloodKnight",

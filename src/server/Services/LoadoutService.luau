@@ -38,6 +38,7 @@ local DataService = require(script.Parent.DataService)
 local HurtService = require(script.Parent.HurtService)
 local NetGuard = require(script.Parent.NetGuard)
 local PassService = require(script.Parent.PassService)
+local QuestService = require(script.Parent.QuestService)
 
 local log = Logger.new("LoadoutService")
 local random = Random.new()
@@ -1045,6 +1046,7 @@ function LoadoutService.AddExperience(amount: number)
 	if gained > 0 then
 		for player in pairs(states) do
 			LoadoutService.GrantPicks(player, gained)
+			QuestService.Count(player, "Levels", gained)
 		end
 	end
 end

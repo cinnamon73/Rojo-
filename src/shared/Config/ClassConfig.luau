@@ -79,25 +79,29 @@ ClassConfig.ChooseSeconds = 40
 
 -- Scout: how much harder a shot from the air hits.
 local SKYFALL = 0.5
+-- And what makes up for having the one gun while others have several.
+local LONE_DAMAGE, LONE_RATE = 0.35, 0.3
 -- Sheriff: fire rate for every pistol carried, and damage for every bounty.
-local RATE_PER_PISTOL = 0.15
+local RATE_PER_PISTOL = 0.08
 local PER_BOUNTY = 0.01
 -- Gunner: a full Barrage.
-local BARRAGE = 0.5
+local BARRAGE = 0.8
 local ARMOUR = 0.25
 -- Warlock: damage for every spell book and every power, and for each of Devotion and
 -- Confluence.
-local DAMAGE_PER_SPELL = 0.1
-local DAMAGE_PER_KIN = 0.06
+local DAMAGE_PER_SPELL = 0.07
+local DAMAGE_PER_KIN = 0.05
 -- Blood Knight: health for a magazine's worth of shots, health back for a kill, and damage
 -- at death's door.
-local BLOOD_COST = 16
-local DRINK = 2.5
-local WRATH = 0.8
+local BLOOD_COST = 12
+local DRINK = 4.5
+local WRATH = 0.9
 -- Jester: how often, in a hundred, the next gun is an evolved one.
-local CROOKED = 18
+local CROOKED = 25
 -- And how much harder they hit for each gun waiting for Last Laugh.
-local ENCORE = 0.08
+local ENCORE = 0.17
+-- And what makes up for having the one gun.
+local CURSED_RATE = 0.2
 -- Zealot: what a swing stops of a blow.
 local GUARD = 0.35
 
@@ -110,7 +114,7 @@ ClassConfig.Barrage = { Full = 8, Grace = 1.7, Drain = 2.5 }
 
 --[[ Blood Rush: how many kills it takes to live through it, by the wave. ]]
 ClassConfig.RushKills = function(wave: number): number
-	return math.min(5 + wave // 2, 18)
+	return math.min(3 + wave // 3, 11)
 end
 -- And the share of their health they are left with.
 ClassConfig.RushHealth = 0.5
@@ -121,7 +125,7 @@ ClassConfig.Troupe = 7
 --[[ The Zealot's heat, 0 to 1: what a kill adds, how long it lasts without one, and how
      fast it goes after that. At 1 they are ablaze for Burn seconds, and a swing carries
      Reach times as far. Combo is how long after a cleave the next swing is still the slam. ]]
-ClassConfig.Heat = { Kill = 0.035, Hold = 4, Drain = 0.08, Burn = 9, Reach = 1.35, Combo = 1.3 }
+ClassConfig.Heat = { Kill = 0.06, Hold = 4, Drain = 0.08, Burn = 9, Reach = 1.35, Combo = 1.3 }
 
 --[[ How warm the guns are, in seconds, after a shot `gap` seconds on from the last. ]]
 function ClassConfig.Warm(heat: number, gap: number): number
@@ -175,8 +179,8 @@ local tiers: { [string]: { Tier } } = {
 		{ Count = 4, Says = "Swarm: darts split when they hit", Apply = function(s) s.Swarm = 0.35 end },
 	},
 }
-local PRISM = 0.45
-local PRISM_SAYS = "Prismatic: 45% more damage for each extra element on an enemy"
+local PRISM = 0.4
+local PRISM_SAYS = "Prismatic: 40% more damage for each extra element on an enemy"
 ClassConfig.Elements = { "Fire", "Frost", "Shock", "Arcane" }
 
 function ClassConfig.ElementOf(owned: any): string
@@ -239,7 +243,7 @@ end
 local classes: { [string]: Class } = {
 	Scout = {
 		Id = "Scout", Name = "Scout", Gun = "Marksman", Color = Color3.fromRGB(96, 190, 255),
-		Passive = "One rifle, and no limit to upgrading it. Damage a kill did not need hits the next enemy. 50% harder from the air.",
+		Passive = "One rifle that fires 30% faster and hits 35% harder, with no limit to upgrading it. Damage a kill did not need hits the next enemy. 50% harder from the air.",
 		Plays = { "One sniper rifle that you can upgrade forever.", "Damage a kill did not need hits the next enemy." },
 		Rules = { Guns = { "Marksman" }, Powers = {}, MaxGuns = 1, NoLimit = true, Early = true, Barred = { "Guns" } },
 		Apply = function(stats, carried)
@@ -247,6 +251,8 @@ local classes: { [string]: Class } = {
 			stats.AirJumps += 1
 			stats.Overkill = true
 			stats.Skyfall = SKYFALL
+			stats.Damage += LONE_DAMAGE
+			stats.FireRate += LONE_RATE
 			stats.Damage += stats.Headhunter * (carried.Kills or 0)
 		end,
 		Status = function(_, carried)
@@ -267,7 +273,7 @@ local classes: { [string]: Class } = {
 
 	Sheriff = {
 		Id = "Sheriff", Name = "Sheriff", Gun = "Revolver", Color = Color3.fromRGB(255, 186, 84),
-		Passive = "Six pistols at most, each making all fire 15% faster. A magazine's last round always crits. Kill the Wanted for more damage.",
+		Passive = "Six pistols at most, each making all fire 8% faster. A magazine's last round always crits. Kill the Wanted for more damage.",
 		Plays = { "Up to six pistols. Each one makes you fire faster.", "A magazine's last round always crits. Kill the Wanted to grow stronger." },
 		Rules = { Guns = { "Pistol", "Revolver" }, Powers = {}, MaxGuns = 6 },
 		Apply = function(stats, carried)
@@ -281,7 +287,7 @@ local classes: { [string]: Class } = {
 			return string.format("%d bount%s: %s damage", count, if count == 1 then "y" else "ies", percent(count * stats.Bounty))
 		end,
 		Ability = {
-			Id = "QuickDraw", Name = "Quick Draw", Cooldown = 6, Seconds = 2,
+			Id = "QuickDraw", Name = "Quick Draw", Cooldown = 8, Seconds = 2,
 			Blurb = "Dash, reload everything at once, and every shot is a critical hit for 2 seconds.",
 			Short = "Dash and reload. Every shot crits for 2 seconds.",
 			During = "Every shot is a critical hit",
@@ -294,8 +300,8 @@ local classes: { [string]: Class } = {
 
 	Gunner = {
 		Id = "Gunner", Name = "Gunner", Gun = "SMG", Color = Color3.fromRGB(140, 230, 120),
-		Passive = "Big guns and machines, with 30% bigger magazines. Keep firing to fill Barrage: 50% more damage, and 25% less hurt.",
-		Plays = { "Big guns, machines and big magazines.", "Keep firing: it builds up to 50% more damage." },
+		Passive = "Big guns and machines, with 30% bigger magazines. Keep firing to fill Barrage: 80% more damage, and 25% less hurt.",
+		Plays = { "Big guns, machines and big magazines.", "Keep firing: it builds up to 80% more damage." },
 		Rules = { Guns = { "SMG", "Shotgun", "Rifle", "Launcher" }, Powers = { "Grenade", "Saw" } },
 		Apply = function(stats)
 			stats.Magazine += 0.3
@@ -382,7 +388,7 @@ local classes: { [string]: Class } = {
 			stats.Wrath += WRATH
 		end,
 		Status = function(stats)
-			return string.format("Up to %s damage near death, %d health a kill", percent(stats.Wrath), stats.Drink)
+			return string.format("Up to %s damage near death, %g health a kill", percent(stats.Wrath), stats.Drink)
 		end,
 		Ability = {
 			Id = "BloodRush", Name = "Blood Rush", Cooldown = 18, Seconds = 4,
@@ -398,12 +404,13 @@ local classes: { [string]: Class } = {
 
 	Jester = {
 		Id = "Jester", Name = "Jester", Gun = "Pistol", Color = Color3.fromRGB(84, 236, 200),
-		Passive = "One cursed gun. Every reload turns it into another, but its Mark and upgrades stay, and each old one adds 8% damage.",
+		Passive = "One cursed gun. Every reload turns it into another, but its Mark and upgrades stay, and each old one adds 17% damage. Fires 20% faster.",
 		Plays = { "Every reload turns your gun into a different one.", "Your old guns wait for Last Laugh. Each one waiting adds damage." },
 		Rules = { Guns = GunConfig.Order, Powers = {}, MaxGuns = 1, NoLimit = true, Early = true, Cursed = true, Barred = { "Guns" } },
 		Apply = function(stats, carried)
 			stats.Crooked += CROOKED
 			stats.Encore += ENCORE
+			stats.FireRate += CURSED_RATE
 			stats.Damage += stats.Encore * #(carried.Past or {})
 		end,
 		Status = function(stats, carried)

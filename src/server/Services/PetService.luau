@@ -39,6 +39,7 @@ local LoadoutService = require(script.Parent.LoadoutService)
 local NetGuard = require(script.Parent.NetGuard)
 local PassService = require(script.Parent.PassService)
 local PowerService = require(script.Parent.PowerService)
+local QuestService = require(script.Parent.QuestService)
 local ReplicationService = require(script.Parent.ReplicationService)
 
 local log = Logger.new("PetService")
@@ -203,6 +204,7 @@ local function hatch(player: Player, eggId: any, asked: any): any
 		results[i] = hatchOne(player, egg, profile)
 	end
 	show(player, profile)
+	QuestService.Count(player, "Eggs", count)
 	ReplicationService.Push(player)
 	return { Success = true, Results = results }
 end
@@ -252,8 +254,30 @@ local function scrap(player: Player, id: any, all: any)
 	ReplicationService.Push(player)
 end
 
+--[[ Their strongest ones come along, or none at all. ]]
+local function pickMany(player: Player, best: boolean)
+	local profile = DataService.Get(player)
+	if not profile or not inLobby(player) then
+		return
+	end
+	local owned = table.clone(profile.Pets.Owned)
+	for id in pairs(owned) do
+		local pet = PetConfig.Get(id)
+		if pet and pet.Owner and not PassService.IsOwner(player) then
+			owned[id] = nil
+		end
+	end
+	profile.Pets.Equipped = if best then PetConfig.Best(owned) else {}
+	show(player, profile)
+	ReplicationService.Push(player)
+end
+
 --[[ Takes a pet along, or leaves it behind. The one out the longest makes room. ]]
 local function pick(player: Player, id: any)
+	if id == PetConfig.PickBest or id == PetConfig.PickNone then
+		pickMany(player, id == PetConfig.PickBest)
+		return
+	end
 	local profile = DataService.Get(player)
 	if not profile or not PetConfig.Get(id) or not inLobby(player) or (profile.Pets.Owned[id] or 0) < 1 then
 		return

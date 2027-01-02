@@ -68,6 +68,7 @@ LobbyConfig.Fade = 0.45
 
 -- Where the best player of each leaderboard stands, by the board's Id, and what they face.
 LobbyConfig.Champions = { Wave = Vector3.new(39, 500, 5002.6), Kills = Vector3.new(39, 500, 5025.4) } :: { [string]: Vector3 }
+LobbyConfig.WavePicker = Vector3.new(42.6, 504.5, 4992.3) -- where E changes the difficulty on its board
 LobbyConfig.ChampionsFace = Vector3.new(4, 500, 5014)
 LobbyConfig.PedestalTop = 3
 -- The donators' stand, facing the path, and where on it the best three stand: how far

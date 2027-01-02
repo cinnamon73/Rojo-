@@ -29,6 +29,7 @@ local ElementService = require(script.Parent.ElementService)
 local EnemyService = require(script.Parent.EnemyService)
 local HurtService = require(script.Parent.HurtService)
 local LoadoutService = require(script.Parent.LoadoutService)
+local QuestService = require(script.Parent.QuestService)
 
 local log = Logger.new("BoonService")
 local random = Random.new()
@@ -103,6 +104,7 @@ local function drop(boon: BoonConfig.Boon, position: Vector3)
 end
 
 local function use(boon: BoonConfig.Boon, player: Player, position: Vector3)
+	QuestService.Count(player, "Boons", 1)
 	if boon.Id == "EndlessPowder" then
 		LoadoutService.FillAll()
 	end

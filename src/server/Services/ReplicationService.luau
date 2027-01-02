@@ -40,6 +40,7 @@ function ReplicationService.BuildView(profile: any): any
 		Training = TableUtil.DeepCopy(profile.Training),
 		Zones = TableUtil.DeepCopy(profile.Zones),
 		Quests = TableUtil.DeepCopy(profile.Quests),
+		Weekly = TableUtil.DeepCopy(profile.Weekly),
 		Pets = TableUtil.DeepCopy(profile.Pets),
 		Settings = TableUtil.DeepCopy(profile.Settings),
 		Tutorial = TableUtil.DeepCopy(profile.Tutorial),

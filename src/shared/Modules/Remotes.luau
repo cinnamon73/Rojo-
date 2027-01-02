@@ -187,7 +187,7 @@ Remotes.Definitions = {
 	PetRequest = {
 		Kind = "Event" :: RemoteKind,
 		Direction = "C->S",
-		Description = "Takes a pet along or leaves it behind, by id. Only in the lobby.",
+		Description = "Takes a pet along or leaves it behind, by id, or PetConfig.PickBest or PickNone. Only in the lobby.",
 		Burst = 8,
 		RefillPerSecond = 4,
 	},

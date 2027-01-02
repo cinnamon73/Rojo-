@@ -107,7 +107,7 @@ type Gun = {
 	Id: string, Element: string?, Mount: Mount, Scale: number, Real: boolean, Pieces: { Piece },
 	Pivots: { [string]: Vector3 }, Muzzle: Vector3, Flash: BasePart,
 	DrawnAt: number, FiredAt: number, FireLength: number, Reload: number?,
-	Axe: { Left: number, Flames: ParticleEmitter }?, Slam: boolean, -- Left is how far down the handle the left hand is
+	Axe: { Left: number, Flames: ParticleEmitter }?, Swing: string, Held: number, -- Left is how far down the handle the left hand is
 	Base: CFrame, Label: Vector3, At: Vector3,
 }
 type Power = {
@@ -136,6 +136,28 @@ local lean = 0
 local lastLook: Vector3? = nil
 local clock = 0
 local stowed = 0 -- 0 to 1, how far the guns have been put away
+
+-- Up against a wall everything is drawn this much smaller and that much nearer to the eye,
+-- which looks exactly the same and no longer goes through it.
+local SHRUNK = 0.36
+local WALL_NEAR, WALL_FAR = 2.7, 3.1 -- studs: when it starts, and when it stops
+local shrink = 1
+local sizeOf: { [BasePart]: Vector3 } = setmetatable({}, { __mode = "k" }) :: any -- what has been shrunk, and its real size
+local wallParams = RaycastParams.new()
+wallParams.FilterType = Enum.RaycastFilterType.Exclude
+wallParams.RespectCanCollide = true
+local FEELERS = { Vector3.new(0, 0, -1), Vector3.new(0.5, 0, -1), Vector3.new(-0.5, 0, -1), Vector3.new(0, 0.4, -1), Vector3.new(0, -0.5, -1) }
+
+local function byWall(eye: CFrame, character: Model?): boolean
+	wallParams.FilterDescendantsInstances = { character :: any, Workspace:FindFirstChild("Horde") :: any }
+	local reach = if shrink < 1 then WALL_FAR else WALL_NEAR
+	for _, way in ipairs(FEELERS) do
+		if Workspace:Raycast(eye.Position, eye:VectorToWorldSpace(way) * reach, wallParams) then
+			return true
+		end
+	end
+	return false
+end
 
 local function ease(t: number): number
 	t = math.clamp(t, 0, 1)
@@ -265,7 +287,7 @@ local function buildGun(want: Wanted, slot: number, rows: number, drawnAt: numbe
 	end
 
 	return {
-		Axe = axe, Slam = false,
+		Axe = axe, Swing = "Cleave", Held = 0,
 		Id = id, Element = want.Element, Charms = {}, Hung = "",
 		Mount = mount, Scale = scale, Real = real, Pieces = list,
 		Pivots = info.Pivots or {}, Muzzle = info.Muzzle * scale, Flash = flash,
@@ -464,14 +486,14 @@ function ViewModelController.SetReload(slot: number, progress: number?)
 	end
 end
 
---[[ One shot from a gun that can fire again after `interval` seconds. `slam` is for an axe. ]]
-function ViewModelController.Fire(slot: number, interval: number, slam: boolean?)
+--[[ One shot from a gun that can fire again after `interval` seconds. `swing` is for an axe; see AxeMoves. ]]
+function ViewModelController.Fire(slot: number, interval: number, swing: string?)
 	local gun = guns[slot]
 	if gun then
 		gun.FiredAt = clock
 		-- Always finished before the next shot, or it would start with a jump.
 		gun.FireLength = math.min(GunMoves.Get(gun.Id).FireLength, interval * 0.95)
-		gun.Slam = slam == true
+		gun.Swing, gun.Held = swing or "Cleave", 0
 		if gun.Axe then
 			return
 		end
@@ -482,6 +504,14 @@ function ViewModelController.Fire(slot: number, interval: number, slam: boolean?
 			light.Enabled = true
 			lightUntil = clock + FLASH_SECONDS
 		end
+	end
+end
+
+--[[ An axe bites: it stops dead in whatever it hit for a moment. ]]
+function ViewModelController.Bite(slot: number, seconds: number)
+	local gun = guns[slot]
+	if gun and gun.Axe and clock - gun.FiredAt < gun.FireLength then
+		gun.Held = seconds
 	end
 end
 
@@ -614,6 +644,10 @@ local function poseGun(gun: Gun, eye: CFrame, drift: Vector3, spread: number, ho
 	gun.At += (mount.At - gun.At) * (1 - math.exp(-9 * dt))
 	local place = gun.At
 
+	if gun.Held > 0 then
+		gun.Held -= dt
+		gun.FiredAt += dt * 0.9
+	end
 	local tracks, t = nil, 0
 	if gun.Reload then
 		tracks, t = moves.Reload, gun.Reload :: number
@@ -637,7 +671,7 @@ local function poseGun(gun: Gun, eye: CFrame, drift: Vector3, spread: number, ho
 	local groups: { [string]: CFrame } = {}
 	local axe = gun.Axe
 	if axe then
-		local swing = AxeMoves.At(gun.Slam, if tracks then t else nil, gun.Scale)
+		local swing = AxeMoves.At(gun.Swing, if tracks then t else nil, gun.Scale)
 		at = CFrame.new(drift.X, drift.Y + breathe - 1.25 * stowed, 0) * CFrame.Angles(math.rad(-38) * stowed, 0, 0)
 			* CFrame.Angles(0, -swayX * 1.2, -swayX * 1.5) * (swing + swing.Position * Vector3.new(spread - 1, 0, 0)) * drawn
 		whole = CFrame.identity
@@ -731,6 +765,7 @@ local function posePower(power: Power, eye: CFrame, drift: Vector3, spread: numb
 			power.Grown = grown
 			for _, piece in ipairs(power.Item) do
 				piece.Part.Size = piece.Full * grown
+				sizeOf[piece.Part] = nil
 			end
 		end
 		local centre = power.Base * CFrame.new(perch.Float * perch.Scale + Vector3.new(0, math.sin(clock * 2.6) * 0.012, 0))
@@ -803,6 +838,25 @@ local function step(dt: number)
 	end
 	if light and clock > lightUntil then
 		light.Enabled = false
+	end
+
+	shrink = if byWall(eye, character) then SHRUNK else 1
+	if shrink < 1 then
+		for index, part in ipairs(moveParts) do
+			local frame = moveFrames[index]
+			if frame ~= FAR then
+				moveFrames[index] = frame.Rotation + eye.Position:Lerp(frame.Position, shrink)
+			end
+			if not sizeOf[part] then
+				sizeOf[part] = part.Size
+				part.Size *= shrink
+			end
+		end
+	elseif next(sizeOf) then
+		for part, size in pairs(sizeOf) do
+			part.Size = size
+		end
+		table.clear(sizeOf)
 	end
 
 	Workspace:BulkMoveTo(moveParts, moveFrames, Enum.BulkMoveMode.FireCFrameChanged)

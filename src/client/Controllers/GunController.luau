@@ -409,6 +409,11 @@ local function onLoadout()
 	ViewModelController.SetCharms(CharmRack.Arrange(loadout))
 end
 
+--[[ The trigger, whatever pulls it. ]]
+function GunController.Hold(on: boolean)
+	triggerHeld = on
+end
+
 local started = false
 
 function GunController.Start(clientState: any)
@@ -444,7 +449,7 @@ function GunController.Start(clientState: any)
 	end)
 
 	ContextActionService:BindAction("RNGA_Fire", function(_, state)
-		triggerHeld = state == Enum.UserInputState.Begin
+		GunController.Hold(state == Enum.UserInputState.Begin)
 		return Enum.ContextActionResult.Pass
 	end, true, Enum.UserInputType.MouseButton1, Enum.KeyCode.ButtonR2)
 	ContextActionService:SetTitle("RNGA_Fire", "Fire")

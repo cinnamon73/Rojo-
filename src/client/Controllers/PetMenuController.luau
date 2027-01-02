@@ -385,7 +385,17 @@ local function build()
 	-- While a button with Modal on is showing, first person lets go of the mouse.
 	Create.new("TextButton", { Name = "Free", Modal = true, Text = "", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 0, Parent = panel })
 	text("PETS", panel, UDim2.fromOffset(120, 34), UDim2.fromOffset(28, 20), 28, { Font = Theme.Font.Display })
-	count = text("", panel, UDim2.fromOffset(420, 24), UDim2.fromOffset(128, 27), 15, { TextColor3 = Theme.Color.TextMuted })
+	count = text("", panel, UDim2.fromOffset(345, 24), UDim2.fromOffset(128, 27), 15, { TextColor3 = Theme.Color.TextMuted })
+	for i, entry in ipairs({ { "Best", "EQUIP BEST", PetConfig.PickBest }, { "None", "UNEQUIP ALL", PetConfig.PickNone } }) do
+		local best = i == 1
+		Create.Button(entry[2], {
+			Name = entry[1], Size = UDim2.fromOffset(142, 40), Position = UDim2.fromOffset(482 + (i - 1) * 152, 16), Parent = panel, TextSize = 15,
+			BackgroundColor3 = if best then Theme.Color.Accent else Theme.Color.PanelHover, HoverColor = if best then Theme.Color.AccentHover else Theme.Color.Divider,
+		}, function()
+			(Remotes.Get("PetRequest") :: RemoteEvent):FireServer(entry[3])
+			VFX.Sound("Pick", SoundService, { if best then 1.7 else 1.2, 0.8 })
+		end)
+	end
 	coins = text("", panel, UDim2.fromOffset(300, 34), UDim2.new(1, -396, 0, 20), 20, { TextXAlignment = RIGHT, TextColor3 = Theme.Color.Coins })
 	Create.Button("X", {
 		Name = "Close", Size = UDim2.fromOffset(44, 44), Position = UDim2.new(1, -66, 0, 14), Parent = panel,

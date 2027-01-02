@@ -222,9 +222,8 @@ function ShopConfig.Deals(day: number): { { Id: string, Price: number, Full: num
 	return deals
 end
 
--- One for each day that someone plays, and after the last it starts over. This many missed days in
--- a row are forgiven, presents and all. Any more are skipped, but the streak never goes back.
-ShopConfig.LoginSaves = 1
+-- One for each day that someone plays, and after the last it starts over. Days away change nothing:
+-- someone who comes back a week after day 1 is on day 2.
 ShopConfig.Login = {
 	{ Coins = 5000 },
 	{ Item = "Reroll", Count = 2 },
@@ -235,9 +234,9 @@ ShopConfig.Login = {
 	{ Pet = "Whale" },
 } :: { Reward }
 
---[[ Which of those a streak has come to. ]]
-function ShopConfig.LoginPlace(streak: number): number
-	return (math.max(streak, 1) - 1) % #ShopConfig.Login + 1
+--[[ Which of those so many days have come to. ]]
+function ShopConfig.LoginPlace(days: number): number
+	return (math.max(days, 1) - 1) % #ShopConfig.Login + 1
 end
 
 -- Presents for minutes played today, whatever you were doing.

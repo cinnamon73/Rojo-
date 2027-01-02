@@ -4,7 +4,7 @@
 
 	This run's numbers are attributes on the Player, so every client can show
 	everybody's: RunKills, RunBosses, RunRevives, and RunBest when the run beat
-	that player's highest wave. The lasting ones are in the profile's Stats.
+	that player's highest wave on the difficulty. The lasting ones are in the profile's Stats.
 
 	In Studio, NoRecord on RunState keeps test runs out of the best waves.
 ]]
@@ -20,6 +20,7 @@ local WaveConfig = require(ReplicatedStorage:WaitForChild("Config").WaveConfig)
 
 local DataService = require(script.Parent.DataService)
 local LeaderboardService = require(script.Parent.LeaderboardService)
+local QuestService = require(script.Parent.QuestService)
 local ReplicationService = require(script.Parent.ReplicationService)
 
 local StatsService = {}
@@ -27,7 +28,6 @@ local StatsService = {}
 type Tally = {
 	Kills: number, Bosses: number, Revives: number,
 	From: number?, -- the first wave they were here for
-	OldBest: number,
 	NewBest: boolean,
 	Changed: boolean,
 }
@@ -40,7 +40,7 @@ local tallies: { [Player]: Tally } = {}
 local function tallyOf(player: Player): Tally
 	local tally = tallies[player]
 	if not tally then
-		tally = { Kills = 0, Bosses = 0, Revives = 0, From = nil, OldBest = 0, NewBest = false, Changed = true }
+		tally = { Kills = 0, Bosses = 0, Revives = 0, From = nil, NewBest = false, Changed = true }
 		tallies[player] = tally
 	end
 	return tally
@@ -85,28 +85,28 @@ function StatsService.SetWave(wave: number)
 		local tally, stats = tallyOf(player), profile.Stats
 		if not tally.From then
 			tally.From = wave
-			tally.OldBest = stats.BestWave or 0
 			stats.RunsPlayed = (stats.RunsPlayed or 0) + 1
 		end
 		if tally.From :: number > StatsConfig.JoinedByWave then
 			continue
 		end
+		QuestService.Reach(player, "Reach", wave)
 		local runState = (ReplicatedStorage :: any).RunState
 		if RunService:IsStudio() and runState:GetAttribute("NoRecord") then
-			stats.BestOn = {}
 			continue
 		end
 		local id = runState:GetAttribute("Difficulty")
-		stats.BestOn[id] = math.max(stats.BestOn[id] or 0, wave)
-		if WaveConfig.Difficulty.Ranked and wave > (stats.BestWave or 0) then
-			stats.BestWave = wave
+		if wave > (stats.BestOn[id] or 0) then
+			stats.BestOn[id] = wave
 			tally.NewBest = true
 			tally.Changed = true
+		end
+		if WaveConfig.Difficulty.Ranked then
+			stats.BestWave = math.max(stats.BestWave or 0, wave)
 		end
 	end
 end
 
---[[ The castle fell: everyone's numbers go out at once, for the results. ]]
 --[[ Real Robux, for the donators' stand. Buying in Studio is free, so it counts for nothing. ]]
 function StatsService.Spent(player: Player, robux: number)
 	local profile = DataService.Get(player)
@@ -117,6 +117,7 @@ function StatsService.Spent(player: Player, robux: number)
 	LeaderboardService.Send(player)
 end
 
+--[[ The castle fell: everyone's numbers go out at once, for the results. ]]
 function StatsService.EndRun()
 	for _, player in ipairs(Players:GetPlayers()) do
 		show(player, tallyOf(player))

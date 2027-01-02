@@ -120,6 +120,20 @@ local function onLoadout()
 	end
 end
 
+--[[ F goes down, or comes up again. ]]
+function AbilityController.Press(down: boolean)
+	local current = class()
+	if current and current.Ability.Id == "Grapple" then
+		if down then
+			MovementController.Hook()
+		else
+			MovementController.Unhook()
+		end
+	elseif current and down then
+		use(current.Ability)
+	end
+end
+
 local started = false
 
 function AbilityController.Start(clientState: any)
@@ -130,16 +144,7 @@ function AbilityController.Start(clientState: any)
 	client = clientState
 
 	ContextActionService:BindAction("RNGA_Ability", function(_, state)
-		local current = class()
-		if current and current.Ability.Id == "Grapple" then
-			if state == Enum.UserInputState.Begin then
-				MovementController.Hook()
-			else
-				MovementController.Unhook()
-			end
-		elseif current and state == Enum.UserInputState.Begin then
-			use(current.Ability)
-		end
+		AbilityController.Press(state == Enum.UserInputState.Begin)
 		return Enum.ContextActionResult.Sink
 	end, true, Enum.KeyCode.F, Enum.KeyCode.ButtonL1)
 

@@ -562,20 +562,25 @@ end
 
 --[[ A bullet claims to have hit a skull at `position`. Breaks it if one was near
      there. `slack` covers how far it has flown since the shooter saw it. ]]
-function EnemyService.ShootSkull(id: any, position: Vector3, slack: number)
+function EnemyService.ShootSkull(id: any, position: Vector3, slack: number): boolean
 	local skull = if type(id) == "number" then skulls[id] else nil
 	if skull and (Vector3.new(skull.X, skull.Y, skull.Z) - position).Magnitude <= slack then
 		popSkull(skull, position)
+		return true
 	end
+	return false
 end
 
---[[ Breaks every skull caught in an explosion. ]]
-function EnemyService.BlastSkulls(position: Vector3, radius: number)
+--[[ Breaks every skull caught in an explosion. Returns how many. ]]
+function EnemyService.BlastSkulls(position: Vector3, radius: number): number
+	local broken = 0
 	for _, skull in pairs(table.clone(skulls)) do
 		if (Vector3.new(skull.X, skull.Y, skull.Z) - position).Magnitude <= radius + 1 then
 			popSkull(skull)
+			broken += 1
 		end
 	end
+	return broken
 end
 
 --[[ Knocks every skull and ball of slime near someone, and not behind them, out of the
@@ -1003,6 +1008,18 @@ local function lobAim(enemy: Enemy, p: Prey, lob: EnemyConfig.Lob): Vector3
 		lead = lead.Unit * 16
 	end
 	return p.Position + lead
+end
+
+--[[ Where to point a gun at someone. Some shots are at where they will be when it goes
+     off; see Sharp in EnemyConfig. Which ones stays the same for the whole of one shot. ]]
+local function gunAim(enemy: Enemy, p: Prey, sharp: number, now: number): Vector3
+	local due = enemy.LandAt :: number
+	if (enemy.Id * 7 + math.floor(due)) % 10 >= sharp * 10 then
+		return p.Position
+	end
+	local v = p.Root.AssemblyLinearVelocity
+	local lead = Vector3.new(v.X, 0, v.Z) * (due - now)
+	return p.Position + (if lead.Magnitude > 12 then lead.Unit * 12 else lead)
 end
 
 --[[ A slime ball leaves. Whoever it runs into on the way is hit. ]]
@@ -1509,7 +1526,7 @@ local function stepLeap(enemy: Enemy, leap: Leap, now: number, dt: number, prey:
 end
 
 --[[ A bullet or a blast has hit it. In the air, that brings it down. ]]
-function EnemyService.KnockDown(enemy: Enemy)
+function EnemyService.KnockDown(enemy: Enemy): boolean
 	local leap = enemy.Leap
 	local poses = EnemyAnimation.Get(enemy.Kind).Pounce
 	local now = os.clock()
@@ -1517,13 +1534,13 @@ function EnemyService.KnockDown(enemy: Enemy)
 		or not (leap.Phase == EnemyNet.Leap.Fly
 			or leap.Phase == EnemyNet.Leap.Land and now - leap.At < LATE_SHOT)
 	then
-		return
+		return false
 	end
 	local stagger = (enemy.Definition.Pounce :: EnemyConfig.Pounce).Stagger
 	if stagger then
 		-- Too big for one bullet to stop. And once it is down it has landed.
 		if leap.Phase ~= EnemyNet.Leap.Fly or leap.Health - enemy.Health < enemy.MaxHealth * stagger then
-			return
+			return false
 		end
 		enemy.Open = STUNNED
 	end
@@ -1532,6 +1549,7 @@ function EnemyService.KnockDown(enemy: Enemy)
 	leap.From = here
 	leap.To = here + (if left.Magnitude > 5 then left.Unit * 5 else left)
 	leapPhase(enemy, leap, EnemyNet.Leap.Knocked, poses.KnockedSeconds, now)
+	return true
 end
 
 -- A boss in his lair walks no nearer than this, which is where he can slam.
@@ -1872,7 +1890,7 @@ local function step(enemy: Enemy, now: number, dt: number, prey: { Prey })
 	elseif ranged and enemy.LandAt and enemy.LandOn and now < enemy.LandAt - ranged.AimLock then
 		for _, p in ipairs(prey) do
 			if p.Player == enemy.LandOn then
-				enemy.Aim = if ranged.Lob then lobAim(enemy, p, ranged.Lob) else p.Position
+				enemy.Aim = if ranged.Lob then lobAim(enemy, p, ranged.Lob) else gunAim(enemy, p, ranged.Sharp or 0, now)
 			end
 		end
 	end

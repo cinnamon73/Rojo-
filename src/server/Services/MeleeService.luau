@@ -27,6 +27,7 @@ local Remotes = require(Modules.Remotes)
 local EnemyService = require(script.Parent.EnemyService)
 local HurtService = require(script.Parent.HurtService)
 local LoadoutService = require(script.Parent.LoadoutService)
+local QuestService = require(script.Parent.QuestService)
 
 local log = Logger.new("MeleeService")
 
@@ -98,6 +99,7 @@ end
 
 local function parry(player: Player, origin: Vector3, look: Vector3, reach: number, damage: number)
 	local struck = EnemyService.Deflect(origin, look, reach)
+	QuestService.Count(player, "Skulls", #struck)
 	for index, at in ipairs(struck) do
 		local best, least = nil, math.huge
 		for _, enemy in ipairs(EnemyService.InRadius(at, PARRY_REACH)) do

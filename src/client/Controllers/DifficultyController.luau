@@ -135,8 +135,7 @@ local function draw()
 			card.Blurb.Text = string.format("Training: %d of %d", math.min(trained, level.Training), level.Training)
 			card.Blurb.TextColor3 = if trained >= level.Training then Theme.Color.Positive else Theme.Color.Warning
 		end
-		card.Best.Text = if best[card.Id] then "Your best: wave " .. best[card.Id]
-			elseif level.Ranked then "Not played yet" else "Not on the leaderboard"
+		card.Best.Text = if best[card.Id] then "Your best: wave " .. best[card.Id] else "Not played yet"
 		card.Votes.Text = if many and votes > 0 then votes .. (if votes == 1 then " vote" else " votes") .. (if on then ", chosen" else "")
 			elseif on then "CHOSEN" else ""
 		card.Votes.TextColor3 = if on then level.Color:Lerp(Color3.new(1, 1, 1), 0.3) else Theme.Color.TextMuted

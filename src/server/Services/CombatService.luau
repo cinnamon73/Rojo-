@@ -257,7 +257,9 @@ function CombatService.Explode(player: Player, position: Vector3, radius: number
 		local distance = (EnemyService.Centre(enemy) - position).Magnitude
 		local amount = damage * (1 - 0.5 * math.clamp(distance / radius, 0, 1))
 		CombatService.Hurt(player, enemy, amount, crit)
-		EnemyService.KnockDown(enemy)
+		if EnemyService.KnockDown(enemy) then
+			QuestService.Count(player, "Leaps", 1)
+		end
 		ElementService.Apply(player, enemy, element, amount)
 		if element == "Shock" and stats then
 			CombatService.Shocked(enemy, stats)
@@ -266,7 +268,7 @@ function CombatService.Explode(player: Player, position: Vector3, radius: number
 			closest, closestDistance = enemy, distance
 		end
 	end
-	EnemyService.BlastSkulls(position, radius)
+	QuestService.Count(player, "Skulls", EnemyService.BlastSkulls(position, radius))
 	-- One blast is one shock, however many it caught.
 	if element == "Shock" and closest then
 		shock(player, closest, damage)
@@ -366,7 +368,9 @@ local function fireOne(player: Player, root: BasePart, slot: any, hits: any, end
 		local enemy = type(hit) == "table" and EnemyService.Get(hit.Id)
 		local position = type(hit) == "table" and hit.Pos
 		if not enemy and isPosition(position) and (position - origin).Magnitude <= reach then
-			EnemyService.ShootSkull(hit.Id, position, SKULL_MARGIN)
+			if EnemyService.ShootSkull(hit.Id, position, SKULL_MARGIN) then
+				QuestService.Count(player, "Skulls", 1)
+			end
 		end
 		if enemy
 			and EnemyService.CanHurt(enemy, player)
@@ -389,7 +393,9 @@ local function fireOne(player: Player, root: BasePart, slot: any, hits: any, end
 		local health = enemy.Health
 		spare[enemy] = CombatService.Hurt(player, enemy, damage, crit) - health
 		EnemyService.Provoke(enemy, player)
-		EnemyService.KnockDown(enemy)
+		if EnemyService.KnockDown(enemy) then
+			QuestService.Count(player, "Leaps", 1)
+		end
 		if gun.Execute and not enemy.Boss and enemy.Health > 0 and enemy.Health < enemy.MaxHealth * gun.Execute then
 			-- Its last breath is one more hit, so credit and rewards work as ever.
 			local left = enemy.Health
@@ -457,6 +463,10 @@ local function onEnemyKilled(player: Player, definition: any, _: Vector3, _: str
 		QuestService.CountAll("Bosses")
 	end
 	QuestService.Count(player, "Kills", 1)
+	QuestService.Count(player, "As:" .. (LoadoutService.GetClass(player) or ""), 1)
+	if elite then
+		QuestService.Count(player, "Elites", 1)
+	end
 	if definition.Id == "Catapult" then
 		QuestService.CountAll("Catapult")
 	else

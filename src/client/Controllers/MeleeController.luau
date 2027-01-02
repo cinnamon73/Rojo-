@@ -35,6 +35,9 @@ local AIM = 16
 local STOP = 0.45
 
 local slammed = true -- was the last one a slam?
+local backhand = true -- and did the last cleave come from the left?
+-- How long the axe stays stuck in whoever it hit.
+local BITE, SLAM_BITE = 0.05, 0.07
 local swungAt = 0
 
 function MeleeController.Ablaze(): boolean
@@ -76,7 +79,11 @@ function MeleeController.Swing(slot: number, gun: GunConfig.Gun, shot: any, stat
 	if target then
 		MovementController.Lunge(target, reach * STOP, melee.Strike)
 	end
-	ViewModelController.Fire(slot, shot.Interval, slam)
+	if not slam then
+		backhand = not backhand
+	end
+	local across = backhand
+	ViewModelController.Fire(slot, shot.Interval, if slam then "Slam" elseif across then "Backhand" else "Cleave")
 	VFX.Sound("Swing", camera, { if slam then 1.6 else 2.1, 0.7 })
 	-- Roblox's own animations swing the arm, and everyone else sees that.
 	local tool = (character :: Model):FindFirstChildOfClass("Tool")
@@ -109,10 +116,18 @@ function MeleeController.Swing(slot: number, gun: GunConfig.Gun, shot: any, stat
 			VFX.GroundRing((at :: Vector3) + Vector3.new(0, 0.2, 0), color, melee.SlamRadius * stats.Reach, 0.3)
 			VFX.Sound("Slam", camera, { 1.1, 0.5 })
 			CameraController.Kick(-1.6)
+			CameraController.Shake(1.4)
+			ViewModelController.Bite(slot, SLAM_BITE)
 			land({}, { at :: Vector3 }, true)
 		else
-			VFX.Slash(CFrame.lookAt(from - Vector3.new(0, 1.2, 0), from - Vector3.new(0, 1.2, 0) + look) * CFrame.Angles(0, 0, math.rad(-12)), reach * 0.6, melee.Arc, color)
-			land(HordeController.Within(root.Position, flat(look), reach, melee.Arc / 2), {}, false)
+			VFX.Slash(CFrame.lookAt(from - Vector3.new(0, 1.2, 0), from - Vector3.new(0, 1.2, 0) + look) * CFrame.Angles(0, 0, math.rad(if across then 192 else -12)), reach * 0.6, melee.Arc, color)
+			local cut = HordeController.Within(root.Position, flat(look), reach, melee.Arc / 2)
+			CameraController.Lean(if across then -2.6 else 2.6)
+			if #cut > 0 then
+				ViewModelController.Bite(slot, BITE)
+				CameraController.Shake(0.5)
+			end
+			land(cut, {}, false)
 		end
 	end)
 end

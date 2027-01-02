@@ -27,8 +27,8 @@ WaveConfig.CastlePerExtraPlayer = 500
 WaveConfig.CastleRepair = 0.08 -- share restored when a wave is wiped out in time
 WaveConfig.BossRepair = 0.15 -- and for killing a boss
 
-WaveConfig.EnemiesBase = 30
-WaveConfig.EnemiesPerWave = 15
+WaveConfig.EnemiesBase = 23
+WaveConfig.EnemiesPerWave = 11.25
 -- No two runs alike: each wave's size, and how common each enemy is in it, vary
 -- by up to this much either way.
 WaveConfig.CountVaries = 0.12
@@ -57,18 +57,18 @@ WaveConfig.Bosses = { "GoblinKing", "BoneLord", "Alpha", "MegaSlime" }
 --[[ How hard each wave feels, as { wave, the hardness }, with a straight line between.
      Every sum below is done on the hardness, so this alone sets how fast a run gets hard.
      Past the end it goes on climbing at the last rate. ]]
-WaveConfig.Climb = { { 1, 1 }, { 5, 2.8 }, { 10, 4.5 }, { 15, 6.8 }, { 20, 10 }, { 30, 17 } }
+WaveConfig.Climb = { { 1, 1 }, { 5, 3.2 }, { 10, 5.1 }, { 15, 7.4 }, { 20, 10.6 }, { 30, 18 } }
 
 -- A horde enemy is weaker than the EnemyConfig numbers, which were set for camps.
-WaveConfig.HealthBase = 0.68
-WaveConfig.HealthPerWave = 0.24
-WaveConfig.HealthCurve = 0.11 -- upgrades multiply, so health has to curve
+WaveConfig.HealthBase = 1.2
+WaveConfig.HealthPerWave = 0.3
+WaveConfig.HealthCurve = 0.17 -- upgrades multiply, so health has to curve
 -- Guns start to evolve around here, so each wave past it is this much tougher again.
 WaveConfig.LateFrom = 9
 WaveConfig.HealthLate = 0.1
-WaveConfig.DamageBase = 0.8
+WaveConfig.DamageBase = 1
 -- A hundred goblins can reach the gate at once, so each blow on it counts for less.
-WaveConfig.SiegeDamage = 0.17
+WaveConfig.SiegeDamage = 0.19
 WaveConfig.DamagePerWave = 0.09
 -- They attack this much more often each wave, down to HasteMost of the usual wait.
 WaveConfig.HastePerWave = 0.035
@@ -135,12 +135,12 @@ WaveConfig.ProvokeReach = 170
      the usual; Haste under 1 is quicker. ]]
 export type Elite = { Bit: number, Color: Color3, Health: number, Damage: number, Speed: number, Haste: number }
 WaveConfig.Elites = {
-	Frenzied = { Bit = 8, Color = Color3.fromRGB(255, 40, 30), Health = 2, Damage = 1.2, Speed = 1.45, Haste = 0.55 },
-	Armoured = { Bit = 16, Color = Color3.fromRGB(255, 190, 50), Health = 5, Damage = 1.5, Speed = 0.85, Haste = 1 },
+	Frenzied = { Bit = 8, Color = Color3.fromRGB(255, 40, 30), Health = 1.7, Damage = 1.2, Speed = 1.45, Haste = 0.55 },
+	Armoured = { Bit = 16, Color = Color3.fromRGB(255, 190, 50), Health = 3.5, Damage = 1.5, Speed = 0.85, Haste = 1 },
 } :: { [string]: Elite }
 WaveConfig.EliteOrder = { "Frenzied", "Armoured" }
 WaveConfig.EliteFrom = 3
-WaveConfig.EliteChance, WaveConfig.EliteChancePerWave, WaveConfig.EliteChanceMost = 0.04, 0.01, 0.16
+WaveConfig.EliteChance, WaveConfig.EliteChancePerWave, WaveConfig.EliteChanceMost = 0.06, 0.012, 0.2
 WaveConfig.EliteCrystal = 4 -- times what it drops
 WaveConfig.EliteCoins = 3
 WaveConfig.EliteHeal = 0.2 -- of the health of whoever kills it
@@ -261,7 +261,7 @@ WaveConfig.CrystalFlicker = 5 -- the last of those seconds, when it warns you
 WaveConfig.ExperiencePerExtraPlayer = 0.85
 function WaveConfig.ExperienceFor(level: number, players: number): number
 	local past = level - 1
-	return math.floor((6 + past * 6 + past * past * 1.6) * (1 + math.max(players - 1, 0) * WaveConfig.ExperiencePerExtraPlayer))
+	return math.floor((5 + past * 4.5 + past * past * 1.2) * (1 + math.max(players - 1, 0) * WaveConfig.ExperiencePerExtraPlayer))
 end
 
 --[[ How many times as many enemies come. ]]

@@ -32,9 +32,9 @@ of it has been balanced by real players yet.
 |---|---|
 | Difficulty | **Easy, Normal, Hard and Nightmare**, voted for on the dais. Enemy health, damage, numbers and coins all change |
 | Training | Five lasting stats per class, ten levels each, bought with coins. Hard and Nightmare are meant for trained classes |
-| Shops | Fergus's coin shop, a bag, presents for playing, a login streak, daily quests, a lucky wheel, and the Treasury for Robux |
+| Shops | Fergus's coin shop, a bag, presents for playing, a seven day login, daily and weekly quests, a lucky wheel, and the Treasury for Robux |
 | World | Walled town, castle and a dark forest zone on voxel terrain. 9,824 parts, 435 light sources, at night under a towering sun. Between runs everyone is on a floating lobby island, a world of its own |
-| Lobby | A class court with a themed podium for each of the seven classes, a dais in front of a portal (one player starts a longer countdown, everyone on it makes it 5 seconds), leaderboards, a shooting range, a lookout, the hatchery, the wheel and Fergus Pennywhistle's coin shop |
+| Lobby | A class court with a themed podium for each of the seven classes, a dais in front of a portal (one player starts a longer countdown, everyone on it makes it 5 seconds), leaderboards for every difficulty, a shooting range, a lookout, the hatchery, the wheel and Fergus Pennywhistle's coin shop |
 | Pets | 52 of them, hatched from three eggs with coins at the hatchery on the island and kept for good. Three come along on a run, fight, and can fall. Copies level them up |
 | Waves | Hordes of up to 150 at once march to the shut castle gate with no break between waves, over six routes: four through the streets, one through a hole in the wall and one over a siege tower. The run ends when the ward falls |
 | Town events | Every few waves goblins raid Mad Barnaby's cabbages, or a family shut in their house. Save them for a card each and a heal or a castle repair |

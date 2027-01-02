@@ -29,10 +29,10 @@ EventConfig.Limit = 130 -- never longer than this
 EventConfig.AfterSeconds = 14 -- how long everyone celebrates, or does not
 
 -- How many come: this, a bit more each wave, and more again for each extra player.
-EventConfig.Raiders = 6
-EventConfig.RaidersPerWave = 0.7
+EventConfig.Raiders = 5
+EventConfig.RaidersPerWave = 0.5
 EventConfig.RaidersPerPlayer = 1
-EventConfig.MaxRaiders = 22 -- and half as many again for every extra player
+EventConfig.MaxRaiders = 17 -- and half as many again for every extra player
 EventConfig.ArriveSeconds = 22 -- they do not all come at once
 EventConfig.WarriorShare = 0.2 -- from this wave on
 EventConfig.WarriorsFrom = 5

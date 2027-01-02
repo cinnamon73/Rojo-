@@ -90,6 +90,9 @@ local function person(name: string, at: Vector3, yaw: number, parent: Instance):
 		Name = "Line", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = Theme.Font.Display, TextSize = 18,
 		TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.2, TextWrapped = true, Text = "", Parent = sign,
 	}) :: TextLabel
+	-- Where they belong from the start. Nobody is drawn while you are far off, and the models
+	-- were made in the middle of the map, which is right outside the front gate.
+	model:PivotTo(CFrame.new(at) * CFrame.Angles(0, yaw, 0))
 	model.Parent = parent
 	return {
 		Model = model, Joints = joints, At = at, Yaw = yaw, Seed = math.random() * 6,

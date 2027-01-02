@@ -6,10 +6,14 @@
 	which has to be a whole one that never goes down.
 ]]
 
+local DifficultyConfig = require(script.Parent.DifficultyConfig)
+
 export type Board = {
 	Id: string,
 	Title: string,
-	Stat: string, -- field of the profile's Stats
+	Stat: string?, -- field of the profile's Stats
+	Difficulty: string?, -- or the highest wave on this difficulty
+	Group: string?, -- boards with the same one share a place, and you pick which to see
 	Store: string, -- never rename one that is live, or everyone's score is gone
 	Stand: boolean?, -- its best three stand on the island instead of it being on a board or on L
 }
@@ -17,10 +21,25 @@ export type Board = {
 local StatsConfig = {}
 
 StatsConfig.Boards = {
-	{ Id = "Wave", Title = "HIGHEST WAVE", Stat = "BestWave", Store = "Top_BestWave_v1" },
 	{ Id = "Kills", Title = "MOST KILLS", Stat = "EnemiesKilled", Store = "Top_Kills_v1" },
 	{ Id = "Donors", Title = "TOP DONATORS", Stat = "RobuxSpent", Store = "Top_Robux_v1", Stand = true },
 } :: { Board }
+
+-- One for each difficulty, all in one place. This is the one that counts: it is what shows first,
+-- and its champion is the one who stands beside it.
+StatsConfig.MainWave = "Nightmare"
+StatsConfig.WaveTitle = "HIGHEST WAVE"
+for at, id in ipairs(DifficultyConfig.Order) do
+	table.insert(StatsConfig.Boards, at, {
+		Id = id, Title = StatsConfig.WaveTitle, Difficulty = id, Group = "Wave", Store = "Top_Wave_" .. id .. "_v1",
+	})
+end
+
+--[[ What someone's Stats are worth on a board. ]]
+function StatsConfig.Score(board: Board, stats: any): number
+	local value = if board.Difficulty then stats.BestOn and stats.BestOn[board.Difficulty] else stats[board.Stat :: string]
+	return math.floor(tonumber(value) or 0)
+end
 
 StatsConfig.Listed = 100 -- how many places each board keeps track of
 StatsConfig.Shown = 10 -- how many of them fit on screen

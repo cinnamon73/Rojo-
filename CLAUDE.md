@@ -143,7 +143,7 @@ never saved.
 | Guns, spell books, powers, upgrades | `GunConfig`, `PowerConfig`, `UpgradeConfig` |
 | **Easy, Normal, Hard, Nightmare** | `DifficultyConfig`, voted for on the dais (`LobbyService`, `DifficultyController`), put into force by `WaveConfig.SetDifficulty`. Normal is all ones: tune the game there |
 | **Training**: lasting stats per class, bought with coins | `TrainingConfig`, added up in `ClassConfig.Stats`; `TrainingController` is the window |
-| Coin shop, bag, presents, wheel, login streak, quests, potions | `ShopConfig`, `QuestConfig`; `ShopService`, `QuestService`, `BoostService`. Windows and the pictures at the sides of the island are built with `StoreKit`, and `StoreKit.IconSpot` is where each picture goes |
+| Coin shop, bag, presents, wheel, seven day login, daily and weekly quests, potions | `ShopConfig`, `QuestConfig` (a new kind of quest needs a `QuestService.Count` or `Reach` where the thing happens); `ShopService`, `QuestService`, `BoostService`. Windows and the pictures at the sides of the island are built with `StoreKit`, and `StoreKit.IconSpot` is where each picture goes |
 | What costs Robux, and who owns a pass | `MonetizationConfig`, `PassService`, `TreasuryController`, which also has the starter bundle card |
 | Boons that fall from enemies | `BoonConfig`, `BoonService`, `BoonController` |
 | Scout, Sheriff, Gunner, Warlock, Blood Knight, Jester, Zealot; **every final player stat** | `ClassConfig` (`ClassConfig.Stats`, called by both sides). Each class's `Rules` say which guns and powers its cards can be, how many it carries, and whether its Marks and upgrades have a limit: ask `CanCarry`, `CanCast`, `MaxGuns`, `MaxMark` and `MaxOf`, never `GunConfig.MaxGuns` or `upgrade.Max`. What matching books give a Warlock is the `tiers` table |
@@ -153,7 +153,7 @@ never saved.
 | A card for one class only | `Class` on it in `UpgradeConfig`. `Ceiling` is where it stops for the Scout, who has no other limit. Until it has a trinket of its own, name the one it borrows in `CharmConfig.Shared` |
 | Fire, frost, shock numbers | `ElementConfig` |
 | Burning and freezing enemies, burning ground | `ElementService`. Shock and team combos are in `CombatService` |
-| **Counting what players do**, results, leaderboards | `StatsService.Count` for a run and for good, `LeaderboardService` for the global lists, `StatsController` draws all of it, `StatsConfig` lists the rows and boards. Studio uses its own `_Studio` lists |
+| **Counting what players do**, results, leaderboards | `StatsService.Count` for a run and for good, `LeaderboardService` for the global lists, `StatsController` draws all of it, `StatsConfig` lists the rows and boards, one for the highest wave on each difficulty with Nightmare as the main one. Studio uses its own `_Studio` lists |
 | **Anything that hurts a player**, being down, being picked up | `HurtService.Hurt`. Never call `TakeDamage` on a player: it would skip the hit marker and the downed state |
 | What a gun evolves into | `EvolutionConfig`. `GunConfig` makes each a gun of its own; use `GunConfig.BodyOf(id)` for its mesh, moves and `GunInfo` |
 | F on the client | `AbilityController`; the grapple and dash themselves are in `MovementController` |
@@ -175,7 +175,7 @@ never saved.
 | **The lobby island** | `LobbyConfig` (where), `LobbyService` holds the run back and moves everyone between island and town, `LobbyController` draws the classes, portal, dais and travel screen |
 | The class court | A floor and a podium for each class, west of the plaza. Modelled and baked by `tools/blender_court.py` into `CourtMeshData`, uploaded by `ClassPublisher` (the same line as the bodies) into `ServerStorage.ClassCourt`, and built by that line into the island in the place itself, so it is there while you edit. `src/server/ClassCourt.luau` does the building: it clears the trees, levels the ground and takes the old shrines away, and keeps all of it in `ServerStorage.BeforeClassCourt`, which `ClassPublisher.TakeDown()` puts back. In a place without it, `LobbyService` has it put up as the game runs, and until it has been uploaded copies of the old shrine stand in. You walk on plain unseen parts, listed as `SOLIDS` in the tool; heights are `LobbyConfig.PodiumTops` |
 | Its shooting range, its shopkeeper | `RangeController`, `MerchantController`. Both are client only, and nothing in them is kept |
-| **Pets and eggs** | `PetConfig` (every number), `PetService` hatches, saves and fights, `PetController` draws everyone's, `PetMenuController` is the hatchery and its window. Who has which out is the `Pets` attribute on the Player. Models: `tools/blender_pets.py`; there is no uploader in the repo, they were uploaded by a one-off script |
+| **Pets and eggs** | `PetConfig` (every number; the DPS the user chose for each egg and rarity is in the comment above the pets, keep to it), `PetService` hatches, saves and fights, `PetController` draws everyone's, `PetMenuController` is the hatchery and its window. Who has which out is the `Pets` attribute on the Player. Models: `tools/blender_pets.py`; there is no uploader in the repo, they were uploaded by a one-off script |
 | An enemy frozen solid | `ElementService.Freeze`, `enemy.SolidUntil`. Never bosses, their hands or catapults |
 | A window that needs the mouse | `CameraController.SetFree`. Guns hold fire meanwhile |
 | The sun in the sky, whose eyes follow you | `SunController`, numbers in `AtmosphereConfig.Sun`. Model by `tools/sun/pack_sun.py`, uploaded with `SunPublisher`. Its parts must be `RenderFidelity.Precise`: past 500 studs Roblox draws anything else at its roughest, and pieces of the face went missing. `MapService` puts out the sun, or the moon while there is no `ServerStorage.Sun` |
@@ -183,14 +183,14 @@ never saved.
 | **Town events** | `EventConfig`, `EventService` runs them, `EventController` draws them and the people (`VillagerMoves`) |
 | What other players see you carry | `RigController`, from the `Rig` attribute `LoadoutService` writes |
 | **Lairs in the forest and their relics** | `LairConfig` (where, when, who guards it), `RelicConfig`, `LairService` runs them, `LairController` draws the beam, ring and relic. `Relief` makes the horde falter meanwhile, or a lone player loses the castle: measured, do not remove it |
-| Your own guns, hands and arms on screen | `ViewModelController` |
+| Your own guns, hands and arms on screen | `ViewModelController`. Close to a wall it draws them smaller and nearer, so they do not poke through |
 | Minimap | `MinimapController`, with the town outline measured by `MapService` |
 | Drawing enemies and crystals | `HordeController` |
 | Slime balls and the pools they leave; homing skulls, on the client | `GooController`; `SkullController` |
 | How the bosses fight; what they leave in the world | `BossBrain` (the king, and hands the rest on by `Boss.Style`), `BoneLordBrain`, `AlphaBrain`, `MegaSlimeBrain`, and `BossKit`, which they share; `BossController` |
 | The three staged bosses' bodies | Modelled by `tools/blender_bonelord.py`, `blender_alpha.py`, `blender_megaslime.py`, packed by `tools/pack_bosses.py` into `BossMeshData`, uploaded by `BossPublisher`: `require(game.ServerScriptService.BossPublisher:Clone()).Run()` in the command bar, game stopped |
 | The bodies of the classes | Realistic low poly with painted colours. `ClassBody` puts one over the hidden avatar (`LoadoutService.showGun` asks), `ClassBodyController` bends it, slides a Zealot's pupils so they watch you and beats a Blood Knight's heart, `LobbyController` stands them on the podiums. Modelled by `tools/blender_classes.py` (the newest three in `blender_new_classes.py`, which it runs) into `ClassMeshData` and `ClassBodyConfig`, uploaded by `ClassPublisher`: `require(game.ServerScriptService.ClassPublisher:Clone()).Run()` in the command bar, game stopped. Pass `--keep` the names of the bodies you did not change, or all of them must be uploaded again. Someone who bends in other places than the rest has a table in `LimbsOf` |
-| **The Zealot's axe** | `MeleeService` decides what a swing, a parry, heat and Sunfall do; `MeleeController` swings on your screen; `MovementController.Lunge` moves you. Sunfall is flown by `SunfallController` (through `MovementController.Carry`), drawn by `SunfallFX`, and its numbers and where one may land are in `SunfallConfig`; you go up and then fall where you look, which the client sends as `Steer` and `MeleeService` checks; `AxeMoves` is how the axe moves in your hands. The axe is a gun in `GunConfig` with a `Melee` table. Its mesh comes from `blender_new_classes.py` and goes up with `GunPublisher` |
+| **The Zealot's axe** | `MeleeService` decides what a swing, a parry, heat and Sunfall do; `MeleeController` swings on your screen; `MovementController.Lunge` moves you. Sunfall is flown by `SunfallController` (through `MovementController.Carry`), drawn by `SunfallFX`, and its numbers and where one may land are in `SunfallConfig`; you go up and then fall where you look, which the client sends as `Steer` and `MeleeService` checks; `AxeMoves` is how the axe moves in your hands: Cleave, Slam, Backhand, Slam. The axe is a gun in `GunConfig` with a `Melee` table. Its mesh comes from `blender_new_classes.py` and goes up with `GunPublisher` |
 | The Blood Knight's health for ammo, the Jester's changing gun, Last Laugh | `LoadoutService` (`bleed`, `conjure`, `curse`). Blood Rush is in `PerkService`. Numbers are in `ClassConfig`. **Never give the Jester anything a player bets, spins or draws for**: Roblox bans playable gambling and limits games that show it |
 | Classes that cost Robux | `Pass` on the class in `ClassConfig`, and the pass of that name in `MonetizationConfig`. The server refuses a class without it (`LoadoutService`), and so does `ShopService` for its training |
 | The Bone Warlock's raising and teleporting; his magic circles | `SpellBrain`; `CircleController` |
@@ -279,7 +279,7 @@ the ward's position, the enemy mix, the scaling and the crystals.
   `BossAsk` (`"BoneLord"`, `"Alpha"`, `"MegaSlime"`, `"GoblinKing"`) on `RunState` from the server. `PetAsk` (`"Yeti:3,Fox:1"`) gives everyone those
   pets and `EggAsk` (`true`) opens eggs for nothing, and neither touches a save: Studio plays on
   your real one. `TrainAsk` (0 to 10) plays as if every skill had that level, and `NoRecord` keeps a
-  run out of the best waves. **`ShopAsk` and `CoinAsk` ARE kept in the save**: see the end of `ShopService.
+  run out of the best waves, and quests still count. **`ShopAsk` and `CoinAsk` ARE kept in the save**: see the end of `ShopService.
 - **The road's width is measured at start** with raycasts to both sides, so the
   horde fills the street. If the streets or the castle gate move, redo
   `WaveConfig.Routes` and `WardPosition`: they are coordinates, not references.
@@ -644,14 +644,16 @@ Rojo suffix conventions: `.server.luau` → `Script`, `.client.luau` →
 
 - **Both zone gates are decorative.** The village gate and the Zone 2 gate carry
   `RequiresPower = 1200`; nothing reads it, so players walk through.
-- **The classes were rebuilt, and the Blood Knight, Jester and Zealot added, on 1 January 2027, balanced only by a
-  bot playing alone on Normal**, which got each of them to about wave 22 to 27. The Scout depends most on how well
-  you aim. The bot cannot judge how leaping at enemies with the axe feels.
+- **The classes are balanced only by a bot playing alone on Normal** (`tools/testbot`, Studio only), which loses the
+  castle on about wave 13 to 16. The user's order: Scout, Sheriff and Gunner equal; Warlock, Blood Knight and Jester a
+  little better; Zealot a little better again. Runs are meant to end by the castle falling.
+- **Pets were made much weaker on 2 January 2027** and have not been played in a run since.
+- **The server still holds 50 players.** It should be 4, which the user sets on the Creator Dashboard.
 - **The Zealot's pass has no id yet** (`MonetizationConfig`, `Zealot`, `Id = 0`), so nobody can buy it. In Studio
   the other passes' rules apply.
   The cards that belong to one class or to Hex borrow other upgrades' trinkets.
-- **Difficulties have only been balanced by a bot playing alone as the old Scout.** Teams, voting with
-  several players and the other classes' training have not been tried.
+- **Easy, Hard and Nightmare are estimates from Normal.** Teams, voting with several players and the
+  classes' training have not been tried.
 - **The boss arena is unused.** Bosses march down the road instead.
 - **Audio is only stock Roblox gun, hook and card sounds.** Every uploaded id in
   `AssetConfig` is `0`.

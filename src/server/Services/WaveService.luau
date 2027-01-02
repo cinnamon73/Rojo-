@@ -318,6 +318,13 @@ local function runOnce()
 			sizeCastle(false)
 			if wave > 0 then
 				QuestService.CountAll("Waves")
+				local difficulty = ReplicatedStorage.RunState:GetAttribute("Difficulty")
+				if difficulty == "Hard" or difficulty == "Nightmare" then
+					QuestService.CountAll("HardWaves")
+				end
+				if difficulty == "Nightmare" then
+					QuestService.CountAll("NightWaves")
+				end
 			end
 			wave += 1
 			endsAt = os.clock() + WaveConfig.WaveSeconds

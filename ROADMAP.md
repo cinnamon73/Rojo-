@@ -208,8 +208,9 @@ Wanted, not started, in no fixed order:
 - **Nothing animates beyond 220 studs**, so the zone looks frozen from the
   village spawn. Deliberate, but it reads as broken.
 - **Both zone gates are decorative** — the attribute exists, nothing reads it.
-- **The difficulties and training are balanced from a bot playing alone as Scout.** Teams, voting
-  and the other classes have not been tried.
+- **Normal is balanced from a bot playing alone, one class at a time.** Easy, Hard and Nightmare are
+  estimates from it. Teams and voting have not been tried.
+- **Pets were made much weaker on 2 January 2027** and have not been played since.
 - **The menus at the sides of the island have not been tapped on a phone.**
 - **Mobile is untested on hardware**, and the world is now 9,824 parts with 435 light sources.
 - **Only stock sounds**, and only for guns, the hook and cards.
@@ -222,6 +223,7 @@ Wanted, not started, in no fixed order:
   heavier
 - Enable Studio Access to API Services on any new place
 - Upload audio and icons, paste ids into `AssetConfig`
+- **Set the server size to 4** on the Creator Dashboard. It is 50
 - **Refresh the place backup** at milestones and before anything destructive —
   File → Download a Copy, overwriting `RNGArmory.rbxl`. Not needed after every
   world change: the place is Team Create and Roblox holds the version history.

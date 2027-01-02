@@ -154,7 +154,7 @@ local guns: { [string]: Gun } = {
 	-- Only the Zealot's, and never on a card.
 	SunAxe = {
 		Id = "SunAxe", Name = "Sun Axe", Blurb = "A wide cleave, then a slam.",
-		Damage = 88, FireRate = 2, Magazine = 1, ReloadTime = 1, Range = 15,
+		Damage = 145, FireRate = 2, Magazine = 1, ReloadTime = 1, Range = 15,
 		Pellets = 1, Spread = 0, Bloom = 0, Pierce = 0, Kick = 0, BlastRadius = 0,
 		TwoHanded = true, Color = Color3.fromRGB(255, 118, 24), Size = 1, Sound = { 0.7, 0.35 }, FromWave = 0,
 		Endless = true, Melee = { Arc = 150, Lunge = 36, Slam = 1.5, SlamRadius = 11, Strike = 0.15 },

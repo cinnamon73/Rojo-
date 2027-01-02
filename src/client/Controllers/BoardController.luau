@@ -15,6 +15,7 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local Config = ReplicatedStorage:WaitForChild("Config")
+local DifficultyConfig = require(Config.DifficultyConfig)
 local LobbyConfig = require(Config.LobbyConfig)
 local StatsConfig = require(Config.StatsConfig)
 local UIModules = ReplicatedStorage:WaitForChild("Modules"):WaitForChild("UI")
@@ -41,20 +42,25 @@ local DONOR_TITLES = { "TOP DONATOR", "2ND DONATOR", "3RD DONATOR" }
 
 type Look = { Color: Color3, Deep: Color3, Line: string }
 local LOOKS: { [string]: Look } = {
-	Wave = { Color = Color3.fromRGB(158, 116, 255), Deep = Color3.fromRGB(52, 30, 104), Line = "The furthest anyone has ever held" },
 	Kills = { Color = Color3.fromRGB(255, 92, 92), Deep = Color3.fromRGB(96, 22, 38), Line = "Monsters put down, all time" },
 	You = { Color = Color3.fromRGB(74, 222, 200), Deep = Color3.fromRGB(12, 78, 82), Line = "Your record so far" },
 }
+for _, id in ipairs(DifficultyConfig.Order) do
+	local color = DifficultyConfig.Get(id).Color
+	LOOKS[id] = { Color = color, Deep = color:Lerp(Color3.fromRGB(14, 8, 20), 0.68), Line = "" }
+end
 local TILES = {
 	BestWave = Color3.fromRGB(158, 116, 255), EnemiesKilled = Color3.fromRGB(255, 92, 92), BossesDefeated = Color3.fromRGB(255, 176, 58),
 	BestRunKills = Color3.fromRGB(255, 120, 190), Revives = Color3.fromRGB(96, 224, 128), RunsPlayed = Color3.fromRGB(88, 180, 255),
 }
 
 type Entry = { Id: number, Name: string, Score: number }
-type Screen = { Gui: SurfaceGui, Canvas: Frame, Shine: UIGradient, Drawn: string }
+type Screen = { Gui: SurfaceGui, Canvas: Frame, Shine: UIGradient, Back: UIGradient, Drawn: string }
 type Champion = { Id: number, Spot: Vector3, Model: Model?, Plate: BillboardGui, Hail: { AnimationTrack }, HailAt: number }
 
-local screens: { [string]: Screen } = {}
+local screens: { [string]: Screen } = {} -- by a board's Group, or its Id
+local wave = StatsConfig.MainWave -- the difficulty whose waves are showing
+local latest: { [string]: any }, latestProfile: any = {}, nil
 local champions: { [string]: Champion } = {}
 
 local emblems: { [string]: Model } = {}
@@ -78,7 +84,7 @@ local function plate(parent: Instance, x: number, y: number, wide: number, tall:
 end
 
 local function score(board: StatsConfig.Board, value: number): string
-	return if board.Id == "Wave" then "WAVE " .. StoreKit.Comma(value) else StoreKit.Comma(value)
+	return if board.Difficulty then "WAVE " .. StoreKit.Comma(value) else StoreKit.Comma(value)
 end
 
 --[[ One of the best three: the first in the middle and taller than the others. ]]
@@ -131,8 +137,21 @@ local function row(parent: Instance, y: number, tall: number, place: number, ent
 	end
 end
 
+--[[ Which difficulty this is, among the others. ]]
+local function tabs(canvas: Instance)
+	for i, id in ipairs(DifficultyConfig.Order) do
+		local level, on = DifficultyConfig.Get(id), id == wave
+		local tab = plate(canvas, EDGE + 4 + (i - 1) * 203, 98, 195, 42, if on then level.Color else Color3.fromRGB(30, 26, 44), if on then 0 else 0.2)
+		text(string.upper(level.Name), tab, UDim2.fromScale(1, 1), UDim2.new(), 24,
+			{ TextXAlignment = CENTRE, Font = Theme.Font.Display, TextColor3 = if on then Color3.fromRGB(22, 18, 34) else level.Color:Lerp(Color3.fromRGB(30, 26, 44), 0.25) })
+	end
+end
+
 local function drawBoard(canvas: Instance, board: StatsConfig.Board, list: { Entry }, best: number)
 	local look = LOOKS[board.Id] or LOOKS.You
+	if board.Group then
+		tabs(canvas)
+	end
 	local mine: number? = nil
 	for place, entry in ipairs(list) do
 		if entry.Id == player.UserId then
@@ -270,8 +289,16 @@ local function crown(name: string, at: Place, entry: Entry?, scored: string)
 	end)
 end
 
+local function backing(look: Look): ColorSequence
+	return ColorSequence.new({
+		ColorSequenceKeypoint.new(0, look.Deep), ColorSequenceKeypoint.new(0.45, look.Deep:Lerp(Color3.fromRGB(16, 14, 26), 0.72)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(16, 14, 26)),
+	})
+end
+
 --[[ Everything on the boards. Only what has changed is drawn again. ]]
 function BoardController.Draw(lists: { [string]: { Entry } }, profile: any)
+	latest, latestProfile = lists, profile
 	local stats = profile and profile.Stats or {}
 	local function fresh(name: string, facts: string): Frame?
 		local screen = screens[name]
@@ -295,21 +322,28 @@ function BoardController.Draw(lists: { [string]: { Entry } }, profile: any)
 			end
 			continue
 		end
-		local best = math.floor(tonumber(stats[board.Stat]) or 0)
-		local facts = { tostring(best) }
+		-- Each of these has its champion beside it. Of the difficulties, only the one that counts.
+		local place = board.Group or board.Id
+		if not board.Group or board.Id == StatsConfig.MainWave then
+			local look, first = LOOKS[board.Id] or LOOKS.You, list[1]
+			crown(place, {
+				Spot = LobbyConfig.Champions[place], Top = LobbyConfig.PedestalTop, Faces = LobbyConfig.ChampionsFace,
+				Title = if board.Difficulty then string.upper(DifficultyConfig.Get(board.Difficulty).Name) .. " CHAMPION" else "TOP HUNTER",
+				Color = MEDALS[1], ScoreColor = look.Color:Lerp(WHITE, 0.35),
+			}, first, if first then score(board, first.Score) .. (if board.Id == "Kills" then " KILLS" else "") else "")
+		end
+		if board.Group and board.Id ~= wave then
+			continue
+		end
+		local best = StatsConfig.Score(board, stats)
+		local facts = { board.Id, tostring(best) }
 		for _, entry in ipairs(list) do
 			table.insert(facts, entry.Id .. entry.Name .. entry.Score)
 		end
-		local canvas = fresh(board.Id, table.concat(facts, "|"))
+		local canvas = fresh(place, table.concat(facts, "|"))
 		if canvas then
+			screens[place].Back.Color = backing(LOOKS[board.Id] or LOOKS.You)
 			drawBoard(canvas, board, list, best)
-			if list[1] then
-				crown(board.Id, {
-					Spot = LobbyConfig.Champions[board.Id], Top = LobbyConfig.PedestalTop, Faces = LobbyConfig.ChampionsFace,
-					Title = if board.Id == "Wave" then "WAVE CHAMPION" else "TOP HUNTER",
-					Color = MEDALS[1], ScoreColor = (LOOKS[board.Id] or LOOKS.You).Color:Lerp(WHITE, 0.35),
-				}, list[1], score(board, list[1].Score) .. (if board.Id == "Kills" then " KILLS" else ""))
-			end
 		end
 	end
 	local own = {}
@@ -322,20 +356,32 @@ function BoardController.Draw(lists: { [string]: { Entry } }, profile: any)
 	end
 end
 
+--[[ E on the board: the next difficulty round. ]]
+local function buildPicker()
+	local holder = Create.new("Part", {
+		Name = "Picker", Size = Vector3.one, Transparency = 1, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false,
+		Position = LobbyConfig.WavePicker, Parent = props,
+	})
+	local prompt = Create.new("ProximityPrompt", {
+		ObjectText = "Highest wave", ActionText = "Next difficulty", KeyboardKeyCode = Enum.KeyCode.E, MaxActivationDistance = 15,
+		RequiresLineOfSight = false, Parent = holder,
+	}) :: ProximityPrompt
+	prompt.Triggered:Connect(function()
+		local order = DifficultyConfig.Order
+		wave = order[(table.find(order, wave) or 1) % #order + 1]
+		StoreKit.Sound("Pick", 1.5)
+		BoardController.Draw(latest, latestProfile)
+	end)
+end
+
 local function buildScreen(name: string, title: string, holder: Instance)
-	local look = LOOKS[name] or LOOKS.You
+	local look = LOOKS[if name == "Wave" then wave else name] or LOOKS.You
 	local gui = Create.new("SurfaceGui", {
 		Name = name, Face = Enum.NormalId.Front, CanvasSize = Vector2.new(SIDE, SIDE), ResetOnSpawn = false,
 		SizingMode = Enum.SurfaceGuiSizingMode.FixedSize, LightInfluence = 0, MaxDistance = 220, Parent = holder,
 	}) :: SurfaceGui
 	local back = Create.new("Frame", { Name = "Back", Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BorderSizePixel = 0, Parent = gui }) :: Frame
-	Create.new("UIGradient", {
-		Rotation = 90, Parent = back,
-		Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, look.Deep), ColorSequenceKeypoint.new(0.45, look.Deep:Lerp(Color3.fromRGB(16, 14, 26), 0.72)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(16, 14, 26)),
-		}),
-	})
+	local behind = Create.new("UIGradient", { Rotation = 90, Color = backing(look), Parent = back }) :: UIGradient
 	local heading = text(title, back, UDim2.new(1, 0, 0, 66), UDim2.fromOffset(0, 32), 60,
 		{ TextXAlignment = CENTRE, Font = Theme.Font.Display, TextColor3 = WHITE })
 	local shine = Create.new("UIGradient", {
@@ -347,7 +393,7 @@ local function buildScreen(name: string, title: string, holder: Instance)
 	}) :: UIGradient
 	text(look.Line, back, UDim2.new(1, 0, 0, 32), UDim2.fromOffset(0, 98), 26, { TextXAlignment = CENTRE, TextColor3 = look.Color:Lerp(WHITE, 0.45) })
 	local canvas = Create.new("Frame", { Name = "Canvas", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = back }) :: Frame
-	screens[name] = { Gui = gui, Canvas = canvas, Shine = shine, Drawn = "" }
+	screens[name] = { Gui = gui, Canvas = canvas, Shine = shine, Back = behind, Drawn = "" }
 end
 
 local function buildPedestal(name: string, spot: Vector3)
@@ -361,7 +407,7 @@ local function buildPedestal(name: string, spot: Vector3)
 		body.CanCollide = true
 	end
 	local root = model.PrimaryPart :: BasePart
-	local color = (LOOKS[name] or LOOKS.You).Color
+	local color = (LOOKS[if name == "Wave" then StatsConfig.MainWave else name] or LOOKS.You).Color
 	Create.new("PointLight", {
 		Color = color:Lerp(Color3.fromRGB(255, 226, 170), 0.6), Brightness = 0.2, Range = 13, Shadows = false,
 		Parent = Create.new("Attachment", { Position = Vector3.new(0, 7, -5), Parent = root }),
@@ -436,8 +482,9 @@ function BoardController.Start()
 	local holder = Create.new("Folder", { Name = "LobbyBoards", Parent = player:WaitForChild("PlayerGui") })
 	buildScreen("You", "YOU", holder)
 	for _, board in ipairs(StatsConfig.Boards) do
-		if not board.Stand then
-			buildScreen(board.Id, board.Title, holder)
+		local name = board.Group or board.Id
+		if not board.Stand and not screens[name] then
+			buildScreen(name, board.Title, holder)
 		end
 	end
 
@@ -450,6 +497,7 @@ function BoardController.Start()
 			buildPedestal(name, spot)
 		end
 		buildDonorStand()
+		buildPicker()
 		local shineAt = 0
 		while true do
 			local camera = Workspace.CurrentCamera

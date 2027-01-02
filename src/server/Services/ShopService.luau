@@ -11,7 +11,7 @@
 	  Play      seconds played today, and which presents have been taken
 	  SpunAt    when the wheel was last spun
 	  Bundle    has the starter bundle
-	  Login     the last day played, how far the streak is, and how many presents are unopened
+	  Login     the last day played, how many days in all (Streak), and how many presents are unopened
 	Cosmetics holds the trails and auras owned, and which are on.
 
 	Clients ask for everything through ShopRequest: what to do, and to what.
@@ -371,6 +371,7 @@ asks.Drink = function(player, id)
 		if item.Safe then
 			HurtService.Protect(player, item.Safe)
 		end
+		QuestService.Count(player, "Potions", 1)
 		ReplicationService.Push(player)
 		;(Remotes.Get("FXEvent") :: RemoteEvent):FireAllClients({ Kind = "Drink", UserId = player.UserId, Id = id })
 	end)
@@ -417,8 +418,8 @@ local function playOf(player: Player, profile: any): any
 	return play
 end
 
---[[ Counts today towards the streak, and missed days as far as they are forgiven. Presents from
-     before that nobody opened go straight to them. ]]
+--[[ Each day that someone is here is one more, however long ago the last one was: nothing is
+     skipped and nothing starts over. What they left unopened then goes straight to them. ]]
 local function countLogin(player: Player, profile: any): any
 	local login = profile.Shop.Login
 	local day = ShopConfig.Day(os.time())
@@ -429,9 +430,8 @@ local function countLogin(player: Player, profile: any): any
 			end
 			ReplicationService.Notify(player, "Login rewards you left were given to you", "Shop")
 		end
-		local days = if login.Streak == 0 then 1 else math.min(day - login.Day, 1 + ShopConfig.LoginSaves)
-		login.Day, login.Streak, login.Owed = day, login.Streak + days, days
-		log:Info("%s: login day %d, %d to take", player.Name, login.Streak, days)
+		login.Day, login.Streak, login.Owed = day, login.Streak + 1, 1
+		log:Info("%s: login day %d", player.Name, login.Streak)
 		ReplicationService.Push(player)
 	end
 	return login
@@ -459,18 +459,17 @@ asks.Login = function(player)
 	return yes()
 end
 
---[[ Today's quests, and anything done yesterday but never taken. ]]
+--[[ Today's quests and this week's, and anything done before but never taken. ]]
 local function rollQuests(player: Player, profile: any)
-	local before = profile.Quests.Day
-	local owed = QuestService.Roll(profile)
+	local owed, new = QuestService.Roll(profile)
 	for _, reward in ipairs(owed) do
 		give(player, profile, reward)
 	end
-	if profile.Quests.Day ~= before then
+	if new then
 		ReplicationService.Push(player)
 	end
 	if #owed > 0 then
-		ReplicationService.Notify(player, "New quests! What you earned yesterday is yours", "Shop")
+		ReplicationService.Notify(player, "New quests! What you earned before is yours", "Shop")
 	end
 end
 
@@ -480,23 +479,10 @@ asks.Quest = function(player, id)
 		return no("There is nothing to take.")
 	end
 	rollQuests(player, profile)
-	local saved = profile.Quests
-	local reward: ShopConfig.Reward? = nil
-	if id == QuestConfig.BonusId then
-		reward = if QuestService.AllDone(profile) then QuestConfig.Bonus else nil
-	else
-		for tier, quest in ipairs(QuestConfig.List(saved.Day)) do
-			if quest.Id == id and QuestService.IsDone(profile, quest) then
-				reward = QuestConfig.Tiers[tier].Reward
-			end
-		end
-	end
+	local reward = QuestService.Take(profile, id)
 	if not reward then
 		return no("Not yet.")
-	elseif saved.Taken[id] then
-		return no("You already took that one.")
 	end
-	saved.Taken[id] = true
 	give(player, profile, reward)
 	log:Info("%s took quest %s", player.Name, id)
 	return yes()
@@ -544,6 +530,7 @@ asks.Spin = function(player)
 	end
 	local reward = ShopConfig.Wheel[slice].Reward
 	give(player, profile, reward)
+	QuestService.Count(player, "Spins", 1)
 	log:Info("%s spun slice %d", player.Name, slice)
 	if reward.Pet then
 		local pet = PetConfig.Get(reward.Pet) :: PetConfig.Pet
@@ -752,9 +739,10 @@ function ShopService.Start()
 	if RunService:IsStudio() then
 		-- For testing, and all of it is KEPT: "Name:CoinBoost:3" puts things in a bag,
 		-- "Name:Play:3600" sets the time played today, "Name:Spin:0" lets them spin again,
-		-- "Name:Login:6" makes the streak six days as of yesterday, 0 starts it over, and
+		-- "Name:Login:6" makes it six days of logging in as of yesterday, 0 starts it over, and
 		-- "Name:Away:3" is coming back after being gone for two whole days,
-		-- "Name:Quests:50" counts that much towards each of today's quests, 0 starts them over,
+		-- "Name:Quests:50" counts that much towards each quest of today and of the week, 0 starts
+		-- them over,
 		-- "Name:Paid:<product id>" hands over a Robux product as if it had just been paid for, and
 		-- "Name:Unbundle:0" forgets they bought the starter bundle, so it is offered again, and
 		-- "Name:Reset:0" takes back everything from the shop, trails and auras too.
@@ -782,11 +770,14 @@ function ShopService.Start()
 			elseif what == "Spin" then
 				profile.Shop.SpunAt = 0
 			elseif what == "Quests" then
-				for _, quest in ipairs(QuestConfig.List(profile.Quests.Day)) do
-					QuestService.Count(player, quest.What, count)
-				end
-				if count == 0 then
-					profile.Quests = { Day = profile.Quests.Day, Count = {}, Taken = {} }
+				for _, set in pairs(QuestConfig.Sets) do
+					local saved = profile[set.Field]
+					for _, quest in ipairs(QuestConfig.List(set, saved.Day)) do
+						saved.Count[quest.Id] = math.min((saved.Count[quest.Id] or 0) + count, quest.Goal)
+					end
+					if count == 0 then
+						profile[set.Field] = { Day = saved.Day, Count = {}, Taken = {} }
+					end
 				end
 			elseif what == "Reset" then
 				local new = DataSchema.CreateDefault()

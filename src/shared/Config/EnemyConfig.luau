@@ -146,8 +146,10 @@ export type EnemyDefinition = {
 		shot leaves, and anyone Dodge studs clear of that line by then is missed.
 		Track is for bursts: how many studs a second the aim still creeps after you
 		once it is firing. Anyone faster than that runs out of the line.
+		Sharp is the share of shots aimed at where you will be and not where you are, so
+		that running straight on is not enough to be missed. Turning is.
 	]]
-	Ranged: { Cooldown: number, AimLock: number, Dodge: number, Track: number?, Lob: Lob?, Chase: Chase? }?,
+	Ranged: { Cooldown: number, AimLock: number, Dodge: number, Track: number?, Sharp: number?, Lob: Lob?, Chase: Chase? }?,
 	Pounce: Pounce?,
 	Boss: Boss?,
 	Spells: Spells?,
@@ -182,7 +184,7 @@ define({
 	Id = "Slime",
 	Name = "Slime",
 	Level = 1,
-	Health = 40,
+	Health = 56,
 	Damage = 4,
 	Defense = 0,
 	WalkSpeed = 7,
@@ -198,7 +200,7 @@ define({
 		},
 	},
 	XPReward = 12,
-	CoinReward = 8,
+	CoinReward = 11,
 	LootChance = 0.05,
 	RespawnSeconds = 8,
 	Appearance = {
@@ -219,7 +221,7 @@ define({
 	Id = "Goblin",
 	Name = "Goblin",
 	Level = 3,
-	Health = 85,
+	Health = 115,
 	Damage = 9,
 	Defense = 2,
 	WalkSpeed = 12,
@@ -227,9 +229,9 @@ define({
 	LeashRange = 90,
 	AttackRange = 66,
 	AttackCooldown = 1.6,
-	Ranged = { Cooldown = 3.2, AimLock = 0.15, Dodge = 3.8 },
+	Ranged = { Cooldown = 3.2, AimLock = 0.15, Dodge = 3.8, Sharp = 0.5 },
 	XPReward = 26,
-	CoinReward = 18,
+	CoinReward = 24,
 	LootChance = 0.10,
 	RespawnSeconds = 12,
 	Appearance = {
@@ -250,7 +252,7 @@ define({
 	Id = "Wolf",
 	Name = "Wolf",
 	Level = 5,
-	Health = 120,
+	Health = 145,
 	Damage = 14,
 	Defense = 3,
 	-- Faster than the player's base 16 so it closes distance, but slow enough
@@ -262,12 +264,12 @@ define({
 	AttackCooldown = 1.2,
 	Standoff = 6.2,
 	Pounce = {
-		MinRange = 14, Range = 58, Cooldown = 6,
+		MinRange = 14, Range = 58, Cooldown = 5,
 		Speed = 54, Height = 7, Lead = 0.75,
-		Reach = 3.8, DamageScale = 1.5, MaxPerPlayer = 2,
+		Reach = 3.8, DamageScale = 1.5, MaxPerPlayer = 3,
 	},
 	XPReward = 44,
-	CoinReward = 30,
+	CoinReward = 40,
 	LootChance = 0.14,
 	RespawnSeconds = 16,
 	Appearance = {
@@ -295,7 +297,7 @@ define({
 	Id = "Skeleton",
 	Name = "Skeleton",
 	Level = 6,
-	Health = 150,
+	Health = 180,
 	Damage = 18,
 	Defense = 1,
 	WalkSpeed = 11,
@@ -305,10 +307,10 @@ define({
 	AttackCooldown = 2.2,
 	Ranged = {
 		Cooldown = 4.2, AimLock = 0, Dodge = 2.6,
-		Chase = { Speed = 30, Turn = 1.7, Seconds = 4.5, MaxPerPlayer = 4 },
+		Chase = { Speed = 34, Turn = 1.9, Seconds = 4.5, MaxPerPlayer = 4 },
 	},
 	XPReward = 58,
-	CoinReward = 40,
+	CoinReward = 53,
 	LootChance = 0.16,
 	RespawnSeconds = 18,
 	Appearance = {
@@ -329,7 +331,7 @@ define({
 	Id = "GoblinWarrior",
 	Name = "Goblin Warrior",
 	Level = 8,
-	Health = 240,
+	Health = 275,
 	Damage = 5, -- for each bullet, and a burst is six
 	Defense = 8,
 	WalkSpeed = 13,
@@ -337,9 +339,9 @@ define({
 	LeashRange = 100,
 	AttackRange = 64,
 	AttackCooldown = 2.6,
-	Ranged = { Cooldown = 4.4, AimLock = 0.12, Dodge = 2.4, Track = 12 },
+	Ranged = { Cooldown = 4.4, AimLock = 0.12, Dodge = 2.4, Track = 17, Sharp = 0.6 },
 	XPReward = 90,
-	CoinReward = 65,
+	CoinReward = 86,
 	LootChance = 0.22,
 	RespawnSeconds = 25,
 	Appearance = {
@@ -366,7 +368,7 @@ define({
 	Id = "BoneWarlock",
 	Name = "Bone Warlock",
 	Level = 11,
-	Health = 620,
+	Health = 680,
 	Damage = 16, -- for each skull
 	Defense = 3,
 	WalkSpeed = 7,
@@ -376,14 +378,14 @@ define({
 	AttackCooldown = 5,
 	Ranged = {
 		Cooldown = 5.5, AimLock = 0, Dodge = 2.6,
-		Chase = { Speed = 28, Turn = 1.6, Seconds = 4.5, MaxPerPlayer = 6 },
+		Chase = { Speed = 32, Turn = 1.8, Seconds = 4.5, MaxPerPlayer = 6 },
 	},
 	Spells = {
-		Raise = "Boneling", RaiseCount = 3, RaiseMost = 6, RaiseMostOfAll = 18, RaiseCooldown = 12,
+		Raise = "Boneling", RaiseCount = 3, RaiseMost = 6, RaiseMostOfAll = 18, RaiseCooldown = 10,
 		BlinkEvery = 0.3, BlinkCooldown = 4, BlinkNear = 14, BlinkFar = 24,
 	},
 	XPReward = 220,
-	CoinReward = 160,
+	CoinReward = 210,
 	LootChance = 0.4,
 	RespawnSeconds = 40,
 	Appearance = {
@@ -408,7 +410,7 @@ define({
 	Id = "Catapult",
 	Name = "Goblin Catapult",
 	Level = 9,
-	Health = 1500,
+	Health = 1200,
 	Damage = 0,
 	Defense = 4,
 	WalkSpeed = 5,
@@ -417,7 +419,7 @@ define({
 	AttackRange = 0,
 	AttackCooldown = 9,
 	Thrower = {
-		Throws = "Goblin", Cooldown = 9,
+		Throws = "Goblin", Cooldown = 8,
 		Spots = { Vector2.new(-6.5, 34), Vector2.new(6.5, 42), Vector2.new(6.5, 4) },
 		Arc = 30, ArcPerStud = 0.16, FlightSeconds = 1.3, SecondsPerStud = 0.009,
 	},
@@ -444,7 +446,7 @@ define({
 	Id = "Boneling",
 	Name = "Boneling",
 	Level = 5,
-	Health = 26,
+	Health = 42,
 	Damage = 9,
 	Defense = 0,
 	WalkSpeed = 13,
@@ -478,7 +480,7 @@ define({
 	Id = "GoblinKing",
 	Name = "Goblin King",
 	Level = 15,
-	Health = 8000,
+	Health = 6700,
 	Damage = 1, -- multiplies the damage of each move below
 	Defense = 8,
 	WalkSpeed = 6, -- exactly this: the wave's speed-up is not for him
@@ -487,7 +489,7 @@ define({
 	AttackRange = 10,
 	AttackCooldown = 2.2,
 	Boss = {
-		Rifle = { Range = 100, Cooldown = 6, Damage = 5, AimLock = 0.15, Dodge = 2.2, Track = 11 },
+		Rifle = { Range = 100, Cooldown = 6, Damage = 5, AimLock = 0.15, Dodge = 2.2, Track = 15 },
 		Grenades = {
 			MinRange = 12, Range = 120, Cooldown = 9, Damage = 34,
 			Radius = 9, Flight = 1.6, Lead = 0.5, Scatter = 13,
@@ -540,7 +542,7 @@ end
 -- See BoneLordBrain. Ball is a fireball: Turn, Speed and Seconds as in Chase, Reach how
 -- close is a hit. Hover is how far up it keeps. Open is how many times the usual damage it
 -- takes with its mouth wide.
-boss("BoneLord", "Bone Lord", 5600, 6, 5.5, "BoneLord", Vector3.new(9, 10.8, 9), Color3.fromRGB(226, 214, 190), {
+boss("BoneLord", "Bone Lord", 4750, 6, 5.5, "BoneLord", Vector3.new(9, 10.8, 9), Color3.fromRGB(226, 214, 190), {
 	Style = "BoneLord",
 	Stages = { 0.66, 0.33 }, Rate = { 1, 1.15, 1.35 }, Rest = { 1.8, 1.2, 0.7 },
 	Cries = { "THE BONE LORD LOSES ITS HANDS", "THE BONE LORD BURNS BLUE" },
@@ -553,14 +555,14 @@ boss("BoneLord", "Bone Lord", 5600, 6, 5.5, "BoneLord", Vector3.new(9, 10.8, 9),
 	Siege = 420, SiegeReach = 26,
 })
 for _, hand in ipairs({ "BoneHandR", "BoneHandL" }) do
-	boss(hand, "Bone Lord's Hand", 850, 4, 6, hand, Vector3.new(6.4, 6, 7), Color3.fromRGB(226, 214, 190), nil,
+	boss(hand, "Bone Lord's Hand", 700, 4, 6, hand, Vector3.new(6.4, 6, 7), Color3.fromRGB(226, 214, 190), nil,
 		{ IsBoss = false, CoinReward = 60, XPReward = 100 })
 end
 
 -- See AlphaBrain. Cone is how far round to each side its claws reach: 1 is straight ahead
 -- only, 0 all of what is in front. Land is the shockwave it comes down with. Blink is how
 -- far from someone its ghost comes out of nowhere. Leaps are its Pounce.
-boss("Alpha", "Alpha", 6200, 6, 9, "Alpha", Vector3.new(9, 9.5, 11), Color3.fromRGB(120, 130, 150), {
+boss("Alpha", "Alpha", 5200, 6, 9, "Alpha", Vector3.new(9, 9.5, 11), Color3.fromRGB(120, 130, 150), {
 	Style = "Alpha",
 	Stages = { 0.66, 0.33 }, Rate = { 1, 1.15, 1.3 }, Rest = { 1.3, 1, 0.8 },
 	Cries = { "THE ALPHA IS ON FIRE", "THE ALPHA WILL NOT STAY DEAD" },
@@ -589,7 +591,7 @@ local function hop(size: number): any
 	}
 end
 local GOO = { Range = 110, Cooldown = 7, Damage = 26, Radius = 7.5, Flight = 1.5, Lead = 0.5, Scatter = 13 }
-boss("MegaSlime", "Gorger", 7200, 4, 5, "MegaSlime", Vector3.new(14, 9, 14), Color3.fromRGB(160, 70, 200), {
+boss("MegaSlime", "Gorger", 6000, 4, 5, "MegaSlime", Vector3.new(14, 9, 14), Color3.fromRGB(160, 70, 200), {
 	Style = "MegaSlime",
 	Stages = { 0.66, 0.33 }, Rate = { 1, 1.15, 1.2 }, Rest = { 1.7, 1.2 },
 	Cries = { "THE GORGER BOILS OVER", "THE GORGER BURSTS IN THREE" },
@@ -600,7 +602,7 @@ boss("MegaSlime", "Gorger", 7200, 4, 5, "MegaSlime", Vector3.new(14, 9, 14), Col
 	Split = { Kind = "MegaSlimeSplit", Count = 3, Out = 7 },
 	Siege = 420, SiegeReach = 24,
 })
-boss("MegaSlimeSplit", "Gorger", 1000, 4, 6.5, "MegaSlimeSplit", Vector3.new(8.4, 5.6, 8.4), Color3.fromRGB(160, 70, 200), {
+boss("MegaSlimeSplit", "Gorger", 840, 4, 6.5, "MegaSlimeSplit", Vector3.new(8.4, 5.6, 8.4), Color3.fromRGB(160, 70, 200), {
 	Style = "MegaSlime", Piece = true,
 	Rate = { 1.2 }, Rest = { 1.4 },
 	Hop = hop(0.6),

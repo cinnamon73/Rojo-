@@ -41,6 +41,8 @@ local rush = 0 -- 0 to 1: wider still, for a dive
 local shaking = 0 -- degrees, dying away
 local shaken = CFrame.identity -- what the last frame added, to take off again
 
+local leaning, leanTo = 0, 0 -- degrees the head is over to the left, and is going to be
+
 local punch = 0 -- degrees the view is widened, or narrowed, by a blow
 local dip, dipTo = 0, 0 -- studs the view has sunk under one, and still has to
 
@@ -90,6 +92,11 @@ end
 --[[ Your knees give under you by this many studs, and you get up again. ]]
 function CameraController.Dip(studs: number)
 	dipTo = math.max(dipTo, studs)
+end
+
+--[[ Your head goes over with a heavy swing: degrees, to the left if more than 0. ]]
+function CameraController.Lean(degrees: number)
+	leanTo = math.clamp(leanTo + degrees, -6, 6)
 end
 
 --[[ Turns you to look this way at once. The stock camera carries on from there. ]]
@@ -144,6 +151,10 @@ local function step(dt: number)
 		local now = os.clock() * 31
 		shaken = CFrame.Angles(math.rad(shaking * math.noise(now, 1)), math.rad(shaking * math.noise(now, 7)), math.rad(shaking * 0.7 * math.noise(now, 13)))
 	end
+
+	leaning += (leanTo - leaning) * (1 - math.exp(-20 * dt))
+	leanTo *= math.exp(-8 * dt)
+	shaken *= CFrame.Angles(0, 0, math.rad(leaning))
 
 	-- Recoil climbs fast and settles slowly. The stock camera reads its angle
 	-- back from the camera each frame, so a nudge here carries forward.

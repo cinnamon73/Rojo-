@@ -28,7 +28,7 @@ DifficultyConfig.Default = "Normal"
 DifficultyConfig.List = {
 	Easy = {
 		Name = "Easy", Blurb = "For learning the ropes", Color = Color3.fromRGB(104, 222, 122),
-		Health = 0.6, Damage = 0.8, Hurt = 1, Training = 0, Count = 0.9, Elites = 0.5, Haste = 1, Coins = 0.75, Ranked = false,
+		Health = 0.75, Damage = 0.8, Hurt = 1, Training = 0, Count = 0.9, Elites = 0.5, Haste = 1, Coins = 0.75, Ranked = false,
 	},
 	Normal = {
 		Name = "Normal", Blurb = "A fair fight", Color = Color3.fromRGB(150, 118, 255),
@@ -36,11 +36,11 @@ DifficultyConfig.List = {
 	},
 	Hard = {
 		Name = "Hard", Blurb = "For a trained class", Color = Color3.fromRGB(255, 158, 58),
-		Health = 1.35, Damage = 1.1, Hurt = 1.5, Training = 20, Count = 1.05, Elites = 1.5, Haste = 1, Coins = 1.5, Ranked = true,
+		Health = 1.5, Damage = 1.1, Hurt = 1.5, Training = 20, Count = 1.05, Elites = 1.5, Haste = 1, Coins = 1.5, Ranked = true,
 	},
 	Nightmare = {
 		Name = "Nightmare", Blurb = "Nobody is coming to save you", Color = Color3.fromRGB(255, 58, 66),
-		Health = 2.3, Damage = 1.2, Hurt = 3.2, Training = 35, Count = 1.1, Elites = 2, Haste = 0.9, Coins = 2.5, Ranked = true,
+		Health = 2, Damage = 1.2, Hurt = 3.2, Training = 35, Count = 1.1, Elites = 2, Haste = 0.9, Coins = 2.5, Ranked = true,
 	},
 } :: { [string]: Difficulty }
 

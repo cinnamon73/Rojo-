@@ -59,7 +59,7 @@ local function submit(player: Player, profile: any)
 	sent[userId] = before
 	for _, board in ipairs(StatsConfig.Boards) do
 		local store = stores[board.Id]
-		local score = math.floor(profile.Stats[board.Stat] or 0)
+		local score = StatsConfig.Score(board, profile.Stats)
 		if store and score > 0 and before[board.Id] ~= score then
 			sending += 1
 			task.spawn(function()

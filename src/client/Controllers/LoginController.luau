@@ -1,7 +1,7 @@
 --!strict
 --[[
 	LoginController — a present for every day that you play, with a Mythic pet at the end of
-	the week. A missed day can still be taken when you are back. It opens by itself the first time you are on the island each day, and
+	seven. They need not be in a row: you carry on where you were. It opens by itself the first time you are on the island each day, and
 	with K after that. What is in it is ShopConfig.Login; ShopService counts the days.
 ]]
 
@@ -51,16 +51,16 @@ local function draw()
 		cards[index].Set({
 			Title = string.gsub(name, "Free ", ""), Note = "DAY " .. index, NoteColor = if now then Theme.Color.Positive else Theme.Color.TextMuted, Dark = gone,
 			Blurb = if pet then "A " .. pet.Rarity .. " pet you get nowhere else. " .. (string.match(pet.Blurb, "^[^.]+%.") or "") else nil,
-			Button = if gone then "GOT IT" elseif now then "TAKE IT" elseif days <= 0 then "AND THEN THIS" elseif days == 1 then "TOMORROW" else "IN " .. days .. " DAYS",
+			Button = if gone then "GOT IT" elseif now then "TAKE IT" elseif days <= 0 then "AND THEN THIS" elseif days == 1 then "TOMORROW" else "LATER",
 			Dull = not now, ButtonColor = Theme.Color.Positive, Tag = if now and days < 0 then "SAVED FOR YOU" elseif days == 0 and not gone then "TODAY" elseif pet and not gone then "MYTHIC" else nil,
 		})
 	end
-	window.Title.Text = if login.Streak > 1 then "LOGIN STREAK: " .. login.Streak .. " DAYS" else "LOGIN STREAK"
-	window.Note.Text = "Miss a day and it is saved for you. Miss more and those are skipped. The next one is ready in " .. Kit.Clock(86400 - os.time() % 86400) .. "."
+	window.Title.Text = string.format("DAILY LOGIN: DAY %d OF %d", ShopConfig.LoginPlace(login.Streak), MANY)
+	window.Note.Text = "One for every day you play. Miss as many as you like, you never lose your place. The next one is ready in " .. Kit.Clock(86400 - os.time() % 86400) .. "."
 end
 
 local function build()
-	window = Kit.Window("Login", "LOGIN STREAK", WIDE, TOP + HIGH + EDGE, BLUE, draw)
+	window = Kit.Window("Login", "DAILY LOGIN", WIDE, TOP + HIGH + EDGE, BLUE, draw)
 	for index, reward in ipairs(ShopConfig.Login) do
 		local model, name, color = Kit.Reward(reward)
 		local last = index == MANY
@@ -71,7 +71,7 @@ local function build()
 			local done, before = taken()
 			local day = before + index
 			if day ~= done + 1 or login.Owed < 1 then
-				Kit.Toast(if day <= done then "You already have that one" elseif day <= login.Streak then "Take the other one first" else "Not yet. Come back every day", Theme.Color.Warning)
+				Kit.Toast(if day <= done then "You already have that one" elseif day <= login.Streak then "Take the other one first" else "Not yet. Come back another day", Theme.Color.Warning)
 			elseif Kit.Ask("Login", nil).Success then
 				Kit.Sound("LevelUp", if last then 0.9 else 1.2)
 				Kit.Toast("You got " .. name .. "!", color)
