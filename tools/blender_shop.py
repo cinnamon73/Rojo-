@@ -195,10 +195,10 @@ def LoginCalendar():
     star(T((0, .42, .68)) @ R(0, 8, 0), .62, GOLD, GOLD_L, .14); star(T((0, .56, .68)) @ R(0, 8, 0), .4, HOTTER, WHITE, .08)
 
 
-def wings(x, z, k, col, top):
+def wings(x, z, k, col, top, y=0):
     for s in (-1, 1):
         for i, (l, up) in enumerate(((3.0, 34), (2.7, 14), (2.2, -6), (1.6, -26))):
-            m = T((s * x, -.1 - i * .07, z - i * .42 * k)) @ R(0, -s * up, 0)
+            m = T((s * x, y - .1 - i * .07, z - i * .42 * k)) @ R(0, -s * up, 0)
             hull([(s * a * l * k, y, b * k) for a, b in ((0, -.26), (0, .3), (.66, .42), (1, .16), (.76, -.2)) for y in (-.12, .12)], col, .05, m, top)
 def laurel(r, z, col, top):
     for s in (-1, 1):
@@ -272,7 +272,7 @@ def DonorStand():
         blob((s * 10.2, -3.5, 21.2), (.72, .72, .72), GOLD, GOLD_L, None, 10, .05); blob((s * 10.2, -2.6, 12.9), (.3, .24, .3), CYAN, WHITE, None, 8, .02)
     box((0, -3.5, 19.8), (22.4, 1.3, 1.0), WOOD, .12, (0, 0, 0), WOOD_L)
     box((0, -2.7, 19.2), (15.6, .5, 3.7), GOLD, .12, (0, 0, 0), GOLD_L); box((0, -2.5, 19.2), (14.8, .4, 3.0), ED, .06, (0, 0, 0), E)
-    q = T((0, -3.2, 23.4)); wings(1.2, 23.9, 1.25, GOLD, GOLD_L)
+    q = T((0, -3.2, 23.4)); wings(1.2, 23.9, 1.25, GOLD, GOLD_L, -3.3) # in the rim behind the gem
     for r0, y0, c, t in ((2.15, .1, GOLD, GOLD_L), (1.8, .42, rgb(20, 176, 110), rgb(120, 255, 180))): hull([(math.cos(math.tau * i / 8 + math.pi / 8) * r0 * j, y, math.sin(math.tau * i / 8 + math.pi / 8) * r0 * j) for i in range(8) for y, j in ((-.4, 1), (y0, 1), (y0 + .5, .62))], c, .04, q, t)
 
 p.ALL = (PetRevive, LoginCalendar, DonorStand, BoardWave, BoardKills, BoardYou, Pedestal, CoinPotion, LuckyEgg, LuckPotion, PetPotion, StarPotion, WingHeart, WingBoot, Dice, Backpack, CoinBag, CoinPile, CoinChest, Treasure, Gift, Crown, Starter, Wheel, QuestScroll)

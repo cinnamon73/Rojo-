@@ -17,6 +17,7 @@ local Workspace = game:GetService("Workspace")
 local Config = ReplicatedStorage:WaitForChild("Config")
 local DifficultyConfig = require(Config.DifficultyConfig)
 local LobbyConfig = require(Config.LobbyConfig)
+local SkinConfig = require(Config.SkinConfig)
 local StatsConfig = require(Config.StatsConfig)
 local UIModules = ReplicatedStorage:WaitForChild("Modules"):WaitForChild("UI")
 local Create = require(UIModules.Create)
@@ -39,6 +40,10 @@ local WAVES_WITHIN = 45
 local IDLE, WAVE_HAND, CHEER = "rbxassetid://507766388", "rbxassetid://507770239", "rbxassetid://507770677"
 
 local DONOR_TITLES = { "TOP DONATOR", "2ND DONATOR", "3RD DONATOR" }
+--[[ Until someone has given something, a figure in a flashy outfit keeps the place. Its sign
+     has no name and no amount on it, so nobody takes it for a player who paid. ]]
+local OPEN_TITLES = { "TOP SPOT", "2ND SPOT", "3RD SPOT" }
+local stand = SkinConfig.Pick(#LobbyConfig.Donors) -- a different three for everyone
 
 type Look = { Color: Color3, Deep: Color3, Line: string }
 local LOOKS: { [string]: Look } = {
@@ -222,14 +227,22 @@ local function crown(name: string, at: Place, entry: Entry?, scored: string)
 	local words = champion.Plate :: any
 	words.Title.Text, words.Score.Text = at.Title, scored
 	words.Who.Text = if entry then entry.Name else "Open spot"
-	if not entry or champion.Id == entry.Id then
+	if not entry then
+		champion.Id, champion.Hail = 0, {}
+		if champion.Model then
+			champion.Model:Destroy()
+			champion.Model = nil
+			champion.Plate.StudsOffsetWorldSpace = Vector3.new(0, at.Top + 4.5, 0)
+		end
+		return
+	elseif champion.Id == entry.Id then
 		return
 	end
 	local spot = at.Spot
 	champion.Id = entry.Id
 	task.spawn(function()
 		local ok, made = pcall(function()
-			return Players:CreateHumanoidModelFromUserIdAsync(entry.Id)
+			return if entry.Id < 0 then SkinConfig.Make(-entry.Id) else Players:CreateHumanoidModelFromUserIdAsync(entry.Id)
 		end)
 		if champion.Id ~= entry.Id then
 			return -- beaten while their body was on its way
@@ -280,12 +293,22 @@ local function crown(name: string, at: Place, entry: Entry?, scored: string)
 
 		-- Clear of their hair and hats, however tall they are.
 		local head = model:FindFirstChild("Head") :: BasePart?
-		task.delay(1, function()
-			-- Only now are all the parts of the body where they belong.
-			if head and head:IsDescendantOf(Workspace) then
-				champion.Plate.StudsOffsetWorldSpace = Vector3.new(0, head.Position.Y - spot.Y + 3.2, 0)
+		-- The parts of the body are only where they belong a moment after it is in the world, and
+		-- all of this is out of it until the camera is near.
+		repeat
+			task.wait(1)
+		until champion.Model ~= model or model:IsDescendantOf(Workspace)
+		task.wait(1)
+		if head and champion.Model == model then
+			local top = head.Position.Y + 1.7
+			for _, worn in ipairs(model:GetChildren()) do
+				local handle = worn:IsA("Accessory") and worn.AccessoryType == Enum.AccessoryType.Hat and worn:FindFirstChild("Handle")
+				if handle then
+					top = math.max(top, handle.Position.Y + handle.Size.Y / 2)
+				end
 			end
-		end)
+			champion.Plate.StudsOffsetWorldSpace = Vector3.new(0, top - spot.Y + 1.5, 0)
+		end
 	end)
 end
 
@@ -316,9 +339,11 @@ function BoardController.Draw(lists: { [string]: { Entry } }, profile: any)
 				local entry = list[place]
 				local along = LobbyConfig.DonorStand * CFrame.new(step.X, 0, step.Z)
 				crown(board.Id .. place, {
-					Spot = along.Position, Top = step.Y, Faces = (along * CFrame.new(0, 0, -10)).Position, Title = DONOR_TITLES[place],
+					Spot = along.Position, Top = step.Y, Faces = (along * CFrame.new(0, 0, -10)).Position,
+					Title = if entry then DONOR_TITLES[place] else OPEN_TITLES[place],
 					Color = MEDALS[place], ScoreColor = StoreKit.Jade:Lerp(WHITE, 0.25),
-				}, entry, if entry then StoreKit.Robux .. " " .. StoreKit.Comma(entry.Score) else "")
+				}, entry or { Id = -stand[place], Name = "Donate Now", Score = 0 },
+					if entry then StoreKit.Robux .. " " .. StoreKit.Comma(entry.Score) else "to take this spot")
 			end
 			continue
 		end

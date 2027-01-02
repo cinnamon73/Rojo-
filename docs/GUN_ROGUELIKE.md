@@ -269,6 +269,8 @@ When the ward falls, everyone's kills, Goblin Kings and pick ups are listed, mos
 kills first. **L** opens your lasting stats next to the global top 100s: highest wave
 on each difficulty, and most kills. The first ten also stand on the boards of the lobby island,
 where E changes the difficulty shown. Nightmare is the main one, and its champion has the statue.
+The three who have given the most Robux have a stand of their own. Free places on it are kept by
+figures in flashy outfits whose signs say "Donate Now to take this spot".
 
 - A wave counts for you only if you were there by wave 3 of that run, so nobody gets
   onto the board by joining a strong team late.
